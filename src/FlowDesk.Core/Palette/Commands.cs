@@ -55,7 +55,8 @@ public sealed class SnapshotCommandSource(string name, Func<IReadOnlyList<Comman
     }
 }
 
-public sealed class CommandSearch(IEnumerable<ICommandSource> sources, PaletteUsageStore usage, Action<string, Exception> log)
+public sealed class CommandSearch(IEnumerable<ICommandSource> sources, PaletteUsageStore usage, Action<string, Exception> log,
+    PalettePersonalization? personalization = null)
 {
     public IReadOnlyList<CommandMatch> Query(string query, CancellationToken token = default, PaletteMode mode = PaletteMode.Commands)
     {
@@ -75,12 +76,32 @@ public sealed class CommandSearch(IEnumerable<ICommandSource> sources, PaletteUs
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception ex) { log(source.Name, ex); }
         }
+        string trimmed = query.Trim();
+        IReadOnlyList<CommandItem> pinned = mode == PaletteMode.Commands && personalization is not null && trimmed.Length == 0
+            ? personalization.PinnedItems() : [];
+        CommandItem? alias = mode == PaletteMode.Commands && personalization is not null && trimmed.Length > 0
+            ? personalization.ResolveAliasItem(trimmed) : null;
+        var pinRanks = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < pinned.Count; i++) pinRanks.TryAdd(pinned[i].Id, i);
+        var byId = new Dictionary<string, CommandMatch>(StringComparer.Ordinal);
+        foreach (var match in matches) byId.TryAdd(match.Item.Id, match);
+        if (alias is not null) byId[alias.Id] = new(alias, 1_000_000, []);
+        foreach (var item in pinned) byId.TryAdd(item.Id, new(item, 0, []));
         bool recent = mode == PaletteMode.Commands && string.IsNullOrWhiteSpace(query);
-        var ranked = matches.DistinctBy(m => m.Item.Id)
-            .Where(m => !recent || (m.Item.RecordUsage && usage.Get(m.Item.Id).Count > 0))
-            .Select(m => m with { Score = recent ? usage.Get(m.Item.Id).LastUsed.UtcTicks : m.Score + (m.Item.RecordUsage ? usage.Boost(m.Item.Id) : 0) })
-            .OrderBy(m => PaletteResultMerge.Group(m, mode)).ThenByDescending(m => m.Score).ThenBy(m => Priority(m.Item.Kind))
-            .ThenBy(m => m.Item.Title, StringComparer.OrdinalIgnoreCase).ToArray();
+        var rows = new List<(CommandMatch Match, int Bucket, int Rank)>();
+        foreach (var match in byId.Values)
+        {
+            bool isAlias = alias is not null && match.Item.Id == alias.Id;
+            bool isPin = pinRanks.TryGetValue(match.Item.Id, out int rank);
+            if (recent && !isPin && !(match.Item.RecordUsage && usage.Get(match.Item.Id).Count > 0)) continue;
+            double score = isAlias ? 1_000_000 : isPin ? 900_000 - rank :
+                recent ? usage.Get(match.Item.Id).LastUsed.UtcTicks : match.Score + (match.Item.RecordUsage ? usage.Boost(match.Item.Id) : 0);
+            rows.Add((match with { Score = score }, isAlias ? 0 : isPin ? 1 : 2, isPin ? rank : int.MaxValue));
+        }
+        var ranked = rows.OrderBy(r => r.Bucket).ThenBy(r => r.Rank)
+            .ThenBy(r => PaletteResultMerge.Group(r.Match, mode)).ThenByDescending(r => r.Match.Score)
+            .ThenBy(r => Priority(r.Match.Item.Kind)).ThenBy(r => r.Match.Item.Title, StringComparer.OrdinalIgnoreCase)
+            .Select(r => r.Match).ToArray();
         return ranked.Length > 80 && (ranked[^1].Score == WebSearch.FallbackScore || ranked[^1].Item.Kind == CommandKind.Ai)
             ? [.. ranked.Take(79), ranked[^1]] : ranked.Take(80).ToArray();
     }
