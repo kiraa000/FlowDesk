@@ -3,8 +3,9 @@
 User and developer reference for the command palette content work (TASK-036B): offline developer tools,
 colour, emoji/symbols, snippets and text expansion, clipboard history, and AI actions.
 
-**Status:** this describes the current source in this worktree only. Nothing here is runtime-verified yet;
-no timings are claimed. The lead reports headless measurements separately.
+**Status:** this describes the current source in this worktree only. The palette UI has not been run in this
+task; a headless test bounds warm local content queries under 50 ms. The lead reports the real desktop checks
+separately.
 
 ## Developer toolbox (offline)
 
@@ -140,7 +141,8 @@ brightness is not implemented and reports as unsupported; use Windows Settings.
 
 ## Not verified / open points
 
-- No runtime, UI, timing or privacy-marker verification has been done for this document.
+- No runtime, UI or privacy-marker verification has been done for this document. One headless test bounds warm
+  local tool/colour/emoji queries under 50 ms, and the `{clipboard}` read bound is unit-tested.
 - Text expansion currently supports only the conservative US-English/accessibility subset above; do not
   describe it as working in every app or keyboard layout before the desktop checklist passes.
 - Real-provider behaviour and key handling need a user-supplied key (see checklist).

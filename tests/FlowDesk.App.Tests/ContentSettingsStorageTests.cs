@@ -5,6 +5,14 @@ namespace FlowDesk.App.Tests;
 public sealed class ContentSettingsStorageTests
 {
     [Fact]
+    public void OldSettingsNeverOptIntoExpansionOrPersistence()
+    {
+        var defaults = AppSettings.FromJson("{}");
+        Assert.False(defaults.TextExpansionEnabled);
+        Assert.False(defaults.ClipboardPersistenceEnabled);
+    }
+
+    [Fact]
     public void MalformedAndDuplicateSnippetsAreDroppedAndNullsNormalized()
     {
         const string json = """

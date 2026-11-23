@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using FlowDesk.Core.Palette;
 
 namespace FlowDesk.Core.Tests;
@@ -230,5 +231,33 @@ public sealed class OfflineContentSourceTests
         Assert.All(source.Query("rocket"), row => Assert.Equal(CommandKind.Action, row.Item.Kind));
         Assert.Equal("Offline tools", source.Name);
         callbacks.AssertNoExecution();
+    }
+
+    [Fact]
+    public void WarmLocalQueriesStayUnderFiftyMilliseconds()
+    {
+        var source = Source(new Callbacks());
+        // Warm up JIT and the lazily loaded Unicode table; interactive typing starts from this steady state.
+        _ = source.Query("smile").ToArray();
+        _ = source.Query("base64 encode hello").ToArray();
+        _ = source.Query("#1e90ff").ToArray();
+
+        AssertUnder50(source, "smile");
+        AssertUnder50(source, "sha256 hello");
+        AssertUnder50(source, "rgb(30, 144, 255)");
+    }
+
+    private static void AssertUnder50(OfflineContentSource source, string query)
+    {
+        var samples = new List<double>();
+        for (int i = 0; i < 5; i++)
+        {
+            long started = Stopwatch.GetTimestamp();
+            _ = source.Query(query).ToArray();
+            samples.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+        }
+        samples.Sort();
+        double median = samples[samples.Count / 2];
+        Assert.True(median < 50, $"Local query '{query}' took {median:0.0} ms (median of 5).");
     }
 }
