@@ -22,6 +22,18 @@ public sealed class SessionTracker
 
     public void Unbind(string workspaceId, string itemId) => _bound.TryRemove((workspaceId, itemId), out _);
 
+    /// <summary>
+    /// Drops every other workspace's item bound to this exact live window (same handle, pid and app), so a
+    /// single-instance window reused by a restore has one owner instead of staying bound to both workspaces.
+    /// </summary>
+    public void UnbindFromOtherWorkspaces(string workspaceId, WindowInfo w)
+    {
+        foreach (var key in _bound.Keys.ToList())
+            if (key.Ws != workspaceId && _bound.TryGetValue(key, out var b)
+                && b.Handle == w.Handle && b.Pid == w.ProcessId && b.AppKey == w.AppKey)
+                _bound.TryRemove(key, out _);
+    }
+
     /// <summary>Forget runtime ownership and placement when a workspace is deleted.</summary>
     public void ForgetWorkspace(string workspaceId)
     {

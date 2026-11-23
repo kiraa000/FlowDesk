@@ -327,6 +327,124 @@ public class RestoreTests
         Assert.False(tracker.IsBoundToOtherWorkspace("b", old with { ExePath = @"C:\apps\other.exe" }));
     }
 
+    [Fact]
+    public async Task Website_with_no_new_window_never_takes_an_existing_browser_window()
+    {
+        const string chrome = @"C:\b\chrome.exe";
+        var existing = _sys.Add(chrome, "Mail - Chrome");
+        _tracker.Bind("other", "other-item", existing);
+        var site = new WorkspaceItem
+        {
+            Kind = ItemKind.Website, Name = "Mail", Urls = ["https://mail.example"],
+            Window = new SavedWindow
+            {
+                Rect = new PixelRect(300, 200, 900, 700), Show = WindowShow.Normal,
+                MonitorDevice = "\\\\.\\DISPLAY1", MonitorBounds = new(0, 0, 1920, 1080),
+                MonitorWorkArea = new(0, 0, 1920, 1040), Title = "Mail - Chrome",
+            },
+        };
+
+        // The site's launch never produces a window; the existing Chrome window must stay untouched.
+        var report = await _restorer.RestoreAsync(new Workspace { Id = "a", Items = [site] }, Build.Fast());
+
+        Assert.Equal(ItemOutcome.LaunchedNoWindow, report.Items[0].Outcome);
+        Assert.Equal(0, report.Placed);
+        Assert.DoesNotContain(existing.Handle, _sys.Placed.Select(p => p.Handle));
+        Assert.Equal(existing.Handle, _tracker.Live(_sys, "other", "other-item")!.Handle);
+    }
+
+    [Fact]
+    public async Task Saved_positions_replace_a_stale_session_snapshot()
+    {
+        const string code = @"C:\apps\code.exe";
+        const string title = "proj - Visual Studio Code";
+        var live = _sys.Add(code, title);
+        var item = Build.App(code, title, new(900, 300, 500, 400));
+        var a = new Workspace { Id = "a", Name = "A", Items = [item] };
+        _tracker.Bind(a.Id, item.Id, live);
+        // Taken when A was left earlier; A's window has since been saved at another position.
+        _tracker.SetSession(a.Id, new Dictionary<string, SavedWindow> { [item.Id] = item.Window! });
+        var capture = new WorkspaceCapture(_sys, _tracker, new NoFolders());
+        var switcher = new WorkspaceSwitcher(_sys, _tracker, capture, _restorer);
+
+        // "Save current positions" writes the just-saved layout back into the workspace model.
+        a.Items[0].Window = new SavedWindow
+        {
+            Rect = new PixelRect(40, 20, 640, 480), Show = WindowShow.Normal,
+            MonitorDevice = "\\\\.\\DISPLAY1", MonitorBounds = new(0, 0, 1920, 1080),
+            MonitorWorkArea = new(0, 0, 1920, 1040), Title = title,
+        };
+        switcher.RefreshSessionFromLayout(a);
+
+        await switcher.SwitchToAsync(a, new Workspace { Id = "b", Name = "B" });
+
+        Assert.Contains(_sys.Placed, p => p.Handle == live.Handle && p.Rect == new PixelRect(40, 20, 640, 480));
+    }
+
+    [Fact]
+    public async Task Same_title_windows_are_kept_by_their_saved_position_not_by_z_order()
+    {
+        const string paint = @"C:\apps\mspaint.exe";
+        const string title = "Untitled - Paint";
+        var capture = new WorkspaceCapture(_sys, _tracker, new NoFolders());
+        var switcher = new WorkspaceSwitcher(_sys, _tracker, capture, _restorer);
+        // B's window is frontmost but sits where B was saved; A's own window is behind it.
+        var bPaint = _sys.Add(paint, title);
+        var aPaint = _sys.Add(paint, title);
+        SetRect(bPaint, new PixelRect(500, 400, 800, 600));
+        SetRect(aPaint, new PixelRect(0, 0, 800, 600));
+        var a = new Workspace { Id = "a", Name = "A", Items = [Build.App(paint, title, new(0, 0, 800, 600))] };
+        var b = new Workspace { Id = "b", Name = "B", Items = [Build.App(paint, title, new(500, 400, 800, 600))] };
+
+        await switcher.SwitchToAsync(a, null);
+
+        Assert.Equal(aPaint.Handle, _tracker.Live(_sys, "a", a.Items[0].Id)!.Handle);
+        Assert.DoesNotContain(bPaint.Handle, _sys.Placed.Select(p => p.Handle));
+
+        await switcher.SwitchToAsync(b, a);
+
+        Assert.Equal(bPaint.Handle, _tracker.Live(_sys, "b", b.Items[0].Id)!.Handle);
+
+        await switcher.SwitchToAsync(a, b);
+
+        Assert.Equal(aPaint.Handle, _tracker.Live(_sys, "a", a.Items[0].Id)!.Handle);
+        Assert.Equal(bPaint.Handle, _tracker.Live(_sys, "b", b.Items[0].Id)!.Handle);
+    }
+
+    [Fact]
+    public async Task A_reused_single_window_moves_ownership_to_the_workspace_that_took_it()
+    {
+        const string paint = @"C:\apps\mspaint.exe";
+        const string title = "Untitled - Paint";
+        var capture = new WorkspaceCapture(_sys, _tracker, new NoFolders());
+        var switcher = new WorkspaceSwitcher(_sys, _tracker, capture, _restorer);
+        var only = _sys.Add(paint, title);
+        var a = new Workspace { Id = "a", Name = "A", Items = [Build.App(paint, title, new(0, 0, 800, 600))] };
+        var b = new Workspace { Id = "b", Name = "B", Items = [Build.App(paint, title, new(500, 400, 800, 600))] };
+
+        await switcher.SwitchToAsync(a, null);
+        Assert.Equal(only.Handle, _tracker.Live(_sys, "a", a.Items[0].Id)!.Handle);
+
+        await switcher.SwitchToAsync(b, a);
+
+        // B had no Paint window of its own, so it reuses A's: only B may own it now.
+        Assert.Equal(only.Handle, _tracker.Live(_sys, "b", b.Items[0].Id)!.Handle);
+        Assert.Null(_tracker.Live(_sys, "a", a.Items[0].Id));
+
+        // A new Paint window appears while B owns the old one; A must take the unowned one.
+        var replacement = _sys.Add(paint, title);
+        await switcher.SwitchToAsync(a, b);
+
+        Assert.Equal(replacement.Handle, _tracker.Live(_sys, "a", a.Items[0].Id)!.Handle);
+        Assert.Equal(only.Handle, _tracker.Live(_sys, "b", b.Items[0].Id)!.Handle);
+    }
+
+    private void SetRect(WindowInfo window, PixelRect rect)
+    {
+        int i = _sys.Windows.FindIndex(w => w.Handle == window.Handle);
+        _sys.Windows[i] = _sys.Windows[i] with { NormalRect = rect };
+    }
+
     private sealed class NoFolders : IFolderPathSource
     {
         public IReadOnlyDictionary<long, string> GetOpenFolders() => new Dictionary<long, string>();

@@ -415,6 +415,8 @@ public partial class AppViewModels : ObservableObject
         var ids = await Task.Run(() => Services.Capture.SaveLayout(clone));
         foreach (var item in workspace.Model.Items) item.Window = clone.Items.First(i => i.Id == item.Id).Window;
         workspace.Model.LayoutSavedAt = clone.LayoutSavedAt;
+        // The workspace may have been left earlier in this session; the just-saved positions must win.
+        Services.Switcher.RefreshSessionFromLayout(workspace.Model);
         workspace.ReloadItems(); workspace.RefreshAutosaveText(); Services.Changed();
         ShowStatus($"Saved positions for {ids.Count} of {CountText.Format(clone.Items.Count, "item")}. Closed windows keep their saved positions.");
     });

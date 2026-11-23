@@ -28,4 +28,10 @@ public interface IVirtualDesktops : IDisposable
 
     /// <summary>Adds one desktop without switching to it. Returns the new count, or null on failure.</summary>
     int? Create();
+
+    /// <summary>
+    /// Removes an empty desktop; any window on it moves to <paramref name="fallbackIndex"/>. Returns the new
+    /// count, or null when the backend cannot remove desktops. Optional: older backends keep the default.
+    /// </summary>
+    int? Remove(int index, int fallbackIndex) => null;
 }

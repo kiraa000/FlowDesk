@@ -72,4 +72,13 @@ public sealed class WorkspaceSwitcher(IWindowSystem windows, SessionTracker trac
 
     /// <summary>Forget the session snapshot so the next open uses the saved layout ("Reset to saved layout").</summary>
     public void ResetSession(string workspaceId) => tracker.ClearSession(workspaceId);
+
+    /// <summary>
+    /// "Save current positions" changed the saved layout of a workspace that was left earlier in this session:
+    /// the just-saved positions must win over that session snapshot at the next open.
+    /// </summary>
+    public void RefreshSessionFromLayout(Workspace workspace) =>
+        tracker.SetSession(workspace.Id, workspace.Items
+            .Where(i => i.Window is not null)
+            .ToDictionary(i => i.Id, i => i.Window!));
 }

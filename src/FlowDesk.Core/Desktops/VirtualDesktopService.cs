@@ -98,6 +98,8 @@ public sealed class VirtualDesktopService : IVirtualDesktops
     public bool GoTo(int index) => Read(n => n.IsAvailable && n.GoTo(index), false);
     public bool MoveWindow(long handle, int index) => Read(n => n.IsAvailable && n.MoveWindow(handle, index), false);
     public int? Create() => Read(n => n.IsAvailable ? n.Create() : null, (int?)null);
+    public int? Remove(int index, int fallback) =>
+        Read(n => n.IsAvailable ? n.Remove(index, fallback) : null, (int?)null);
 
     public void Dispose()
     {

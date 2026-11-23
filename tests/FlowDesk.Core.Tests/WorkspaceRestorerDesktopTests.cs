@@ -389,6 +389,73 @@ public class WorkspaceRestorerDesktopTests
     }
 
     [Fact]
+    public async Task Failed_move_after_creating_a_desktop_removes_the_new_empty_desktop()
+    {
+        var w = _sys.Add(Code, CodeTitle, desktopIndex: 0, isOnCurrentDesktop: true);
+        var desktops = new FakeVirtualDesktops { Count = 1, Current = 0 };
+        desktops.DesktopNumbers[w.Handle] = 0;
+        desktops.FailMoveIndices.Add(1); // the only use of the freshly created desktop fails
+        var item = Build.App(Code, CodeTitle);
+        item.Window!.DesktopIndex = 1;
+
+        var report = await Restorer(desktops).RestoreAsync(Workspace(item), Build.Fast());
+
+        Assert.Equal(ItemOutcome.PlaceDenied, report.Items[0].Outcome);
+        Assert.Equal(1, desktops.CreateCalls);
+        Assert.Single(desktops.Removed);
+        Assert.Equal((1, 0), desktops.Removed[0]);
+        Assert.Equal(1, desktops.Count);
+        Assert.Equal(0, desktops.DesktopNumbers[w.Handle]);
+    }
+
+    [Fact]
+    public async Task Created_desktop_that_received_its_window_is_kept()
+    {
+        var w = _sys.Add(Code, CodeTitle, desktopIndex: 0, isOnCurrentDesktop: true);
+        var desktops = new FakeVirtualDesktops { Count = 1, Current = 0 };
+        desktops.DesktopNumbers[w.Handle] = 0;
+        var item = Build.App(Code, CodeTitle);
+        item.Window!.DesktopIndex = 1;
+
+        var report = await Restorer(desktops).RestoreAsync(Workspace(item), Build.Fast());
+
+        Assert.Equal(ItemOutcome.Reused, report.Items[0].Outcome);
+        Assert.Equal(1, desktops.CreateCalls);
+        Assert.Empty(desktops.Removed);
+        Assert.Equal(2, desktops.Count);
+        Assert.Equal(1, desktops.DesktopNumbers[w.Handle]);
+    }
+
+    [Fact]
+    public async Task A_created_desktop_is_not_removed_when_another_item_placed_a_window_on_it()
+    {
+        var a = _sys.Add(Code, CodeTitle, desktopIndex: 0, isOnCurrentDesktop: true);
+        var b = _sys.Add(Notes, "Notes", desktopIndex: 0, isOnCurrentDesktop: true);
+        var desktops = new FakeVirtualDesktops { Count = 1, Current = 0 };
+        desktops.DesktopNumbers[a.Handle] = desktops.DesktopNumbers[b.Handle] = 0;
+        int failedOnce = 0;
+        desktops.OnMoveWindow = () =>
+        {
+            // Only the first move to the created desktop fails; the second item's move then succeeds.
+            if (desktops.Moves[^1] != 1) return;
+            if (failedOnce++ == 0) desktops.FailMoveIndices.Add(1);
+            else desktops.FailMoveIndices.Remove(1);
+        };
+        var first = Build.App(Code, CodeTitle);
+        var second = Build.App(Notes, "Notes");
+        first.Window!.DesktopIndex = 1;
+        second.Window!.DesktopIndex = 1;
+
+        var report = await Restorer(desktops).RestoreAsync(Workspace(first, second), Build.Fast());
+
+        // ...but the second item reached the created desktop, so it is not empty and must stay.
+        Assert.Equal(ItemOutcome.PlaceDenied, report.Items[0].Outcome);
+        Assert.Equal(ItemOutcome.Reused, report.Items[1].Outcome);
+        Assert.Empty(desktops.Removed);
+        Assert.Equal(1, desktops.DesktopNumbers[b.Handle]);
+    }
+
+    [Fact]
     public async Task One_missing_adjacent_desktop_is_created()
     {
         var w = _sys.Add(Code, CodeTitle, desktopIndex: 0, isOnCurrentDesktop: true);
