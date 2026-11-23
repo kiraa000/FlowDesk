@@ -82,6 +82,9 @@ internal sealed partial class CommandPaletteWindow : Window
     {
         this.search = search; this.usage = usage; this.notify = notify;
         InitializeComponent();
+        // The answer and the run-output pane share the body: a new answer takes it from output
+        // BEFORE the answer is rendered, so the two panes can never be visible together.
+        answer.Changed += CloseOutputForAnswer;
         answer.Changed += QueueAnswerRender;
         Root.AddHandler(UIElement.CharacterReceivedEvent,
             new Windows.Foundation.TypedEventHandler<UIElement, CharacterReceivedRoutedEventArgs>(Answer_CharacterReceived), true);
@@ -174,6 +177,8 @@ internal sealed partial class CommandPaletteWindow : Window
     {
         ClosePreview?.Invoke();
         IsOpen = false; activationPending = false; foregroundAcquired = false; generation++; openEpoch++; query?.Cancel();
+        CloseOutput();
+        CloseAliasEditor(focusSearch: false);
         answer.Close();
         CancelConfirmation(); CloseActions(restore: false);
         acrylic.Update(false, Root.ActualTheme);
@@ -233,9 +238,12 @@ internal sealed partial class CommandPaletteWindow : Window
     }
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (!IsOpen || opening || changingMode) return;
+        if (!IsOpen || opening || changingMode || aliasEditorOpen) return;
         ClosePreview?.Invoke();
         CancelConfirmation();
+        CloseOutput();
+        CloseAliasEditor(focusSearch: false);
+        personalizationStatus = null;
         if (panel is not null) CloseActions();
         string text = SearchBox.Text;
         if (Mode == PaletteMode.Commands && PalettePrefixes.Match(text) is { } prefix && ModeEnabled(prefix.Mode))
@@ -249,6 +257,9 @@ internal sealed partial class CommandPaletteWindow : Window
     {
         ClosePreview?.Invoke();
         CancelConfirmation(); CloseActions(restore: false);
+        CloseOutput();
+        CloseAliasEditor(focusSearch: false);
+        personalizationStatus = null;
         Mode = (requested == PaletteMode.Clipboard && ClipboardEnabled?.Invoke() != true) || !ModeEnabled(requested)
             ? PaletteMode.Commands : requested;
         var prefix = PalettePrefixes.All.FirstOrDefault(p => p.Mode == Mode);
@@ -268,13 +279,14 @@ internal sealed partial class CommandPaletteWindow : Window
     public void RefreshResults()
     {
         if (!IsOpen) return;
-        if (answer.Visible) return;
+        if (answer.Visible || outputVisible) return;
         if (executor.IsPending) { refreshAfterConfirmation = true; return; }
         if (panel is not null) { refreshAfterPanel = true; return; }
         QueueQuery(true);
     }
     private async void QueueQuery(bool preserveSelection = false)
     {
+        if (aliasEditorOpen) return;
         query?.Cancel(); query?.Dispose(); query = new();
         var token = query.Token; long expected = ++generation; string text = SearchBox.Text;
         if (!preserveSelection) { resultsCurrent = false; UpdateHint(); }
@@ -288,12 +300,17 @@ internal sealed partial class CommandPaletteWindow : Window
                 if (!IsOpen || generation != expected || token.IsCancellationRequested) return;
                 // A source finishing must not erase an already visible prompt or change its target.
                 if (executor.IsPending) { refreshAfterConfirmation = true; return; }
-                var rows = matches.Select(m => new PaletteResultRow(m)).ToArray();
+                // Pins/aliases are re-applied to EVERY streaming batch before rows are built: a later
+                // group merge (bookmarks/files/AI) must not demote them. Decoration appends actions,
+                // so primary/secondary indexes and confirmation metadata stay untouched.
+                var promoted = PromoteResults is null ? matches : PromoteResults(matches, text, queryMode);
+                var decorated = promoted.Select(DecorateResult).ToArray();
+                var rows = decorated.Select(m => new PaletteResultRow(m)).ToArray();
                 string? selectedId = !first || preserveSelection ? (Results.SelectedItem as PaletteResultRow)?.Match.Item.Id : null;
                 first = false;
                 resultsCurrent = true;
                 Results.ItemsSource = rows;
-                Results.SelectedIndex = PaletteResultMerge.Selection(matches, selectedId);
+                Results.SelectedIndex = PaletteResultMerge.Selection(decorated, selectedId);
                 UpdateHint();
                 ResizeForResults(rows.Length);
                 SetStatus(queryMode == PaletteMode.Clipboard
@@ -308,6 +325,8 @@ internal sealed partial class CommandPaletteWindow : Window
                         PaletteMode.Help => "Search modes are off in Settings", _ => "No results"
                     }) : (queryMode == PaletteMode.Commands && string.IsNullOrWhiteSpace(text) ? "Recent · " : "") +
                     CountText.Format(rows.Length, "result"));
+                // A pin/alias change reports its own result once the refreshed rows are on screen.
+                if (personalizationStatus is { } notice) { SetStatus(notice); personalizationStatus = null; }
             }
         }
         catch (OperationCanceledException) { }
@@ -351,7 +370,19 @@ internal sealed partial class CommandPaletteWindow : Window
         if (e.Handled || !IsOpen) return;
         if (e.Key == VirtualKey.Enter) TraceSurface($"enter repeat={e.KeyStatus.WasKeyDown} current={resultsCurrent} running={running} panel={panel is not null}");
         bool ctrl = (GetKeyState(0x11) & 0x8000) != 0;
+        bool shift = (GetKeyState(0x10) & 0x8000) != 0;
+        // While the inline alias editor owns focus, Enter saves and Escape returns; every other
+        // key stays native so typing never reaches the palette query.
+        if (aliasEditorOpen) { HandleAliasEditorKey(e); return; }
         if (HandleAnswerKey(e, ctrl)) return;
+        if (HandleOutputKey(e)) return;
+        // Ctrl+Shift+P pins the selected RESULT only, never an action-panel row or an AI answer.
+        if (ctrl && shift && e.Key == VirtualKey.P && !answer.Visible && !outputVisible && panel is null)
+        {
+            e.Handled = true;
+            if (!e.KeyStatus.WasKeyDown && Results.SelectedItem is PaletteResultRow pinRow) _ = TogglePinAsync(pinRow.Match.Item);
+            return;
+        }
         if (ctrl && e.Key == VirtualKey.Y)
         {
             e.Handled = true;
@@ -400,6 +431,17 @@ internal sealed partial class CommandPaletteWindow : Window
     private void UpdateHint()
     {
         UpdatePrefixHint();
+        if (aliasEditorOpen)
+        {
+            KeyboardHint.Text = "Enter · Save   Esc · Cancel";
+            ActionsButton.IsEnabled = false; HelpButton.Visibility = Visibility.Collapsed; return;
+        }
+        if (outputVisible)
+        {
+            if (StatusText.Text != "Command output") SetStatus("Command output");
+            KeyboardHint.Text = outputRunning ? "Esc - Cancel" : "Esc - Back to results";
+            ActionsButton.IsEnabled = false; HelpButton.Visibility = Visibility.Collapsed; return;
+        }
         if (answer.Visible && panel is null)
         {
             if (StatusText.Text != "AI answer") SetStatus("AI answer");
@@ -414,7 +456,7 @@ internal sealed partial class CommandPaletteWindow : Window
     }
     private void UpdatePrefixHint()
     {
-        bool visible = !answer.Visible && panel is null && Mode == PaletteMode.Commands &&
+        bool visible = !answer.Visible && !outputVisible && !aliasEditorOpen && panel is null && Mode == PaletteMode.Commands &&
             string.IsNullOrWhiteSpace(SearchBox.Text);
         PrefixHint.Text = visible ? PalettePrefixes.Hint(ModeEnabled) : "";
         PrefixHint.Visibility = PrefixHint.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -423,6 +465,7 @@ internal sealed partial class CommandPaletteWindow : Window
     private void Help_Click(object sender, RoutedEventArgs e) { SetMode(PaletteMode.Help); SearchBox.Focus(FocusState.Programmatic); }
     private void ToggleActions()
     {
+        if (outputVisible || aliasEditorOpen) return;
         ClosePreview?.Invoke();
         CancelConfirmation();
         if (panel is not null) { CloseActions(); return; }
@@ -556,7 +599,7 @@ internal sealed partial class CommandPaletteWindow : Window
     public void Shutdown()
     {
         if (shutdown) return; shutdown = true; HidePalette();
-        answerRenderTimer.Stop(); answer.Changed -= QueueAnswerRender;
+        answerRenderTimer.Stop(); answer.Changed -= QueueAnswerRender; answer.Changed -= CloseOutputForAnswer;
         acrylic.StateChanged -= UpdateBackdropSurface;
         SystemBackdrop = null; // detach/dispose the native controller before closing the HWND
         Close();

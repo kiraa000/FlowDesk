@@ -9,7 +9,7 @@ using FlowDesk.Core.Storage;
 namespace FlowDesk.App.Services;
 
 public sealed record TransferSelection(bool Workspaces = true, bool Focus = true, bool Settings = true,
-    bool CustomCommands = true, bool Replace = false);
+    bool CustomCommands = true, bool Replace = false, bool Palette = true);
 public sealed record TransferSection(string Id, string Summary, string? Error = null);
 public sealed class TransferPreview
 {
@@ -19,6 +19,7 @@ public sealed class TransferPreview
     internal FocusSettings? Focus { get; set; }
     internal JsonObject? Settings { get; set; }
     internal CustomCommandSettings? CustomCommands { get; set; }
+    internal PalettePersonalizationData? Palette { get; set; }
 }
 public sealed class WorkspaceTransfer
 {
@@ -26,7 +27,8 @@ public sealed class WorkspaceTransfer
     public List<string> AutosaveOff { get; set; } = [];
     public List<string> AlwaysAddNewWindows { get; set; } = [];
 }
-public sealed record TransferPlan(FlowDeskData Data, AppSettings Settings, IReadOnlyList<string> Warnings);
+public sealed record TransferPlan(FlowDeskData Data, AppSettings Settings, IReadOnlyList<string> Warnings,
+    PalettePersonalizationData? Palette = null);
 
 /// <summary>Inert, bounded import parsing and pure merge rules. Nothing here launches a file or reads credentials.</summary>
 public static class SettingsTransfer
@@ -61,7 +63,7 @@ public static class SettingsTransfer
         return result;
     }
     public static string Export(FlowDeskData data, AppSettings settings, TransferSelection selection, string appVersion,
-        DateTimeOffset? now = null)
+        DateTimeOffset? now = null, PalettePersonalizationData? palette = null)
     {
         var sections = new JsonObject();
         if (selection.Workspaces)
@@ -84,6 +86,13 @@ public static class SettingsTransfer
             sections["settings"] = safe;
         }
         if (selection.CustomCommands) sections["customCommands"] = JsonSerializer.SerializeToNode(settings.CustomCommands, ExportOptions);
+        if (selection.Palette && palette is not null)
+        {
+            var safe = PalettePersonalizationData.Sanitize(palette, includeSessionPins: false, rejectInvalid: false);
+            // Session pins and anything without a stable descriptor never leave this machine.
+            if (safe.Pins.Count > 0 || safe.Aliases.Count > 0)
+                sections["palette"] = JsonSerializer.SerializeToNode(safe, ExportOptions);
+        }
         return new JsonObject { ["format"] = "flowdesk-export", ["version"] = 1, ["appVersion"] = appVersion,
             ["exportedAt"] = (now ?? DateTimeOffset.UtcNow).ToString("O"), ["sections"] = sections }.ToJsonString(ExportOptions);
     }
@@ -162,6 +171,14 @@ public static class SettingsTransfer
                 if (value.Version != 1 || value.Entries is null || value.Entries.Any(c => c is null)) throw new JsonException();
                 preview.CustomCommands = value; return value.Entries.Count == 0 ? "Custom palette commands (none)" : CountText.Format(value.Entries.Count, "custom command");
             });
+            Read("palette", node =>
+            {
+                var value = node.Deserialize<PalettePersonalizationData>(JsonStore.Options) ?? throw new JsonException();
+                var safe = PalettePersonalizationData.Sanitize(value, includeSessionPins: false, rejectInvalid: true);
+                preview.Palette = safe;
+                int count = safe.Pins.Count + safe.Aliases.Count;
+                return count == 0 ? "Pinned results and aliases (none)" : CountText.Format(count, "pinned result or alias");
+            });
             preview.Sections = rows;
             if (rows.Count == 0) preview.Error = "This export has no supported sections.";
             return preview;
@@ -169,13 +186,14 @@ public static class SettingsTransfer
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         { return Failed("This file is not valid FlowDesk JSON."); }
     }
-    private static string Label(string id) => id switch { "workspaces" => "Workspaces and layouts", "focus" => "Focus settings", "settings" => "Settings and shortcuts", _ => "Custom palette commands" };
+    private static string Label(string id) => id switch { "workspaces" => "Workspaces and layouts", "focus" => "Focus settings", "settings" => "Settings and shortcuts", "palette" => "Pinned results and aliases", _ => "Custom palette commands" };
 
-    public static Task<TransferPlan> PrepareAsync(FlowDeskData current, AppSettings local, TransferPreview preview, TransferSelection selection)
+    public static Task<TransferPlan> PrepareAsync(FlowDeskData current, AppSettings local, TransferPreview preview, TransferSelection selection,
+        PalettePersonalizationData? localPalette = null)
     {
         // Snapshot dispatcher-owned state before doing any local filesystem checks off-thread.
         var data = Copy(current); var settings = Copy(local);
-        return Task.Run(() => Merge(data, settings, preview, selection));
+        return Task.Run(() => Merge(data, settings, preview, selection, localPalette: localPalette));
     }
 
     private static bool DrivePath(string path) => path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] is '\\' or '/';
@@ -203,7 +221,7 @@ public static class SettingsTransfer
     }
 
     public static TransferPlan Merge(FlowDeskData current, AppSettings local, TransferPreview preview, TransferSelection selection,
-        Func<string, bool>? exists = null)
+        Func<string, bool>? exists = null, PalettePersonalizationData? localPalette = null)
     {
         if (preview.Error is not null) throw new InvalidDataException(preview.Error);
         var data = Copy(current); var settings = Copy(local); var warnings = new List<string>();
@@ -282,7 +300,44 @@ public static class SettingsTransfer
             }
             settings.CustomCommands = new() { Entries = entries };
         }
-        return new(data, settings, warnings);
+        PalettePersonalizationData? palette = null;
+        if (selection.Palette && preview.Palette is { } importedPalette)
+            palette = MergePalette(localPalette, importedPalette, selection.Replace, warnings);
+        return new(data, settings, warnings, palette);
+    }
+
+    private static PalettePersonalizationData MergePalette(PalettePersonalizationData? local,
+        PalettePersonalizationData imported, bool replace, List<string> warnings)
+    {
+        var result = replace || local is null ? new PalettePersonalizationData()
+            : PalettePersonalizationData.Sanitize(local, includeSessionPins: false, rejectInvalid: false);
+        foreach (var pin in imported.Pins)
+        {
+            if (!pin.IsPersistent || result.Pins.Any(p => string.Equals(p.Id, pin.Id, StringComparison.Ordinal))) continue;
+            result.Pins.Add(pin);
+        }
+        foreach (var alias in imported.Aliases)
+        {
+            var existing = result.Aliases.FirstOrDefault(a => string.Equals(a.Alias, alias.Alias, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+            {
+                if (!string.Equals(existing.CommandId, alias.CommandId, StringComparison.Ordinal))
+                    warnings.Add($"Alias '{alias.Alias}' was not imported because it is already used.");
+                continue;
+            }
+            result.Aliases.Add(alias);
+        }
+        // Merge may temporarily exceed a cap (local 50 + imported 50). Sanitize the final list so local
+        // order survives, duplicates/invalid entries are dropped and the stored/displayed result is bounded.
+        int pinsBefore = result.Pins.Count, aliasesBefore = result.Aliases.Count;
+        var bounded = PalettePersonalizationData.Sanitize(result, includeSessionPins: false, rejectInvalid: false);
+        int droppedPins = pinsBefore - bounded.Pins.Count;
+        if (droppedPins > 0)
+            warnings.Add($"Only {PalettePersonalizationData.MaxPins} results can be pinned; {droppedPins} imported pin(s) were not added.");
+        int droppedAliases = aliasesBefore - bounded.Aliases.Count;
+        if (droppedAliases > 0)
+            warnings.Add($"Only {PalettePersonalizationData.MaxAliases} aliases are allowed; {droppedAliases} imported alias(es) were not added.");
+        return bounded;
     }
     private static Dictionary<string, string> ResolveShortcuts(JsonObject? raw, AppSettings settings, List<string> warnings)
     {

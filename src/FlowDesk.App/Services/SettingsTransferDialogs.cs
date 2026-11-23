@@ -23,6 +23,7 @@ internal sealed class SettingsTransferDialogs(FrameworkElement root)
         var focus = AddSection(content, checks, "Focus settings");
         var settings = AddSection(content, checks, "Settings and shortcuts");
         var customCommands = AddSection(content, checks, "Custom palette commands");
+        var palette = AddSection(content, checks, "Pinned results and aliases");
         content.Children.Add(Ui.Text(PrivacyText, CaptionStyle, secondary: true));
         content.Children.Add(Ui.Text("Review command arguments and web addresses before sharing.", CaptionStyle, secondary: true));
 
@@ -38,7 +39,8 @@ internal sealed class SettingsTransferDialogs(FrameworkElement root)
             Focus: focus.IsChecked == true,
             Settings: settings.IsChecked == true,
             CustomCommands: customCommands.IsChecked == true,
-            Replace: false);
+            Replace: false,
+            Palette: palette.IsChecked == true);
     }
 
     public async Task<TransferSelection?> ImportAsync(TransferPreview preview, int existingWorkspaceCount,
@@ -88,6 +90,8 @@ internal sealed class SettingsTransferDialogs(FrameworkElement root)
             string text = $"This removes your {CountText.Format(existingWorkspaceCount, "existing workspace")}. Your apps and files are not deleted.";
             if (existingCustomCommandCount > 0 && byId.TryGetValue("customCommands", out var commands) && commands.IsChecked == true)
                 text += $" This also replaces your {CountText.Format(existingCustomCommandCount, "custom command")}.";
+            if (byId.TryGetValue("palette", out var palette) && palette.IsChecked == true)
+                text += " This also replaces your pinned results and aliases.";
             caution.Text = text;
             caution.Visibility = Visibility.Visible;
         }
@@ -104,7 +108,8 @@ internal sealed class SettingsTransferDialogs(FrameworkElement root)
             Focus: Selected("focus"),
             Settings: Selected("settings"),
             CustomCommands: Selected("customCommands"),
-            Replace: replaceWorkspaces);
+            Replace: replaceWorkspaces,
+            Palette: Selected("palette"));
     }
 
     private ContentDialog CreateDialog(string title, UIElement content, string primary)
@@ -168,13 +173,14 @@ internal sealed class SettingsTransferDialogs(FrameworkElement root)
         return block;
     }
 
-    private static string? KnownId(string id) => id is "workspaces" or "focus" or "settings" or "customCommands" ? id : null;
+    private static string? KnownId(string id) => id is "workspaces" or "focus" or "settings" or "customCommands" or "palette" ? id : null;
 
     private static string Label(string id) => id switch
     {
         "workspaces" => "Workspaces and layouts",
         "focus" => "Focus settings",
         "settings" => "Settings and shortcuts",
+        "palette" => "Pinned results and aliases",
         _ => "Custom palette commands"
     };
 }

@@ -30,7 +30,7 @@ public static class RunLineParser
 }
 
 public sealed class RunCommandSource(PaletteUsageStore usage, Func<CustomCommandLaunch, Task> launch,
-    Func<Task> save, Action changed) : IModeCommandSource
+    Func<Task> save, Action changed, Func<string, Task>? showOutput = null) : IModeCommandSource
 {
     public string Name => "Run command";
     public PaletteMode Mode => PaletteMode.Run;
@@ -54,6 +54,9 @@ public sealed class RunCommandSource(PaletteUsageStore usage, Func<CustomCommand
             new("Run as administrator", () => ExecuteAsync(command, command.Launch(true)), "\uEA18", "Ctrl+Enter"),
             new("Run in terminal", () => ExecuteAsync(command, command.Terminal()), "\uE756")
         };
+        // Only a caller that owns an output surface offers the action; typing alone never reaches it.
+        if (showOutput is not null) actions.Add(new("Run and show output", () => ExecuteOutputAsync(command),
+            "\uE756", RequiresEnter: true, KeepsPaletteOpen: true));
         if (fromHistory) actions.Add(new("Delete from history", async () =>
         { usage.DeleteRun(command.Original); await save(); changed(); }, "\uE74D", KeepsPaletteOpen: true));
         return new(new("run:" + command.Original, command.Original, command.Target + (command.Arguments.Length > 0 ? " · " + command.Arguments : ""),
@@ -62,6 +65,12 @@ public sealed class RunCommandSource(PaletteUsageStore usage, Func<CustomCommand
     private async Task ExecuteAsync(RunCommandLine line, CustomCommandLaunch plan)
     {
         await launch(plan);
+        usage.RecordRun(line.Original, DateTimeOffset.UtcNow); await save();
+    }
+    private async Task ExecuteOutputAsync(RunCommandLine line)
+    {
+        // The UI runs the hidden process and owns its output pane; the source only requests an explicit run.
+        await showOutput!(line.Expanded);
         usage.RecordRun(line.Original, DateTimeOffset.UtcNow); await save();
     }
 }

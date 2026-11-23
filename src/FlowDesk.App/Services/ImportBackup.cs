@@ -5,7 +5,7 @@ namespace FlowDesk.App.Services;
 /// <summary>Only fixed data filenames are backed up. Backup handles originate here, never in imported JSON.</summary>
 public sealed class ImportBackup
 {
-    private static readonly string[] Names = ["flowdesk.json", "app-settings.json"];
+    private static readonly string[] Names = ["flowdesk.json", "app-settings.json", "palette-personalization.json"];
     public string Folder { get; }
     private readonly string dataFolder;
     private readonly Dictionary<string, byte[]?> originals;

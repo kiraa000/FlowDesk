@@ -226,6 +226,117 @@
                                    AutomationProperties.LiveSetting="Polite"
                                    AutomationProperties.Name="AI answer status" />
                     </Grid>
+
+                    <!-- Command output pane: same surface as the results list and the answer; code keeps
+                         exactly one of the three visible. Output is literal text, never Markdown. -->
+                    <Grid x:Name="OutputPane" Visibility="Collapsed" RowSpacing="8"
+                          HorizontalAlignment="Stretch" Padding="4"
+                          AutomationProperties.Name="Command output">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="OutputCommand"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   FontFamily="Cascadia Mono"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   TextWrapping="NoWrap"
+                                   MaxLines="1"
+                                   TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.Name="Command" />
+                        <ScrollViewer x:Name="OutputScroll"
+                                      Grid.Row="1"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      HorizontalContentAlignment="Stretch"
+                                      MaxHeight="416">
+                            <TextBlock x:Name="OutputText"
+                                       IsTextSelectionEnabled="True"
+                                       IsTabStop="True"
+                                       AutomationProperties.Name="Command output"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       TextWrapping="Wrap"
+                                       HorizontalAlignment="Stretch"
+                                       FontFamily="Cascadia Mono"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        </ScrollViewer>
+                        <TextBlock x:Name="OutputStatus"
+                                   Grid.Row="2"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite"
+                                   AutomationProperties.Name="Command output status" />
+                        <StackPanel x:Name="OutputButtons"
+                                    Grid.Row="3"
+                                    Orientation="Horizontal"
+                                    Spacing="8"
+                                    HorizontalAlignment="Right">
+                            <Button x:Name="CopyOutputButton"
+                                    Content="Copy output"
+                                    MinHeight="32"
+                                    Padding="8,0"
+                                    Click="CopyOutput_Click"
+                                    AutomationProperties.Name="Copy command output" />
+                            <Button x:Name="CancelOutputButton"
+                                    Content="Cancel"
+                                    MinHeight="32"
+                                    Padding="8,0"
+                                    Click="CancelOutput_Click"
+                                    AutomationProperties.Name="Cancel command" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Alias editor: an inline editor over the same surface, never a second window.
+                         Code hides the results and focuses AliasBox; typing is dispatched only on Save. -->
+                    <Grid x:Name="AliasPane" Visibility="Collapsed" Padding="4" RowSpacing="8"
+                          HorizontalAlignment="Stretch"
+                          AutomationProperties.Name="Alias editor">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock x:Name="AliasTitle"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   TextWrapping="NoWrap"
+                                   MaxLines="1"
+                                   TextTrimming="CharacterEllipsis"
+                                   AutomationProperties.Name="Alias for result" />
+                        <TextBox x:Name="AliasBox"
+                                 Grid.Row="1"
+                                 MaxLength="64"
+                                 MinHeight="32"
+                                 PlaceholderText="Type an alias, then press Enter"
+                                 AutomationProperties.Name="Alias" />
+                        <StackPanel x:Name="AliasButtons"
+                                    Grid.Row="2"
+                                    Orientation="Horizontal"
+                                    Spacing="8"
+                                    HorizontalAlignment="Right">
+                            <Button x:Name="SaveAliasButton"
+                                    Content="Save"
+                                    MinHeight="32"
+                                    Padding="8,0"
+                                    Click="SaveAlias_Click"
+                                    AutomationProperties.Name="Save alias" />
+                            <Button x:Name="RemoveAliasButton"
+                                    Content="Remove"
+                                    MinHeight="32"
+                                    Padding="8,0"
+                                    Click="RemoveAlias_Click"
+                                    AutomationProperties.Name="Remove alias" />
+                            <Button x:Name="CancelAliasButton"
+                                    Content="Cancel"
+                                    MinHeight="32"
+                                    Padding="8,0"
+                                    Click="CancelAlias_Click"
+                                    AutomationProperties.Name="Cancel alias editing" />
+                        </StackPanel>
+                    </Grid>
                 </Grid>
                 </Border>
             </Grid>
