@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 using Microsoft.UI.Dispatching;
 using FlowDesk.App.Services;
+using FlowDesk.Core.Platform;
 using System.Runtime.InteropServices;
 
 namespace FlowDesk.App;
@@ -11,6 +12,7 @@ public partial class App : Application
     private MainWindow? window;
     private AppInstance? instance;
     private ActivationRouter? activation;
+    private SingleInstanceLock? sessionLock;
     private readonly CrashLog crashLog = new();
 
     public App()
@@ -51,9 +53,22 @@ public partial class App : Application
                 finally { Exit(); }
                 return; // never create a duplicate window or initialize app services in a secondary process
             }
+            // The AppInstance key is per exe identity, so a copy started from another folder is its own primary.
+            // One session lock across folders keeps those copies from writing the same data files.
+            sessionLock = SingleInstanceGuard.TryEnter();
+            if (SingleInstanceGuard.Decide(appInstancePrimary: true, folderLockHeld: sessionLock is not null) == LaunchDecision.Duplicate)
+            {
+                MessageBoxW(IntPtr.Zero, "FlowDesk is already running from another folder. Close it first.", "FlowDesk", 0x00000040);
+                instance.Activated -= Instance_Activated;
+                activation.Dispose();
+                Exit();
+                return;
+            }
             window = new MainWindow();
             window.Closed += (_, _) =>
             {
+                sessionLock?.Dispose();
+                sessionLock = null;
                 activation.Dispose();
                 instance.Activated -= Instance_Activated;
                 window = null;
@@ -72,6 +87,8 @@ public partial class App : Application
         catch (Exception ex)
         {
             crashLog.TryWrite(CrashSource.Launch, ex, terminating: true);
+            sessionLock?.Dispose();
+            sessionLock = null;
             activation?.Dispose();
             if (instance is not null) instance.Activated -= Instance_Activated;
             Exit();
@@ -87,4 +104,8 @@ public partial class App : Application
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool AllowSetForegroundWindow(uint processId);
+
+    // MB_OK | MB_ICONINFORMATION: plain, single-line notice before the process exits.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(IntPtr hWnd, string text, string caption, uint type);
 }
