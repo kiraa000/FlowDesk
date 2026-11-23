@@ -56,7 +56,7 @@ public sealed class AppServices : ObservableObject, IDisposable
         Capture = new(Windows, Tracker);
         Restorer = new(Windows, new ShellLauncher(), Tracker, desktops: Desktops);
         Switcher = new(Windows, Tracker, Capture, Restorer);
-        Layouts = new(Windows); Focus = new(Windows);
+        Layouts = new(Windows); Focus = new(Windows, onError: LogContextFailure);
         AudioOutput = new AudioOutputService(LogContextFailure);
         DoNotDisturb = new DoNotDisturbService(LogContextFailure);
     }

@@ -30,6 +30,7 @@ public sealed class FocusWatcher : IDisposable
 
     private readonly IWindowSystem _windows;
     private readonly TimeProvider _time;
+    private readonly Action<Exception>? _onError;
     private readonly object _gate = new();
     private readonly Dictionary<long, DateTimeOffset> _handled = new();   // window -> when we acted on it
     private readonly Dictionary<string, DateTimeOffset> _allowedUntil = new(); // app key -> temporary allowance end
@@ -37,11 +38,13 @@ public sealed class FocusWatcher : IDisposable
     private FocusSettings? _settings;
     private FocusSessionState? _state;
     private TimeSpan _remainingWhenPaused;
+    private bool _errorReported; // one diagnostic per failure streak, not every poll
 
-    public FocusWatcher(IWindowSystem windows, TimeProvider? time = null)
+    public FocusWatcher(IWindowSystem windows, TimeProvider? time = null, Action<Exception>? onError = null)
     {
         _windows = windows;
         _time = time ?? TimeProvider.System;
+        _onError = onError;
     }
 
     public event EventHandler<AppBlockedEvent>? AppBlocked;
@@ -75,7 +78,25 @@ public sealed class FocusWatcher : IDisposable
             _allowedUntil.Clear();
             _timer?.Dispose();
             var every = pollInterval ?? TimeSpan.FromMilliseconds(750);
-            _timer = _time.CreateTimer(_ => Tick(), null, TimeSpan.Zero, every);
+            _timer = _time.CreateTimer(_ => TimerTick(), null, TimeSpan.Zero, every);
+        }
+    }
+
+    // An interop failure must never escape the timer's thread-pool callback: that would terminate the app
+    // mid-session. Keep the session alive and report the first failure of a streak through the app log hook.
+    private void TimerTick()
+    {
+        try
+        {
+            Tick();
+            _errorReported = false;
+        }
+        catch (Exception ex)
+        {
+            if (_errorReported) return;
+            _errorReported = true;
+            try { _onError?.Invoke(ex); }
+            catch (Exception) { /* diagnostics must never break the timer */ }
         }
     }
 
@@ -152,7 +173,14 @@ public sealed class FocusWatcher : IDisposable
                 var open = _windows.GetAppWindows();
                 var openHandles = open.Select(w => w.Handle).ToHashSet();
                 foreach (var h in _handled.Keys.Where(h => !openHandles.Contains(h)).ToList()) _handled.Remove(h);
-                foreach (var k in _allowedUntil.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList()) _allowedUntil.Remove(k);
+                foreach (var appKey in _allowedUntil.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList())
+                {
+                    _allowedUntil.Remove(appKey);
+                    // The allowance hid these windows from Act(); forget them so the next check is a fresh
+                    // block that closes and warns again instead of silently minimizing a handled window.
+                    foreach (var h in _handled.Keys.Where(h => open.Any(w => w.Handle == h && w.AppKey == appKey)).ToList())
+                        _handled.Remove(h);
+                }
 
                 foreach (var w in open)
                 {
