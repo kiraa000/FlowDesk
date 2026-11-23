@@ -328,6 +328,34 @@ public class RestoreTests
     }
 
     [Fact]
+    public async Task Saved_positions_replace_a_stale_session_snapshot()
+    {
+        const string code = @"C:\apps\code.exe";
+        const string title = "proj - Visual Studio Code";
+        var live = _sys.Add(code, title);
+        var item = Build.App(code, title, new(900, 300, 500, 400));
+        var a = new Workspace { Id = "a", Name = "A", Items = [item] };
+        _tracker.Bind(a.Id, item.Id, live);
+        // Taken when A was left earlier; A's window has since been saved at another position.
+        _tracker.SetSession(a.Id, new Dictionary<string, SavedWindow> { [item.Id] = item.Window! });
+        var capture = new WorkspaceCapture(_sys, _tracker, new NoFolders());
+        var switcher = new WorkspaceSwitcher(_sys, _tracker, capture, _restorer);
+
+        // "Save current positions" writes the just-saved layout back into the workspace model.
+        a.Items[0].Window = new SavedWindow
+        {
+            Rect = new PixelRect(40, 20, 640, 480), Show = WindowShow.Normal,
+            MonitorDevice = "\\\\.\\DISPLAY1", MonitorBounds = new(0, 0, 1920, 1080),
+            MonitorWorkArea = new(0, 0, 1920, 1040), Title = title,
+        };
+        switcher.RefreshSessionFromLayout(a);
+
+        await switcher.SwitchToAsync(a, new Workspace { Id = "b", Name = "B" });
+
+        Assert.Contains(_sys.Placed, p => p.Handle == live.Handle && p.Rect == new PixelRect(40, 20, 640, 480));
+    }
+
+    [Fact]
     public async Task Same_title_windows_are_kept_by_their_saved_position_not_by_z_order()
     {
         const string paint = @"C:\apps\mspaint.exe";
