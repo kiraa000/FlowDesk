@@ -33,6 +33,36 @@ public sealed class ActiveWindowPickerTests
     }
 
     [Fact]
+    public void ForegroundWithoutATitleIsKept()
+    {
+        var foreground = Normal(2) with { Title = "" };
+        var windows = new List<FocusWindow> { foreground, Normal(3) };
+
+        Assert.Equal(2, ActiveWindowPicker.Select(foreground, windows));
+    }
+
+    [Fact]
+    public void ToolWindowForegroundIsKept()
+    {
+        var foreground = Normal(2) with { IsToolWindow = true };
+        var windows = new List<FocusWindow> { foreground, Normal(3) };
+
+        Assert.Equal(2, ActiveWindowPicker.Select(foreground, windows));
+    }
+
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public void HiddenCloakedOrMinimizedForegroundFallsBack(bool visible, bool cloaked, bool minimized)
+    {
+        var foreground = Normal(2) with { IsVisible = visible, IsCloaked = cloaked, IsMinimized = minimized };
+        var windows = new List<FocusWindow> { foreground, Normal(3) };
+
+        Assert.Equal(3, ActiveWindowPicker.Select(foreground, windows));
+    }
+
+    [Fact]
     public void OnlyUnusableWindowsReturnZero()
     {
         var windows = new List<FocusWindow> { Tiny(), Tiny(2, title: ""), Tiny(3, visible: false) };
