@@ -24,7 +24,8 @@ public sealed class NewerVersionStorageTests : IDisposable
         Assert.Equal("Newer", Assert.Single(data.Workspaces).Name);
         Assert.False(data.TourCompleted); // the newer file is used, never the older .bak
         Assert.Empty(Directory.GetFiles(folder, "*.corrupt-*"));
-        await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new()));
+        var blocked = await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new()));
+        Assert.Equal(JsonStore.NewerVersionMessage, blocked.Message);
         Assert.Equal(newer, await File.ReadAllTextAsync(store.FilePath));
         Assert.False(File.Exists(store.FilePath + ".tmp"));
         Assert.Empty(Directory.GetFiles(folder, "*.corrupt-*"));

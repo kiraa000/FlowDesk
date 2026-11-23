@@ -48,7 +48,9 @@ public sealed class RecoverableJsonFile(string path) : ISaveGuard
 
     public void EnsureCanSave()
     {
-        if (!CanSave) throw new IOException("The unreadable original could not be backed up. Saving is disabled to preserve it.");
+        if (!CanSave) throw new IOException(LoadedNewerVersion
+            ? JsonStore.NewerVersionMessage
+            : "The unreadable original could not be backed up. Saving is disabled to preserve it.");
     }
     private static bool IsLoadFailure(Exception ex) => ex is JsonException or IOException or InvalidDataException or UnauthorizedAccessException;
 }
