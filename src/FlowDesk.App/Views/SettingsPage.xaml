@@ -307,6 +307,7 @@
                         </settings:SettingsCard>
                     </settings:SettingsExpander.Items>
                 </settings:SettingsExpander>
+            <local:ContentSettingsPanel />
             <TextBlock Text="Quick Look &amp; hot corners" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
             <StackPanel Spacing="4">
                 <settings:SettingsCard Header="Quick Look"
