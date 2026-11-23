@@ -215,42 +215,11 @@ internal sealed partial class CommandPaletteService : IDisposable
         ForgetClipboardSession();
         clipboard.Clear();
     }
-    private Task<IReadOnlyList<CommandMatch>> QueryClipboard(string query, CancellationToken token)
-    {
-        // Snapshot on the UI thread; matching long copied text never blocks typing or capture.
-        var entries = clipboard.History.Enabled ? clipboard.History.Snapshot() : [];
-        return Task.Run<IReadOnlyList<CommandMatch>>(() =>
-        {
-            var matches = new List<CommandMatch>();
-            foreach (var e in entries)
-            {
-                token.ThrowIfCancellationRequested();
-                if (!ClipboardHistory.Matches(e, query)) continue;
-                string title = e.Display.Length > 512 ? e.Display[..512] + "…" : e.Display;
-                var item = new CommandItem("clipboard:" + e.Id, title, e.Subtitle(DateTimeOffset.UtcNow), CommandKind.Clipboard, "\uE8A5",
-                    () => UseClipboardAsync(e, paste: true), () => UseClipboardAsync(e, paste: false), ActionHint: "Paste", RecordUsage: false,
-                    NamedActions: [new("Paste", () => UseClipboardAsync(e, true), "\uE77F", "Enter"),
-                        new("Copy", () => UseClipboardAsync(e, false), "\uE8C8", "Ctrl+Enter"),
-                        new("Delete from history", () => { ForgetClipboardEntry(e.Id); clipboard.History.Delete(e.Id); window.RefreshResults(); return Task.CompletedTask; }, "\uE74D", KeepsPaletteOpen: true)]);
-                matches.Add(new(item, 1, CommandMatcher.Match(item.Title, query, allowFuzzy: false).Highlights));
-            }
-            return matches;
-        }, token);
-    }
     private Task CopyAsync(string text)
     {
         try { clipboard.Copy(text); notifyNotice(PaletteNotice.Copied(pasteFallback: false)); }
         catch { notify("Clipboard is busy. Try again."); }
         return Task.CompletedTask;
-    }
-    private async Task UseClipboardAsync(ClipboardEntry entry, bool paste)
-    {
-        if (disposed || !clipboard.History.Enabled || !clipboard.History.Snapshot().Any(e => e.Id == entry.Id)) return;
-        nint target = capturedTarget; uint process = capturedProcess;
-        try { clipboard.Copy(entry.Text); }
-        catch { notify("Clipboard is busy. Try again."); return; }
-        if (!paste) { notifyNotice(PaletteNotice.Copied(pasteFallback: false)); return; }
-        if (!await ClipboardPaste.TryPasteAsync(target, process, window.Handle)) notifyNotice(PaletteNotice.Copied(pasteFallback: true));
     }
     public void Open() => Toggle(CommandPaletteWindow.Foreground, System.Diagnostics.Stopwatch.GetTimestamp(), onlyOpen: true);
     private void Toggle(nint target, long started, bool onlyOpen = false, PaletteMode mode = PaletteMode.Commands)
