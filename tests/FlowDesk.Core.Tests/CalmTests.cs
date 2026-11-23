@@ -167,6 +167,39 @@ public class CalmTests
         changes.SetStartup(entry, false); changes.SetStartup(entry, true);
         Assert.Null(r.Read(entry.Approval)); Assert.False(changes.HasAnyUndo);
     }
+    [Fact] public void StartupOriginallyDisabledOnOffOnStaysEnabledAndUndoRestoresDisabled()
+    {
+        var r = new FakeRegistry(); var store = new MemoryJournal(); var changes = new CalmChanges(r, store);
+        var entry = new StartupEntry("startup-run:App", "App", "app.exe", new(StartupCatalog.Approved + "Run", "App"), false);
+        r.Write(entry.Approval, StartupApprovedCodec.Encode(false, null));
+        changes.SetStartup(entry, true); changes.SetStartup(entry, false); changes.SetStartup(entry, true);
+        Assert.True(StartupApprovedCodec.Enabled(r.Read(entry.Approval)));
+        Assert.True(changes.HasUndo(entry.Id));
+        changes.Undo(entry.Id);
+        Assert.False(StartupApprovedCodec.Enabled(r.Read(entry.Approval)));
+        Assert.False(changes.HasAnyUndo);
+    }
+    [Fact] public void StartupOriginallyEnabledOffOnUsesUndoAndRemovesRow()
+    {
+        var r = new FakeRegistry(); var store = new MemoryJournal(); var changes = new CalmChanges(r, store);
+        var entry = new StartupEntry("startup-run:App", "App", "app.exe", new(StartupCatalog.Approved + "Run", "App"), true);
+        r.Write(entry.Approval, StartupApprovedCodec.Encode(true, RegistryValue.Binary([2, 0, 0, 0, 11, 12, 13, 14, 15, 16, 17, 18])));
+        var original = r.Read(entry.Approval);
+        changes.SetStartup(entry, false);
+        Assert.False(StartupApprovedCodec.Enabled(r.Read(entry.Approval))); Assert.True(changes.HasUndo(entry.Id));
+        changes.SetStartup(entry, true);
+        Assert.Equal(original, r.Read(entry.Approval)); Assert.False(changes.HasAnyUndo);
+    }
+    [Fact] public void ApplyOriginallyCalmOnOffOnStaysOnAndUndoRestoresCalm()
+    {
+        var row = Row("windows-tips"); var r = new FakeRegistry(); var store = new MemoryJournal(); var changes = new CalmChanges(r, store);
+        foreach (var v in row.Values) r.Write(v.Address, RegistryValue.Dword(v.Calm));
+        changes.Apply(row, false); changes.Apply(row, true); changes.Apply(row, false);
+        Assert.All(row.Values, v => Assert.Equal(v.On, r.Read(v.Address)?.AsDword()));
+        Assert.True(changes.HasUndo(row.Id));
+        changes.Undo(row.Id);
+        Assert.All(row.Values, v => Assert.Equal(v.Calm, r.Read(v.Address)?.AsDword()));
+    }
     [Theory]
     [InlineData("Professional", 1, false)] [InlineData("Enterprise", 1, true)] [InlineData("Education", 1, true)]
     [InlineData("ProfessionalN", 1, false)] [InlineData("EnterpriseS", 1, true)] [InlineData("IoTEnterprise", 1, true)]
