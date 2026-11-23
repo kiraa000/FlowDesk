@@ -1,0 +1,84 @@
+<UserControl
+    x:Class="FlowDesk.App.Views.ContentSettingsPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:settings="using:CommunityToolkit.WinUI.Controls">
+    <StackPanel Spacing="4">
+        <TextBlock Text="Snippets and text" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
+        <settings:SettingsExpander Header="Snippets"
+            Description="Saved text you can paste from the palette by name or keyword.">
+            <settings:SettingsExpander.Items>
+                <settings:SettingsCard HorizontalContentAlignment="Stretch" ContentAlignment="Vertical">
+                    <StackPanel Spacing="8">
+                        <ItemsControl ItemsSource="{Binding Snippets}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="0,4" ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2">
+                                            <TextBlock Text="{Binding Name}"
+                                                       Style="{StaticResource BodyTextBlockStyle}"
+                                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                       TextWrapping="Wrap" />
+                                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       TextWrapping="Wrap">
+                                                <Run Text="Keyword: " />
+                                                <Run Text="{Binding Keyword}" />
+                                            </TextBlock>
+                                            <TextBlock Text="{Binding Text}"
+                                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                       TextWrapping="Wrap" MaxLines="2"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
+                                                    VerticalAlignment="Center">
+                                            <Button Content="Edit" Tag="{Binding}" Click="EditSnippet_Click" MinHeight="32"
+                                                    AutomationProperties.Name="Edit snippet"
+                                                    ToolTipService.ToolTip="{Binding Name}" />
+                                            <Button Content="Remove" Tag="{Binding}" Click="RemoveSnippet_Click" MinHeight="32"
+                                                    AutomationProperties.Name="Remove snippet"
+                                                    ToolTipService.ToolTip="{Binding Name}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="No snippets yet. Add one to paste saved text from the palette."
+                                   Visibility="{Binding HasNoSnippets, Converter={StaticResource BoolVisibility}}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                        <TextBlock Text="Use {date}, {time} and {clipboard} in the text. Each is filled in once when you paste; placeholders inside clipboard text stay as typed."
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                        <Button Content="Add snippet" Click="AddSnippet_Click" MinHeight="32"
+                                HorizontalAlignment="Left"
+                                AutomationProperties.Name="Add snippet" />
+                        <TextBlock Text="{Binding SnippetsError}"
+                                   Visibility="{Binding HasSnippetsError, Converter={StaticResource BoolVisibility}}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                   TextWrapping="Wrap"
+                                   AutomationProperties.LiveSetting="Polite" />
+                    </StackPanel>
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="Text expansion"
+                    Description="Type a keyword followed by Space to expand it. Currently supports the US English keyboard layout and accessible text fields only. Unavailable in password fields and elevated apps; pauses in game mode.">
+                    <ToggleSwitch IsOn="{Binding TextExpansionEnabled, Mode=TwoWay}"
+                                  AutomationProperties.Name="Text expansion" />
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="Keep clipboard history across restarts"
+                    Description="Save clipboard history encrypted for this Windows account. Off keeps history in memory only (50 items).">
+                    <ToggleSwitch IsOn="{Binding ClipboardPersistenceEnabled, Mode=TwoWay}"
+                                  AutomationProperties.Name="Keep clipboard history across restarts" />
+                </settings:SettingsCard>
+            </settings:SettingsExpander.Items>
+        </settings:SettingsExpander>
+    </StackPanel>
+</UserControl>

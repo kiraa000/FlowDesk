@@ -25,6 +25,7 @@ internal sealed class ClipboardHistoryService : IDisposable
             if (exclude == 0 || history == 0 || cloud == 0 || !SetWindowSubclass(hwnd, callback, 16016, 0)) throw new InvalidOperationException("Clipboard monitor is unavailable.");
             if (!AddClipboardFormatListener(hwnd)) { RemoveWindowSubclass(hwnd, callback, 16016); throw new InvalidOperationException("Clipboard monitor is unavailable."); }
             listening = true; History.SetEnabled(true);
+            changed();
         }
         else
         {
@@ -34,6 +35,8 @@ internal sealed class ClipboardHistoryService : IDisposable
         }
     }
     public void Clear() { History.Clear(); changed(); }
+    public void TogglePin(long id) { if (History.TogglePin(id)) changed(); }
+    public void Delete(long id) { History.Delete(id); changed(); }
     private nint OnMessage(nint window, uint message, nuint wParam, nint lParam, nuint id, nuint data)
     {
         if (message == 0x031D && listening && !writing && GetClipboardSequenceNumber() != ownSequence)
@@ -51,21 +54,53 @@ internal sealed class ClipboardHistoryService : IDisposable
         {
             GetWindowThreadProcessId(GetClipboardOwner(), out uint ownerProcess);
             if (ownerProcess == (uint)Environment.ProcessId) return; // includes WinUI's own Ctrl+C/Ctrl+X
-            bool failed = false;
-            uint? ReadFlag(uint format)
+            var privacy = ClipboardPrivacyReader.Read(exclude, history, cloud);
+            if (!privacy.AllowsCapture(writing)) return;
+            if (!IsClipboardFormatAvailable(13))
             {
-                if (!IsClipboardFormatAvailable(format)) return null;
-                nint handle = GetClipboardData(format);
-                if (handle == 0 || GlobalSize(handle) < 4) { failed = true; return null; }
-                nint pointer = GlobalLock(handle);
-                if (pointer == 0) { failed = true; return null; }
-                try { return unchecked((uint)Marshal.ReadInt32(pointer)); } finally { GlobalUnlock(handle); }
+                if (IsClipboardFormatAvailable(15))
+                {
+                    nint drop = GetClipboardData(15);
+                    uint count = drop == 0 ? 0 : DragQueryFileW(drop, uint.MaxValue, null, 0);
+                    if (count is > 0 and <= 100)
+                    {
+                        var paths = new List<string>();
+                        long totalCharacters = 0;
+                        for (uint i = 0; i < count; i++)
+                        {
+                            uint length = DragQueryFileW(drop, i, null, 0);
+                            if (length is 0 or > 32767) return;
+                            totalCharacters += length;
+                            if (totalCharacters * 2 > ClipboardHistory.MaxBytes) return;
+                            var path = new System.Text.StringBuilder((int)length + 1);
+                            if (DragQueryFileW(drop, i, path, length + 1) != length) return;
+                            paths.Add(path.ToString());
+                        }
+                            privacy = ClipboardPrivacyReader.Read(exclude, history, cloud);
+                        added = History.CaptureFiles(paths.ToArray(), privacy, writing, DateTimeOffset.UtcNow);
+                    }
+                }
+                else if (IsClipboardFormatAvailable(8))
+                {
+                    nint image = GetClipboardData(8); nuint size = image == 0 ? 0 : GlobalSize(image);
+                    if (size >= 40 && size <= ClipboardHistory.MaxImageBytes)
+                    {
+                        nint pointer = GlobalLock(image); if (pointer == 0) return;
+                        try
+                        {
+                            byte[] bytes = new byte[(int)size]; Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                        privacy = ClipboardPrivacyReader.Read(exclude, history, cloud);
+                            if (ClipboardImageRules.IsSupportedDib(bytes)) added = History.CaptureImage(bytes, privacy, writing, DateTimeOffset.UtcNow);
+                        }
+                        finally { GlobalUnlock(image); }
+                    }
+                }
             }
-            var privacy = new ClipboardPrivacy(IsClipboardFormatAvailable(exclude), ReadFlag(history), ReadFlag(cloud), failed);
-            if (!privacy.AllowsCapture(writing) || !IsClipboardFormatAvailable(13)) return;
+            else
+            {
             nint text = GetClipboardData(13);
             // Delayed rendering of text may materialize privacy formats too. Recheck before use.
-            privacy = new ClipboardPrivacy(IsClipboardFormatAvailable(exclude), ReadFlag(history), ReadFlag(cloud), failed);
+            privacy = ClipboardPrivacyReader.Read(exclude, history, cloud);
             if (!privacy.AllowsCapture(writing)) return;
             nuint bytes = text == 0 ? 0 : GlobalSize(text);
             // Global allocations may be rounded up. Bound the scan rather than treating allocation
@@ -80,6 +115,7 @@ internal sealed class ClipboardHistoryService : IDisposable
                 added = History.Capture(Marshal.PtrToStringUni(ptr, length), privacy, writing, DateTimeOffset.UtcNow);
             }
             finally { GlobalUnlock(text); }
+            }
         }
         finally { CloseClipboard(); }
         if (added) changed();
@@ -106,6 +142,47 @@ internal sealed class ClipboardHistoryService : IDisposable
                 if (SetClipboardData(13, value) == 0) throw new InvalidOperationException("Clipboard unavailable.");
                 value = 0;
                 ownSequence = GetClipboardSequenceNumber();
+            }
+            finally { CloseClipboard(); }
+        }
+        finally { writing = false; if (value != 0) GlobalFree(value); if (marker != 0) GlobalFree(marker); }
+    }
+    public void CopyEntry(ClipboardEntry entry)
+    {
+        if (entry.Kind == ClipboardContentKind.Text) { Copy(entry.Text); return; }
+        byte[] payload;
+        uint format;
+        if (entry.Kind == ClipboardContentKind.Image && entry.Image is { } image && ClipboardImageRules.IsSupportedDib(image)) { payload = image; format = 8; }
+        else if (entry.Kind == ClipboardContentKind.Files && entry.Files is { Length: > 0 } files)
+        {
+            byte[] names = System.Text.Encoding.Unicode.GetBytes(string.Join('\0', files) + "\0\0");
+            payload = new byte[20 + names.Length]; BitConverter.GetBytes(20).CopyTo(payload, 0); BitConverter.GetBytes(1).CopyTo(payload, 16); names.CopyTo(payload, 20); format = 15;
+        }
+        else throw new InvalidOperationException("Clipboard content is unavailable.");
+        CopyBinary(format, payload);
+    }
+    private void CopyBinary(uint format, byte[] payload)
+    {
+        nint value = 0, marker = 0;
+        nint Allocate(byte[] bytes)
+        {
+            nint handle = GlobalAlloc(0x42, (nuint)bytes.Length);
+            if (handle == 0) throw new InvalidOperationException("Clipboard unavailable.");
+            nint pointer = GlobalLock(handle);
+            if (pointer == 0) { GlobalFree(handle); throw new InvalidOperationException("Clipboard unavailable."); }
+            try { Marshal.Copy(bytes, 0, pointer, bytes.Length); } finally { GlobalUnlock(handle); }
+            return handle;
+        }
+        try
+        {
+            value = Allocate(payload); marker = Allocate(BitConverter.GetBytes(1)); writing = true;
+            if (!OpenClipboard(hwnd)) throw new InvalidOperationException("Clipboard busy.");
+            try
+            {
+                if (!EmptyClipboard() || SetClipboardData(exclude, marker) == 0) throw new InvalidOperationException("Clipboard unavailable.");
+                marker = 0;
+                if (SetClipboardData(format, value) == 0) throw new InvalidOperationException("Clipboard unavailable.");
+                value = 0; ownSequence = GetClipboardSequenceNumber();
             }
             finally { CloseClipboard(); }
         }
@@ -147,7 +224,8 @@ internal sealed class ClipboardHistoryService : IDisposable
         }
         finally { if (value != 0) GlobalFree(value); }
     }
-    public void Dispose() { SetEnabled(false); History.Clear(); }
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint DragQueryFileW(nint drop, uint index, System.Text.StringBuilder? path, uint length);
+    public void Dispose() { SetEnabled(false); History.SetEnabled(false); }
     private delegate nint SubclassProc(nint hwnd, uint msg, nuint wp, nint lp, nuint id, nuint data);
     [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(nint hwnd, SubclassProc proc, nuint id, nuint data);
     [DllImport("comctl32.dll")] private static extern bool RemoveWindowSubclass(nint hwnd, SubclassProc proc, nuint id);

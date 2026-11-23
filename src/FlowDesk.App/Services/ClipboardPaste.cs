@@ -26,7 +26,7 @@ internal static class ClipboardPaste
         return false;
     }
     private static bool ModifiersDown() => new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C, 0x0D }.Any(k => (GetAsyncKeyState(k) & 0x8000) != 0);
-    private static bool ElevatedOrUnknown(uint process)
+    internal static bool ElevatedOrUnknown(uint process)
     {
         nint handle = OpenProcess(0x1000, false, process); if (handle == 0) return true;
         try

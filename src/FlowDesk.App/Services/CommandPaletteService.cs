@@ -5,7 +5,7 @@ using Microsoft.UI.Dispatching;
 
 namespace FlowDesk.App.Services;
 
-internal sealed class CommandPaletteService : IDisposable
+internal sealed partial class CommandPaletteService : IDisposable
 {
     private readonly AppServices services;
     private readonly AppViewModels vm;
@@ -17,6 +17,13 @@ internal sealed class CommandPaletteService : IDisposable
     private readonly Action<PaletteNotice> notifyNotice;
     private readonly PaletteShellIndex index = new();
     private readonly PaletteUsageStore usage;
+    private readonly PalettePersonalizationStore personalizationStore;
+    private readonly PalettePersonalization personalization;
+    private readonly PaletteSessionPins sessionPins = new();
+    private readonly RunCommandSource runSource;
+    private readonly CustomCommandSource customSource;
+    private readonly RegistryPlatform registry;
+    private readonly RegistryCommandSource registrySource;
     private readonly CommandPaletteWindow window;
     private readonly ClipboardHistoryService clipboard;
     private readonly PaletteWindowSwitcher switcher;
@@ -27,6 +34,7 @@ internal sealed class CommandPaletteService : IDisposable
     private CommandItem[] openWindows = [], systemCommands = [];
     private WebOptions web = new(true, true, WebEngine.Google, "");
     private CustomCommandSettings customCommands = new();
+    private readonly Dictionary<string, (Func<bool> Read, Action<bool> Write)> settingToggles;
     private readonly CommandIndex bookmarks = new();
     private readonly PaletteBookmarkReader bookmarkReader = new();
     private BookmarkOptions bookmarkOptions = new();
@@ -45,23 +53,41 @@ internal sealed class CommandPaletteService : IDisposable
         this.available = available;
         notifyNotice = notify;
         this.notify = message => notify(new(message));
+        settingToggles = BuildSettingToggleBindings();
         usage = new(Path.Combine(services.Store.Folder, "palette-usage.json"));
+        personalizationStore = new(Path.Combine(services.Store.Folder, "palette-personalization.json"));
+        personalization = new(personalizationStore) { ResolvePin = ResolvePin, ResolveCommand = ResolveCommand };
+        runSource = new RunCommandSource(usage, CustomCommandExecutor.RunAsync, usage.SaveAsync, RefreshWindowResults,
+            command => window is null ? Task.CompletedTask : window.ShowOutputAsync(command));
+        customSource = new CustomCommandSource(() => Volatile.Read(ref customCommands), CustomCommandExecutor.RunAsync);
+        registry = new RegistryPlatform();
+        registrySource = new RegistryCommandSource(registry, registry, CopyAsync);
+        PalettePrefixes.RegistryAvailable = static () => true;
+        // RegistryCommandSource is registered as an async source: a cold key read must never hold
+        // the fast synchronous batch that the palette publishes first.
         var search = new CommandSearch([
             new WorkspaceCommandSource(() => Volatile.Read(ref workspaces)), new ActionCommandSource(() => Volatile.Read(ref actions)),
               new AppCommandSource(index.Apps), new SettingsCommandSource(PaletteShellIndex.LaunchAsync),
               new SnapshotCommandSource("Recent files", () => fileSearchEnabled ? index.Recent.Snapshot : []),
-              new CustomCommandSource(() => Volatile.Read(ref customCommands), CustomCommandExecutor.RunAsync),
-              new RunCommandSource(usage, CustomCommandExecutor.RunAsync, usage.SaveAsync, RefreshWindowResults),
+              customSource,
+              runSource,
               new SnapshotCommandSource("Bookmarks", BookmarkSnapshot, PaletteMode.Bookmarks),
               new AiCommandSource(() => Volatile.Read(ref ai), AskAiAsync),
+             CreateContentSource(),
              new SnapshotCommandSource("Open windows", () => Volatile.Read(ref openWindows), PaletteMode.Windows),
              new SnapshotCommandSource("System commands", () => Volatile.Read(ref systemCommands)),
              new CalculatorCommandSource(() => calculatorEnabled, CopyAsync),
              new WebCommandSource(() => Volatile.Read(ref web), PaletteShellIndex.LaunchAsync)
-        ], usage, (_, ex) => Log(ex));
-        var slowSources = new List<IAsyncCommandSource>();
+        ], usage, (_, ex) => Log(ex), personalization);
+        var slowSources = new List<IAsyncCommandSource> { registrySource };
         window = new(new PaletteStreamingSearch(search, slowSources, (_, ex) => Log(ex)), usage, this.notify);
-        clipboard = new(window.Handle, () => window.RefreshResults());
+        // The window's personalization hooks exist on the UI side; the service is their only owner.
+        window.TogglePin = TogglePinAsync;
+        window.SetAlias = SetAliasAsync;
+        window.IsPinned = IsPinned;
+        window.AliasFor = AliasFor;
+        window.PromoteResults = PromoteResults;
+        clipboard = new(window.Handle, ClipboardChanged);
         files = new(usage, CopyAsync, path => clipboard.CopyFile(path), () =>
         { showMain(); vm.OpenAdvancedFromCalm(); return Task.CompletedTask; }, () => window.Handle, PreviewPathAsync);
         window.ClosePreview = () => services.QuickLook?.ClosePathPreview(window.Handle) == true;
@@ -75,10 +101,10 @@ internal sealed class CommandPaletteService : IDisposable
         index.CopyPath = CopyAsync;
         window.ModeEnabled = ModeEnabled;
         window.ClipboardEnabled = () => clipboard.History.Enabled;
-        window.ClipboardQuery = QueryClipboard;
-        window.ClearClipboard = clipboard.Clear;
+        window.ClipboardQuery = QueryClipboardV3;
+        window.ClearClipboard = ClearClipboardHistory;
         vm.Settings.ApplyClipboardHistory = SetClipboardAsync;
-        vm.Settings.ClearClipboardHistory = clipboard.Clear;
+        vm.Settings.ClearClipboardHistory = ClearClipboardHistory;
         vm.Settings.PaletteSourcesChanged = SourcesChanged;
         vm.Settings.ClearRunHistory = async () =>
         {
@@ -90,7 +116,33 @@ internal sealed class CommandPaletteService : IDisposable
         RefreshAiSettings();
         index.Apps.Changed += IndexChanged; index.Recent.Changed += IndexChanged;
         bookmarks.Changed += IndexChanged;
+        InitializeContent();
+        InitializeClipboardV3();
     }
+    /// <summary>
+    /// Every palette toggle routes to the Settings/hotkeys view-model property, never the raw
+    /// store: those setters own validation, apply and persistence. Ids come from
+    /// <see cref="PaletteSettingToggleCatalog"/>; a missing binding simply hides the row.
+    /// </summary>
+    private Dictionary<string, (Func<bool> Read, Action<bool> Write)> BuildSettingToggleBindings() => new(StringComparer.Ordinal)
+    {
+        ["quick-look"] = (() => vm.Settings.QuickLook, value => vm.Settings.QuickLook = value),
+        ["clipboard-history"] = (() => vm.Settings.ClipboardHistory, value => vm.Settings.ClipboardHistory = value),
+        ["hot-corners"] = (() => vm.Settings.HotCorners, value => vm.Settings.HotCorners = value),
+        ["auto-game-mode"] = (() => vm.Hotkeys.AutoGameMode, value => vm.Hotkeys.AutoGameMode = value),
+        ["lone-win-palette"] = (() => vm.Settings.PaletteWindowsKey, value => vm.Settings.PaletteWindowsKey = value),
+        ["window-shortcuts"] = (() => vm.Settings.WindowShortcuts, value => vm.Settings.WindowShortcuts = value),
+        ["minimize-previous"] = (() => vm.Settings.MinimizePrevious, value => vm.Settings.MinimizePrevious = value),
+        ["resize-touching"] = (() => vm.Settings.ResizeTouchingWindowsTogether, value => vm.Settings.ResizeTouchingWindowsTogether = value),
+        ["palette-windows"] = (() => vm.Settings.PaletteWindowsEnabled, value => vm.Settings.PaletteWindowsEnabled = value),
+        ["palette-files"] = (() => vm.Settings.PaletteFilesEnabled, value => vm.Settings.PaletteFilesEnabled = value),
+        ["palette-edge-bookmarks"] = (() => vm.Settings.PaletteEdgeBookmarks, value => vm.Settings.PaletteEdgeBookmarks = value),
+        ["palette-chrome-bookmarks"] = (() => vm.Settings.PaletteChromeBookmarks, value => vm.Settings.PaletteChromeBookmarks = value),
+        ["palette-firefox-bookmarks"] = (() => vm.Settings.PaletteFirefoxBookmarks, value => vm.Settings.PaletteFirefoxBookmarks = value),
+        ["palette-calculator"] = (() => vm.Settings.PaletteCalculatorEnabled, value => vm.Settings.PaletteCalculatorEnabled = value),
+        ["palette-system"] = (() => vm.Settings.PaletteSystemEnabled, value => vm.Settings.PaletteSystemEnabled = value),
+        ["palette-web"] = (() => vm.Settings.PaletteWebEnabled, value => vm.Settings.PaletteWebEnabled = value)
+    };
     private void IndexChanged() => dispatcher.TryEnqueue(() => { if (!disposed && window.IsOpen) window.RefreshResults(); });
     private void RefreshWindowResults() => dispatcher.TryEnqueue(() => { if (!disposed) window.RefreshResults(); });
     private Task PreviewPathAsync(string path)
@@ -114,7 +166,7 @@ internal sealed class CommandPaletteService : IDisposable
     }
     public async Task InitializeAsync()
     {
-        await Task.Run(usage.Load);
+        await Task.Run(() => { usage.Load(); personalizationStore.Load(); });
         await services.Hotkeys.SetPaletteAsync(() =>
         {
             // Capture the foreground before dispatch, not after the palette has activated.
@@ -142,6 +194,7 @@ internal sealed class CommandPaletteService : IDisposable
         {
             // Privacy takes precedence over registration failures: off clears immediately and is never rolled back.
             clipboard.SetEnabled(false); services.Settings.ClipboardHistoryEnabled = false;
+            ForgetClipboardSession();
             window.SetMode(PaletteMode.Commands);
             services.Changed();
             await services.Hotkeys.SetDisabledShortcutsAsync(services.Settings.DisabledShortcuts, false);
@@ -154,6 +207,12 @@ internal sealed class CommandPaletteService : IDisposable
             services.Settings.ClipboardHistoryEnabled = true;
         }
         catch { clipboard.SetEnabled(false); services.Settings.ClipboardHistoryEnabled = false; throw; }
+    }
+    /// <summary>Clears the live history and every pinned/held row that still carried its text.</summary>
+    private void ClearClipboardHistory()
+    {
+        ForgetClipboardSession();
+        clipboard.Clear();
     }
     private Task<IReadOnlyList<CommandMatch>> QueryClipboard(string query, CancellationToken token)
     {
@@ -171,7 +230,7 @@ internal sealed class CommandPaletteService : IDisposable
                     () => UseClipboardAsync(e, paste: true), () => UseClipboardAsync(e, paste: false), ActionHint: "Paste", RecordUsage: false,
                     NamedActions: [new("Paste", () => UseClipboardAsync(e, true), "\uE77F", "Enter"),
                         new("Copy", () => UseClipboardAsync(e, false), "\uE8C8", "Ctrl+Enter"),
-                        new("Delete from history", () => { clipboard.History.Delete(e.Id); window.RefreshResults(); return Task.CompletedTask; }, "\uE74D", KeepsPaletteOpen: true)]);
+                        new("Delete from history", () => { ForgetClipboardEntry(e.Id); clipboard.History.Delete(e.Id); window.RefreshResults(); return Task.CompletedTask; }, "\uE74D", KeepsPaletteOpen: true)]);
                 matches.Add(new(item, 1, CommandMatcher.Match(item.Title, query, allowFuzzy: false).Highlights));
             }
             return matches;
@@ -397,9 +456,37 @@ internal sealed class CommandPaletteService : IDisposable
                     () => { services.Hotkeys.TogglePause(); return Task.CompletedTask; }, "\uE769");
             Add("game-mode", services.Hotkeys.GameMode ? "Turn off game mode" : "Turn on game mode",
                 async () => { EnsureIdle(); await services.Hotkeys.ToggleGameModeAsync(); }, "\uE7FC");
+            list.AddRange(PaletteSettingToggleCommands.Create(PaletteSettingToggleCatalog.All,
+                id => settingToggles.TryGetValue(id, out var binding) && binding.Read(),
+                (id, value) => { EnsureIdle(); if (settingToggles.TryGetValue(id, out var binding)) binding.Write(value); },
+                id => settingToggles.ContainsKey(id)));
+            list.AddRange(PaletteWorkspaceCommands.Create(
+                vm.WorkspacesCollection.Select(w => new PaletteWorkspaceTarget(w.Model.Id, w.Name)).ToArray(),
+                RenameWorkspaceAsync, DeleteWorkspaceAsync));
             Add("quit", "Quit FlowDesk", async () => { EnsureIdle(); showMain(); await quit(); }, "\uE7E8", "Quit");
         }
         Volatile.Write(ref actions, list.ToArray());
+    }
+    /// <summary>
+    /// The palette has no inline text input yet, so rename opens the existing workspace editor
+    /// (the name field lives there). The workspace is resolved by id when the row runs.
+    /// </summary>
+    private Task RenameWorkspaceAsync(string id)
+    {
+        EnsureIdle();
+        if (vm.WorkspacesCollection.FirstOrDefault(w => w.Model.Id == id) is not { } workspace)
+        { notify("That workspace is no longer available."); return Task.CompletedTask; }
+        showMain(); vm.Edit(workspace);
+        return Task.CompletedTask;
+    }
+    /// <summary>Delete runs the existing view-model flow, including its confirmation and undo offer.</summary>
+    private Task DeleteWorkspaceAsync(string id)
+    {
+        EnsureIdle();
+        if (vm.WorkspacesCollection.FirstOrDefault(w => w.Model.Id == id) is not { } workspace)
+        { notify("That workspace is no longer available."); return Task.CompletedTask; }
+        showMain();
+        return vm.DeleteAsync(workspace);
     }
     private void EnsureIdle() { if (disposed || !available() || vm.IsBusy) throw new InvalidOperationException("FlowDesk is busy. Try again when the current operation finishes."); }
     private void NotifyProblem()
@@ -412,11 +499,17 @@ internal sealed class CommandPaletteService : IDisposable
     public void Dispose()
     {
         if (disposed) return; disposed = true;
+        // Drop every clipboard-derived title/closure and all session-only result delegates before the
+        // window and history teardown; nothing here is persisted.
+        ForgetClipboardSession();
+        sessionPins.Clear();
+        PalettePrefixes.RegistryAvailable = null;
         index.Apps.Changed -= IndexChanged; index.Recent.Changed -= IndexChanged;
         bookmarks.Changed -= IndexChanged;
         vm.Settings.ApplyClipboardHistory = null; vm.Settings.ClearClipboardHistory = null; vm.Settings.PaletteSourcesChanged = null;
         vm.Settings.ClearRunHistory = null;
         vm.Settings.AiSettingsChanged = null;
+        DisposeClipboardV3(); DisposeContent();
         clipboard.Dispose(); window.Shutdown(); index.Dispose();
     }
 }

@@ -12,4 +12,8 @@
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.10.0" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Offline Unicode/CLDR emoji table (Unicode License V3, see third_party/Unicode/README.md). -->
+    <EmbeddedResource Include="..\..\third_party\Unicode\emoji.tsv" LogicalName="FlowDesk.Core.Palette.UnicodeEmoji.tsv" />
+  </ItemGroup>
 </Project>

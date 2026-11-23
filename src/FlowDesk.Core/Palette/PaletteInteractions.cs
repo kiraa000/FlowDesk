@@ -25,9 +25,22 @@ public static class PalettePrefixes
 
     public static PalettePrefix? Match(string text) => All.FirstOrDefault(p => text.StartsWith(p.Prefix, StringComparison.OrdinalIgnoreCase));
     public static PaletteMode Backspace(PaletteMode mode, string text) => text.Length == 0 ? PaletteMode.Commands : mode;
-    public static IReadOnlyList<CommandMatch> Help(Func<PaletteMode, bool> enabled, Func<PaletteMode, Task> enter) => All
-        .Where(p => enabled(p.Mode)).Select(p => new CommandMatch(new("prefix:" + p.Mode, p.Label + " · " + p.Prefix.TrimEnd(),
-            p.Description, CommandKind.Help, "\uE897", () => enter(p.Mode), ActionHint: "Enter mode", KeepsPaletteOpen: true, RecordUsage: false), 1, [])).ToArray();
+
+    /// <summary>
+    /// Set by the App once it adds the read-only registry source. The Help row is a capability hint,
+    /// not a prefix: typing <c>reg …</c> must reach the source with its text intact.
+    /// </summary>
+    public static Func<bool>? RegistryAvailable { get; set; }
+
+    public static IReadOnlyList<CommandMatch> Help(Func<PaletteMode, bool> enabled, Func<PaletteMode, Task> enter)
+    {
+        var rows = All.Where(p => enabled(p.Mode)).Select(p => new CommandMatch(new("prefix:" + p.Mode, p.Label + " · " + p.Prefix.TrimEnd(),
+            p.Description, CommandKind.Help, "\uE897", () => enter(p.Mode), ActionHint: "Enter mode", KeepsPaletteOpen: true, RecordUsage: false), 1, [])).ToList();
+        if (enabled(PaletteMode.Commands) && RegistryAvailable?.Invoke() == true)
+            rows.Add(new(new("help:registry", "Registry · reg", "Type reg HKCU\\Software\\Microsoft in Commands to find keys (read-only)",
+                CommandKind.Help, "\uE8B7", () => enter(PaletteMode.Commands), ActionHint: "Enter mode", KeepsPaletteOpen: true, RecordUsage: false), 1, []));
+        return rows;
+    }
 }
 
 /// <summary>Restoring results is independent of which actions an item provides.</summary>
