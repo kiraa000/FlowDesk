@@ -232,8 +232,8 @@ public sealed class PaletteContentSourceTests
         Assert.Contains("planRun?.Cancel()", source);
         Assert.Contains("currentPlan?.Cancel()", source);
         Assert.Contains("safePlanReported = false", source);
-        Assert.Contains("if (!failed && !safePlanReported) notify(\"Safe actions finished.\")", source);
-        Assert.Contains("if (failed && !safePlanReported) notify(", source);
+        Assert.Contains("var summary = AiSafeActions.Summarize(outcomes);", source);
+        Assert.Contains("notifyNotice(new PaletteNotice(summary.Text, Kind: summary.Warning ? NoticeKind.Warning : NoticeKind.Success))", source);
         Assert.Contains("SendAiTextWithLanguageAsync", source);
         Assert.DoesNotContain("Log(ex)", source);
     }

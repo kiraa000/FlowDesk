@@ -268,7 +268,13 @@ public partial class AppViewModels : ObservableObject
     }
     internal void ShowPaletteNotice(PaletteNotice notice)
     {
-        ShowStatus(notice.Message, notice.IsCopied ? StatusKind.Information : StatusKind.Warning);
+        StatusKind kind = notice.IsCopied ? StatusKind.Information : notice.Kind switch
+        {
+            NoticeKind.Success => StatusKind.Success,
+            NoticeKind.Information => StatusKind.Information,
+            _ => StatusKind.Warning
+        };
+        ShowStatus(notice.Message, kind);
         if (notice.DismissAfter is { } duration)
             _ = statusLifetime.DismissAsync(statusLifetime.Generation, () => Task.Delay(duration), Ui.Enqueue, () => StatusOpen = false);
     }

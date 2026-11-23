@@ -358,9 +358,11 @@ internal sealed partial class CommandPaletteService
             if (disposed || !window.IsContentPreview(version)) return;
             window.CloseContentPreview();
             window.HidePalette();
-            bool failed = outcomes.Any(outcome => outcome.Status == AiActionStatus.Failed);
-            if (failed && !safePlanReported) notify("One safe action could not finish. The rest of the plan continued.");
-            if (!failed && !safePlanReported) notify("Safe actions finished.");
+            if (!safePlanReported)
+            {
+                var summary = AiSafeActions.Summarize(outcomes);
+                notifyNotice(new PaletteNotice(summary.Text, Kind: summary.Warning ? NoticeKind.Warning : NoticeKind.Success));
+            }
         }
         catch (OperationCanceledException) { }
         catch (Exception)
