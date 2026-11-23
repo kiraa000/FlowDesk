@@ -23,7 +23,7 @@ public sealed class ColorConverterTests
         var fromRgb = Convert("rgb(0, 128, 255)");
         Assert.Equal("#0080FF", fromRgb.Hex);
         Assert.Equal("rgb(0, 128, 255)", fromRgb.Rgb);
-        Assert.Equal("#0080FF", Convert(fromRgb.Hsl).Hex);
+        AssertHslClose("#0080FF", fromRgb.Hsl);
 
         var fromHsl = Convert("hsl(120, 100%, 25%)");
         Assert.Equal("#008000", fromHsl.Hex);
@@ -45,12 +45,21 @@ public sealed class ColorConverterTests
     }
 
     [Fact]
+    public void HslOutputUsesWholeNumbers()
+    {
+        Assert.Equal("hsl(210, 100%, 56%)", Convert("#1E90FF").Hsl);
+        Assert.Equal("hsl(0, 0%, 50%)", Convert("#808080").Hsl);
+        Assert.Matches(@"^hsla?\(\d+, \d+%, \d+%(, [\d.]+)?\)$", Convert("#FF000080").Hsl);
+        Assert.True(ColorConverter.TryConvert("hsl(126.316, 90.476%, 41.176%)", out _, out _));
+    }
+
+    [Fact]
     public void GrayscaleIsMinimalHueAndZeroSaturation()
     {
         var gray = Convert("#808080");
         Assert.Equal("rgb(128, 128, 128)", gray.Rgb);
-        Assert.Equal("hsl(0, 0%, 50.196%)", gray.Hsl);
-        Assert.Equal("#808080", Convert(gray.Hsl).Hex);
+        Assert.Equal("hsl(0, 0%, 50%)", gray.Hsl);
+        AssertHslClose("#808080", gray.Hsl);
     }
 
     [Theory]
@@ -66,7 +75,18 @@ public sealed class ColorConverterTests
         var formats = Convert(hex);
         Assert.Equal(hex, Convert(formats.Hex).Hex);
         Assert.Equal(hex, Convert(formats.Rgb).Hex);
-        Assert.Equal(hex, Convert(formats.Hsl).Hex);
+        // Whole-number hsl() output is CSS-style and may lose up to a rounding step per channel.
+        AssertHslClose(hex, formats.Hsl);
+    }
+
+    private static void AssertHslClose(string hex, string hsl)
+    {
+        var expected = Convert(hex).Color;
+        var actual = Convert(hsl).Color;
+        Assert.InRange(Math.Abs(expected.R - actual.R), 0, 2);
+        Assert.InRange(Math.Abs(expected.G - actual.G), 0, 2);
+        Assert.InRange(Math.Abs(expected.B - actual.B), 0, 2);
+        Assert.Equal(expected.A, actual.A);
     }
 
     [Theory]

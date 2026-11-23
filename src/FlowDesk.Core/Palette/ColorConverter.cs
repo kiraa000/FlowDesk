@@ -95,7 +95,7 @@ public static class ColorConverter
             hue = max == r ? (g - b) / delta + (g < b ? 6 : 0) : max == g ? (b - r) / delta + 2 : (r - g) / delta + 4;
             hue *= 60;
         }
-        string body = $"{Number(hue)}, {Number(saturation * 100)}%, {Number(lightness * 100)}%";
+        string body = $"{Whole(hue)}, {Whole(saturation * 100)}%, {Whole(lightness * 100)}%";
         return color.IsOpaque ? $"hsl({body})" : $"hsla({body}, {Number(color.A / 255.0)})";
     }
 
@@ -210,5 +210,12 @@ public static class ColorConverter
     {
         if (Math.Abs(value) < 0.0005) value = 0;
         return value.ToString("0.###", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>CSS hsl() channels are whole numbers; round half away from zero and never render "-0".</summary>
+    private static string Whole(double value)
+    {
+        double rounded = Math.Round(value, MidpointRounding.AwayFromZero);
+        return (rounded == 0 ? 0 : rounded).ToString("0", CultureInfo.InvariantCulture);
     }
 }
