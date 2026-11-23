@@ -56,6 +56,17 @@ public sealed class AdversarialUiWiringTests
         Assert.Contains("owner.Services.Hotkeys.KeyboardHookWarning", source);
     }
 
+    [Fact]
+    public void Running_app_picker_rows_have_a_narrator_name()
+    {
+        var source = Source("Services", "UserInteraction.cs");
+        var pick = source[source.IndexOf("public async Task<CaptureCandidate?> PickRunningAsync", StringComparison.Ordinal)..];
+        Assert.Contains("var entry = new ListViewItem { Content = row };", pick);
+        Assert.Contains("string label = candidate.Item.Name + \", \" +", pick);
+        Assert.Contains("AutomationProperties.SetName(entry, label)", pick);
+        Assert.Contains("list.Items.Add(entry)", pick);
+    }
+
     [Theory]
     [InlineData("AddCustomCommand_Click")]
     [InlineData("EditCustomCommand_Click")]
