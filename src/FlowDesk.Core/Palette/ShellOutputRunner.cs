@@ -3,7 +3,8 @@ using System.Text;
 
 namespace FlowDesk.Core.Palette;
 
-public sealed record ShellOutputResult(string Output, int? ExitCode, bool TimedOut, bool Cancelled, bool Truncated);
+public sealed record ShellOutputResult(string Output, int? ExitCode, bool TimedOut, bool Cancelled, bool Truncated,
+    bool OutputClosed = false);
 
 /// <summary>Explicit invocation only. One shared UTF-8 byte budget covers both redirected streams.</summary>
 public sealed class ShellOutputRunner
@@ -26,6 +27,7 @@ public sealed class ShellOutputRunner
         using var process = new Process { StartInfo = start };
         using var deadline = new CancellationTokenSource(timeout ?? Timeout);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, deadline.Token);
+        using var readerCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token);
         var output = new StringBuilder();
         var gate = new object();
         int bytes = 0; bool truncated = false;
@@ -38,7 +40,7 @@ public sealed class ShellOutputRunner
             {
                 while (true)
                 {
-                    int read = await reader.ReadAsync(buffer.AsMemory(), cancellation.Token).ConfigureAwait(false);
+                    int read = await reader.ReadAsync(buffer.AsMemory(), readerCancellation.Token).ConfigureAwait(false);
                     if (read == 0) break;
                     lock (gate)
                     {
@@ -54,19 +56,29 @@ public sealed class ShellOutputRunner
                     // Continue draining after the cap: a full pipe must never deadlock the child.
                 }
             }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-            catch (IOException) when (cancellation.IsCancellationRequested) { }
-            catch (ObjectDisposedException) when (cancellation.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (readerCancellation.IsCancellationRequested) { }
+            catch (IOException) when (readerCancellation.IsCancellationRequested) { }
+            catch (ObjectDisposedException) when (readerCancellation.IsCancellationRequested) { }
         }
 
         var stdout = DrainAsync(process.StandardOutput);
         var stderr = DrainAsync(process.StandardError);
-        bool cancelled = false, timedOut = false;
+        var readers = Task.WhenAll(stdout, stderr);
+        void CloseReaders()
+        {
+            readerCancellation.Cancel();
+            process.StandardOutput.Dispose(); process.StandardError.Dispose();
+            _ = readers.ContinueWith(t => { _ = t.Exception; },
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+        bool cancelled = false, timedOut = false, outputClosed = false;
         try
         {
             await process.WaitForExitAsync(cancellation.Token).ConfigureAwait(false);
-            // Descendants can inherit stdout/stderr. Their pipe lifetime is bounded by the SAME deadline.
-            await Task.WhenAll(stdout, stderr).WaitAsync(cancellation.Token).ConfigureAwait(false);
+            // Once the shell exits, drain its final pipe buffers, but do not wait for a deliberately
+            // detached child to close inherited stdout/stderr. Ordinary children are awaited by cmd.
+            try { await readers.WaitAsync(TimeSpan.FromMilliseconds(250), cancellation.Token).ConfigureAwait(false); }
+            catch (TimeoutException) { outputClosed = true; CloseReaders(); }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -78,9 +90,7 @@ public sealed class ShellOutputRunner
             // A detached descendant may keep an inherited pipe open after cmd has exited.
             // Native pipe reads are not guaranteed to honour cancellation: never re-await them
             // without a deadline. Closing the readers releases the handles; observe late faults.
-            process.StandardOutput.Dispose(); process.StandardError.Dispose();
-            _ = Task.WhenAll(stdout, stderr).ContinueWith(t => { _ = t.Exception; },
-                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            CloseReaders();
         }
         finally
         {
@@ -93,6 +103,6 @@ public sealed class ShellOutputRunner
             }
             cancellation.Cancel();
         }
-        lock (gate) return new(output.ToString(), process.HasExited ? process.ExitCode : null, timedOut, cancelled, truncated);
+        lock (gate) return new(output.ToString(), process.HasExited ? process.ExitCode : null, timedOut, cancelled, truncated, outputClosed);
     }
 }

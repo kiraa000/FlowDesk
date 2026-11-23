@@ -26,6 +26,7 @@ public sealed class ShellOutputRunnerTests
         Assert.False(result.TimedOut);
         Assert.False(result.Cancelled);
         Assert.False(result.Truncated);
+        Assert.False(result.OutputClosed);
     }
 
     [Fact]
@@ -57,6 +58,25 @@ public sealed class ShellOutputRunnerTests
 
         Assert.True(result.Cancelled);
         Assert.False(result.TimedOut);
+    }
+
+    [Fact]
+    public async Task DetachedChildWithInheritedPipesDoesNotHoldTheResultAfterTheParentExits()
+    {
+        // `start /b` lets cmd exit at once while the child keeps the inherited stdout/stderr pipes
+        // for ~2 s. The runner must return as soon as the launched command is done, not wait for a
+        // detached descendant (and certainly not for the 15 s deadline). The child cleans itself up.
+        long started = Stopwatch.GetTimestamp();
+        var result = await new ShellOutputRunner().RunAsync("start /b cmd /c ping -n 3 localhost",
+            timeout: TimeSpan.FromSeconds(10));
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(started);
+
+        Assert.False(result.TimedOut);
+        Assert.False(result.Cancelled);
+        // The post-exit drain deadline expired while a detached descendant still held a pipe.
+        Assert.True(result.OutputClosed);
+        Assert.True(elapsed < TimeSpan.FromSeconds(1),
+            $"RunAsync waited {elapsed.TotalSeconds:F2}s for a detached child's inherited pipes.");
     }
 
     [Fact]
