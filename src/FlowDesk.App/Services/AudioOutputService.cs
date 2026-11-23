@@ -86,6 +86,26 @@ public sealed class AudioOutputService : IAudioOutput
         catch (Exception ex) { log(ex); return null; }
     }
     internal Task<bool> SetMuteAsync(bool mute) => calls.RunAsync(token => AccessMute(token, mute) == mute);
+    internal async Task<bool> ChangeVolumeAsync(string value)
+    {
+        try { return await calls.RunAsync(token =>
+        {
+        if (value is not ("up" or "down") && (!int.TryParse(value, out int level) || level is < 0 or > 100)) return false;
+        IMMDeviceEnumerator? enumerator = null; IMMDevice? device = null; IEndpointVolume? endpoint = null;
+        try
+        {
+            enumerator = (IMMDeviceEnumerator)Create("BCDE0395-E52F-467C-8E3D-C4579291692E");
+            Check(enumerator.GetDefaultAudioEndpoint(0, 1, out device)); Guid iid = typeof(IEndpointVolume).GUID;
+            Check(device.Activate(ref iid, 23, 0, out nint pointer));
+            try { endpoint = (IEndpointVolume)Marshal.GetObjectForIUnknown(pointer); } finally { Marshal.Release(pointer); }
+            endpoint.GetMasterVolumeLevelScalar(out float current);
+            float target = value switch { "up" => Math.Min(1, current + .1f), "down" => Math.Max(0, current - .1f), _ => int.Parse(value, System.Globalization.CultureInfo.InvariantCulture) / 100f };
+            token.ThrowIfCancellationRequested(); endpoint.SetMasterVolumeLevelScalar(target, 0); return true;
+        }
+        finally { ContextNativeCall.Release(endpoint); ContextNativeCall.Release(device); ContextNativeCall.Release(enumerator); }
+        }).ConfigureAwait(false); }
+        catch (Exception) { return false; }
+    }
     private static bool AccessMute(CancellationToken token, bool? set)
     {
         IMMDeviceEnumerator? enumerator = null; IMMDevice? device = null; IEndpointVolume? endpoint = null;

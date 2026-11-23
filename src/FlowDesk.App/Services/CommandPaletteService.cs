@@ -73,6 +73,7 @@ internal sealed partial class CommandPaletteService : IDisposable
               runSource,
               new SnapshotCommandSource("Bookmarks", BookmarkSnapshot, PaletteMode.Bookmarks),
               new AiCommandSource(() => Volatile.Read(ref ai), AskAiAsync),
+             CreateContentSource(),
              new SnapshotCommandSource("Open windows", () => Volatile.Read(ref openWindows), PaletteMode.Windows),
              new SnapshotCommandSource("System commands", () => Volatile.Read(ref systemCommands)),
              new CalculatorCommandSource(() => calculatorEnabled, CopyAsync),
@@ -86,7 +87,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         window.IsPinned = IsPinned;
         window.AliasFor = AliasFor;
         window.PromoteResults = PromoteResults;
-        clipboard = new(window.Handle, () => window.RefreshResults());
+        clipboard = new(window.Handle, ClipboardChanged);
         files = new(usage, CopyAsync, path => clipboard.CopyFile(path), () =>
         { showMain(); vm.OpenAdvancedFromCalm(); return Task.CompletedTask; }, () => window.Handle, PreviewPathAsync);
         window.ClosePreview = () => services.QuickLook?.ClosePathPreview(window.Handle) == true;
@@ -100,7 +101,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         index.CopyPath = CopyAsync;
         window.ModeEnabled = ModeEnabled;
         window.ClipboardEnabled = () => clipboard.History.Enabled;
-        window.ClipboardQuery = QueryClipboard;
+        window.ClipboardQuery = QueryClipboardV3;
         window.ClearClipboard = ClearClipboardHistory;
         vm.Settings.ApplyClipboardHistory = SetClipboardAsync;
         vm.Settings.ClearClipboardHistory = ClearClipboardHistory;
@@ -115,6 +116,8 @@ internal sealed partial class CommandPaletteService : IDisposable
         RefreshAiSettings();
         index.Apps.Changed += IndexChanged; index.Recent.Changed += IndexChanged;
         bookmarks.Changed += IndexChanged;
+        InitializeContent();
+        InitializeClipboardV3();
     }
     /// <summary>
     /// Every palette toggle routes to the Settings/hotkeys view-model property, never the raw
@@ -506,6 +509,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         vm.Settings.ApplyClipboardHistory = null; vm.Settings.ClearClipboardHistory = null; vm.Settings.PaletteSourcesChanged = null;
         vm.Settings.ClearRunHistory = null;
         vm.Settings.AiSettingsChanged = null;
+        DisposeClipboardV3(); DisposeContent();
         clipboard.Dispose(); window.Shutdown(); index.Dispose();
     }
 }

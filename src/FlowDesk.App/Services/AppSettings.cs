@@ -1,3 +1,5 @@
+using FlowDesk.Core.Palette;
+
 namespace FlowDesk.App.Services;
 
 /// <summary>
@@ -9,6 +11,9 @@ public sealed class AppSettings
     public const int MinLaunchTimeoutSeconds = LaunchTimeoutValue.Min;
     public const int MaxLaunchTimeoutSeconds = LaunchTimeoutValue.Max;
     public const int DefaultLaunchTimeoutSeconds = LaunchTimeoutValue.Default;
+    public const int MaxEmojiRecent = 30;
+    public const int MaxEmojiPinned = 200;
+    public const int MaxEmojiIdLength = 200;
 
     public string Theme { get; set; } = "System";
     public bool MinimizePrevious { get; set; } = true;
@@ -76,6 +81,16 @@ public sealed class AppSettings
     public bool PaletteFirefoxBookmarks { get; set; } = true;
     public FlowDesk.Core.Palette.CustomCommandSettings CustomCommands { get; set; } = new();
     public FlowDesk.Core.Palette.AiOptions Ai { get; set; } = new();
+    /// <summary>Saved snippets, bounded and validated by SnippetRules. Empty on older files.</summary>
+    public List<FlowDesk.Core.Palette.SnippetDefinition> Snippets { get; set; } = [];
+    /// <summary>Opt-in keyword expansion; absent in old files means off.</summary>
+    public bool TextExpansionEnabled { get; set; }
+    /// <summary>Opt-in clipboard history persistence; absent in old files means memory only.</summary>
+    public bool ClipboardPersistenceEnabled { get; set; }
+    /// <summary>Emoji ids used recently, newest first.</summary>
+    public List<string> EmojiRecent { get; set; } = [];
+    /// <summary>Emoji ids the user pinned.</summary>
+    public List<string> EmojiPinned { get; set; } = [];
     public bool PaletteCalculatorEnabled { get; set; } = true;
     public bool PaletteSystemEnabled { get; set; } = true;
     public bool PaletteWebEnabled { get; set; } = true;
@@ -111,8 +126,55 @@ public sealed class AppSettings
         settings.CustomCommands ??= new(); settings.CustomCommands.Entries ??= [];
         settings.CustomCommands.Entries.RemoveAll(e => e is null);
         settings.Ai ??= new();
+        settings.Snippets = NormalizeSnippets(settings.Snippets);
+        settings.EmojiRecent = NormalizeEmojiIds(settings.EmojiRecent, MaxEmojiRecent);
+        settings.EmojiPinned = NormalizeEmojiIds(settings.EmojiPinned, MaxEmojiPinned);
         settings.Theme ??= "System"; settings.TerminalProgram ??= ""; settings.PaletteWebTemplate ??= "";
         return settings;
+    }
+
+    /// <summary>
+    /// Keeps only usable snippets: null fields normalized, duplicate ids and keywords (case-insensitive)
+    /// dropped, and the retained list capped so a damaged file cannot grow it without bound.
+    /// </summary>
+    private static List<SnippetDefinition> NormalizeSnippets(List<SnippetDefinition>? source)
+    {
+        var result = new List<SnippetDefinition>(Math.Min(source?.Count ?? 0, SnippetRules.MaxSnippets));
+        if (source is null) return result;
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var keywords = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var stored in source)
+        {
+            if (result.Count >= SnippetRules.MaxSnippets) break;
+            if (stored is null) continue;
+            var snippet = stored with
+            {
+                Id = stored.Id ?? "",
+                Name = stored.Name ?? "",
+                Keyword = stored.Keyword ?? "",
+                Text = stored.Text ?? ""
+            };
+            if (SnippetRules.Validate(snippet, []) is not null) continue;
+            if (!ids.Add(snippet.Id)) continue;
+            if (!keywords.Add(snippet.Keyword.Trim())) continue;
+            result.Add(snippet);
+        }
+        return result;
+    }
+
+    /// <summary>Keeps unique, non-empty ids up to <paramref name="max"/>, dropping oversized entries.</summary>
+    private static List<string> NormalizeEmojiIds(List<string>? source, int max)
+    {
+        var result = new List<string>(Math.Min(source?.Count ?? 0, max));
+        if (source is null) return result;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string? id in source)
+        {
+            if (result.Count >= max) break;
+            if (string.IsNullOrEmpty(id) || id.Length > MaxEmojiIdLength) continue;
+            if (seen.Add(id)) result.Add(id);
+        }
+        return result;
     }
 
     public string ToJson() => System.Text.Json.JsonSerializer.Serialize(this, FlowDesk.Core.Storage.JsonStore.Options);

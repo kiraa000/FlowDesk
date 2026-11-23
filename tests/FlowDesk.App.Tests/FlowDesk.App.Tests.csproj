@@ -45,6 +45,7 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\ImportBackup.cs" Link="ImportBackup.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ImportedShortcuts.cs" Link="ImportedShortcuts.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ClipboardInput.cs" Link="ClipboardInput.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\EncryptedClipboardStore.cs" Link="EncryptedClipboardStore.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteWindowStyle.cs" Link="PaletteWindowStyle.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteBackdropPolicy.cs" Link="PaletteBackdropPolicy.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteAcrylicAppearance.cs" Link="PaletteAcrylicAppearance.cs" />
@@ -73,6 +74,9 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteFileBackends.cs" Link="PaletteFileBackends.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\AdvancedToolService.cs" Link="AdvancedToolService.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteShellIndex.cs" Link="PaletteShellIndex.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\PaletteV3Sources.cs" Link="PaletteV3Sources.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\ClipboardTextReader.cs" Link="ClipboardTextReader.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\ClipboardPrivacyReader.cs" Link="ClipboardPrivacyReader.cs" />
     <Compile Include="..\..\src\FlowDesk.App\ViewModels\CalmScanSession.cs" Link="CalmScanSession.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\CrashLog.cs" Link="CrashLog.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ActivationRouter.cs" Link="ActivationRouter.cs" />
