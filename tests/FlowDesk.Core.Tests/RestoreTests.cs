@@ -328,6 +328,32 @@ public class RestoreTests
     }
 
     [Fact]
+    public async Task Website_with_no_new_window_never_takes_an_existing_browser_window()
+    {
+        const string chrome = @"C:\b\chrome.exe";
+        var existing = _sys.Add(chrome, "Mail - Chrome");
+        _tracker.Bind("other", "other-item", existing);
+        var site = new WorkspaceItem
+        {
+            Kind = ItemKind.Website, Name = "Mail", Urls = ["https://mail.example"],
+            Window = new SavedWindow
+            {
+                Rect = new PixelRect(300, 200, 900, 700), Show = WindowShow.Normal,
+                MonitorDevice = "\\\\.\\DISPLAY1", MonitorBounds = new(0, 0, 1920, 1080),
+                MonitorWorkArea = new(0, 0, 1920, 1040), Title = "Mail - Chrome",
+            },
+        };
+
+        // The site's launch never produces a window; the existing Chrome window must stay untouched.
+        var report = await _restorer.RestoreAsync(new Workspace { Id = "a", Items = [site] }, Build.Fast());
+
+        Assert.Equal(ItemOutcome.LaunchedNoWindow, report.Items[0].Outcome);
+        Assert.Equal(0, report.Placed);
+        Assert.DoesNotContain(existing.Handle, _sys.Placed.Select(p => p.Handle));
+        Assert.Equal(existing.Handle, _tracker.Live(_sys, "other", "other-item")!.Handle);
+    }
+
+    [Fact]
     public async Task Saved_positions_replace_a_stale_session_snapshot()
     {
         const string code = @"C:\apps\code.exe";

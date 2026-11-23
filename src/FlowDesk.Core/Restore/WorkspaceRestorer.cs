@@ -67,6 +67,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         var matched = new Dictionary<string, WindowInfo>();
         var claimed = new HashSet<long>();
         var specs = new Dictionary<string, MatchSpec>();
+        var websiteIds = ws.Items.Where(i => i.Kind == ItemKind.Website).Select(i => i.Id).ToHashSet();
         var deferredBrowserReports = new HashSet<string>();
         bool desktopCreationAttempted = false; // one side-effect budget shared by every item/settle pass in this restore
         string? browser = null;
@@ -196,7 +197,9 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             var others = WindowMatcher.Assign(
                 pending.Where(i => !BrowserSession.Applies(i)).Select(i => (i.Id, specs[i.Id])).ToList(), now, pollClaimed,
                 bonus: (_, w) => before.Contains(w.Handle) ? 0 : 40,
-                allowed: (_, w) => lateFallback || !before.Contains(w.Handle));
+                // A website's window is one the launch created. An existing browser window holds the user's
+                // other tabs (and may belong to another workspace), so never claim it, even late.
+                allowed: (id, w) => !before.Contains(w.Handle) || (lateFallback && !websiteIds.Contains(id)));
             foreach (var (id, w) in others) assigned[id] = w;
             foreach (var (id, w) in assigned)
             {
