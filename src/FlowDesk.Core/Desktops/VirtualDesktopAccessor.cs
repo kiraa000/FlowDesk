@@ -22,6 +22,7 @@ public sealed unsafe class VirtualDesktopAccessor : IVirtualDesktops
     private readonly delegate* unmanaged<nint, int, int> _moveWindow;
     private readonly delegate* unmanaged<nint, int> _isOnCurrent;
     private readonly delegate* unmanaged<int> _create; // optional: older DLL builds lack it
+    private readonly delegate* unmanaged<int, int, int> _remove; // optional: older DLL builds lack it
     private readonly delegate* unmanaged<nint, int> _windowDesktop; // optional in older builds
 
     private readonly BlockingCollection<Action>? _queue;
@@ -76,6 +77,7 @@ public sealed unsafe class VirtualDesktopAccessor : IVirtualDesktops
         _moveWindow = (delegate* unmanaged<nint, int, int>)move;
         _isOnCurrent = (delegate* unmanaged<nint, int>)onCurrent;
         _create = (delegate* unmanaged<int>)Export("CreateDesktop");
+        _remove = (delegate* unmanaged<int, int, int>)Export("RemoveDesktop");
         _windowDesktop = (delegate* unmanaged<nint, int>)Export("GetWindowDesktopNumber");
 
         _queue = new BlockingCollection<Action>();
@@ -124,6 +126,15 @@ public sealed unsafe class VirtualDesktopAccessor : IVirtualDesktops
         if (before is null || !Call(() => _create(), out int r) || r == -1) return null;
         int? after = GetCount();
         return after > before ? after : null;
+    }
+
+    public int? Remove(int index, int fallback)
+    {
+        if (_remove == null || index < 0 || fallback < 0 || index == fallback) return null;
+        int? before = GetCount();
+        if (before is null || !Call(() => _remove(index, fallback), out int r) || r == -1) return null;
+        int? after = GetCount();
+        return after < before ? after : null;
     }
 
     private bool Call(Func<int> body, out int result)

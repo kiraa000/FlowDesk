@@ -97,6 +97,9 @@ internal sealed class FakeVirtualDesktops : IVirtualDesktops
     public List<int> Moves { get; } = [];
     public List<int> Gotos { get; } = [];
     public int CreateCalls { get; private set; }
+    public int? RemoveResult { get; set; }
+    /// <summary>Desktop removals requested, as (index, fallback).</summary>
+    public List<(int Index, int Fallback)> Removed { get; } = [];
     public Dictionary<long, int?> DesktopNumbers { get; } = [];
     public Dictionary<long, Guid?> DesktopIds { get; } = [];
     /// <summary>Unknown handles keep the old behaviour (on the current desktop).</summary>
@@ -140,6 +143,18 @@ internal sealed class FakeVirtualDesktops : IVirtualDesktops
         OnCreate?.Invoke();
         if (CreateFails) return null;
         Count++;
+        return Count;
+    }
+
+    public int? Remove(int index, int fallback)
+    {
+        Log.Add($"remove:{index}:{fallback}");
+        Removed.Add((index, fallback));
+        if (RemoveResult is { } forced) return forced;
+        if (index < 0 || fallback < 0 || index >= Count || index == fallback) return null;
+        Count--;
+        foreach (var handle in DesktopNumbers.Keys.ToList())
+            if (DesktopNumbers[handle] == index) DesktopNumbers[handle] = fallback;
         return Count;
     }
 

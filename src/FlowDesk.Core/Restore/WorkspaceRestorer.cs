@@ -70,6 +70,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         var websiteIds = ws.Items.Where(i => i.Kind == ItemKind.Website).Select(i => i.Id).ToHashSet();
         var deferredBrowserReports = new HashSet<string>();
         bool desktopCreationAttempted = false; // one side-effect budget shared by every item/settle pass in this restore
+        int? createdDesktopIndex = null; // the single desktop this restore created, if any
         string? browser = null;
 
         void Report(WorkspaceItem item, ItemOutcome o, string? detail = null)
@@ -90,7 +91,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         SavedWindow? Placement(WorkspaceItem item) =>
             opt.Overrides is not null && opt.Overrides.TryGetValue(item.Id, out var s) ? s : item.Window;
         string? DesktopFailure(WindowInfo w, SavedWindow saved) => RestoreDesktop(w, saved, opt.LaunchTimeout, ct,
-            ref desktopCreationAttempted);
+            ref desktopCreationAttempted, ref createdDesktopIndex);
 
         bool IsBrowserItem(WorkspaceItem item) => item.Kind is ItemKind.App or ItemKind.Website
             && ShellLauncher.IsBrowser(item.App?.ExePath is { Length: > 0 } exe ? exe
@@ -292,6 +293,18 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             tracker.Bind(ws.Id, id, w);
         }
 
+        // Undo a desktop this restore created when nothing ended up on it (e.g. its move failed).
+        if (createdDesktopIndex is { } created && desktops is not null)
+        {
+            bool empty = !windows.GetAllAppWindows().Any(w =>
+                (desktops.GetWindowDesktopNumber(w.Handle) ?? w.DesktopIndex) == created);
+            if (empty)
+            {
+                int fallback = desktops.GetCurrent() is { } current && current != created ? current : 0;
+                desktops.Remove(created, fallback);
+            }
+        }
+
         var ordered = ws.Items.Select(i => results.TryGetValue(i.Id, out var r) ? r : new ItemResult(i.Id, i.Name, ItemOutcome.LaunchedNoWindow)).ToList();
         return new RestoreReport(ordered, DateTime.UtcNow - started);
     }
@@ -417,7 +430,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
     }
 
     private string? RestoreDesktop(WindowInfo original, SavedWindow saved, TimeSpan createTimeout, CancellationToken ct,
-        ref bool creationAttempted)
+        ref bool creationAttempted, ref int? createdDesktopIndex)
     {
         if (saved.DesktopIndex is null && (saved.DesktopId is null || saved.DesktopId == Guid.Empty)) return null;
         const string prefix = "The window was placed, but its saved desktop could not be restored: ";
@@ -447,6 +460,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             creationAttempted = true;
             int? next = desktops.Create();
             if (next is null || next <= count) return prefix + "Windows could not create a missing desktop.";
+            createdDesktopIndex = target;
             if (timer.Elapsed >= createTimeout) return prefix + "creating the missing desktop timed out.";
         }
         ct.ThrowIfCancellationRequested();
