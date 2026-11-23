@@ -30,7 +30,8 @@ public static class SingleInstanceGuard
     public static SingleInstanceLock? TryEnter(string? mutexName = null)
     {
         var acquired = new SingleInstanceLock(mutexName ?? MutexName(CurrentUserSid()));
-        if (acquired.IsHeld) return acquired;
+        // A lock that cannot be created must not block startup: only a held lock means another copy runs.
+        if (acquired.IsHeld || acquired.CreationFailed) return acquired;
         acquired.Dispose();
         return null;
     }
@@ -56,10 +57,12 @@ public sealed class SingleInstanceLock : IDisposable
             held = mutex.WaitOne(0);
         }
         catch (AbandonedMutexException) { held = true; }
-        catch (Exception) { held = false; }
+        catch (Exception) { held = false; CreationFailed = true; }
     }
 
     public bool IsHeld => held;
+    /// <summary>The named mutex could not be created; treat it as no other copy rather than blocking startup.</summary>
+    public bool CreationFailed { get; private set; }
 
     public void Dispose()
     {
