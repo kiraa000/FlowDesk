@@ -55,7 +55,7 @@ public sealed class PaletteProcessTerminatorSourceTests
         Assert.Contains("PaletteProcessTerminator.End(info.ProcessId, created, Valid)", switcher);
         Assert.Contains("NeedsConfirm: true", switcher);
         Assert.Contains("RequiresEnter: true", switcher);
-        Assert.Contains("ConfirmationPrompt: \"End this process?", switcher);
+        Assert.Contains("ConfirmationPrompt: \"End this process? Unsaved work may be lost. Press Enter to confirm.\"", switcher);
         string endAction = switcher[switcher.IndexOf("new(\"End process\"", StringComparison.Ordinal)..];
         Assert.DoesNotContain("Task.Run(() => PaletteProcessTerminator.End(info.Handle", endAction);
     }
