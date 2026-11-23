@@ -8,8 +8,8 @@ public sealed record AiTextSubmission(AiTextOperation Operation, string Text, st
     {
         get
         {
-            string lines = string.Join("\n", Text.Split('\n').Take(3)).Trim();
-            return lines[..Math.Min(lines.Length, 320)] + $"\n{Text.Length:N0} characters · Sent only on Enter";
+            string lines = string.Join("\n", (Text ?? "").Split('\n').Take(3)).Trim();
+            return lines[..Math.Min(lines.Length, 320)] + $"\n{Text?.Length ?? 0:N0} characters · Sent only on Enter";
         }
     }
     public string? Error => !Enum.IsDefined(Operation) || string.IsNullOrWhiteSpace(Text) ? "Copy some text first." :

@@ -147,13 +147,14 @@ public sealed class AiActionPlan(IReadOnlyList<AiActionDecision> decisions)
 {
     private int consumed;
     public IReadOnlyList<AiActionDecision> Decisions { get; } = Array.AsReadOnly(decisions.ToArray());
-    public void Cancel() => Interlocked.Exchange(ref consumed, 1);
+    public void Cancel() => Interlocked.Exchange(ref consumed, 2);
     public async Task ConfirmAsync(IAiActionExecutor executor, Func<AiActionCatalog> catalogue, CancellationToken token)
     {
-        if (Interlocked.Exchange(ref consumed, 1) != 0) return;
+        if (Interlocked.CompareExchange(ref consumed, 1, 0) != 0) return;
         foreach (var decision in Decisions)
         {
             token.ThrowIfCancellationRequested();
+            if (Volatile.Read(ref consumed) == 2) return;
             if (decision is { Allowed: true, Action: { } action } && AiSafeActions.IsValid(action, catalogue()))
                 await executor.ExecuteAsync(action, token);
         }

@@ -51,6 +51,13 @@ public sealed class AiTextActionTests
     }
 
     [Fact]
+    public void PreviewOfNullTextReportsZeroCharactersInsteadOfThrowing()
+    {
+        var submission = new AiTextSubmission(AiTextOperation.Summarise, null!);
+        Assert.Equal("\n0 characters · Sent only on Enter", submission.Preview);
+    }
+
+    [Fact]
     public void UndefinedOperationIsRejected()
     {
         var submission = new AiTextSubmission((AiTextOperation)999, "some text");

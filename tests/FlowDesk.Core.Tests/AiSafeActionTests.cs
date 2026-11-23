@@ -395,6 +395,54 @@ public sealed class AiSafeActionTests
         Assert.Equal(1, executor.Count);
     }
 
+    [Fact]
+    public async Task CancelDuringTheFirstActionStopsTheRemainderWithoutACancelledToken()
+    {
+        var plan = await PlanAsync(TwoValidActions);
+        var executor = new CancelOnFirstExecutor(plan);
+        await plan.ConfirmAsync(executor, () => Catalog, CancellationToken.None);
+        Assert.Equal(1, executor.Count);
+        Assert.Equal(AiSafeActionKind.Volume, Assert.Single(executor.Executed).Kind);
+    }
+
+    [Fact]
+    public void DecisionsAreASnapshotThatMutatingTheOriginalListCannotChange()
+    {
+        var first = new AiActionDecision(new AiSafeAction(AiSafeActionKind.Volume, "40"), "Volume: 40", null);
+        var second = new AiActionDecision(new AiSafeAction(AiSafeActionKind.Mute, "on"), "Mute: on", null);
+        var source = new List<AiActionDecision> { first, second };
+        var plan = new AiActionPlan(source);
+
+        source.Clear();
+        source.Add(new AiActionDecision(null, "Not allowed", "Unknown or invalid action — skipped"));
+
+        Assert.Equal(2, plan.Decisions.Count);
+        Assert.Same(first, plan.Decisions[0]);
+        Assert.Same(second, plan.Decisions[1]);
+    }
+
+    [Fact]
+    public void DecisionsCannotBeMutatedThroughTheOriginalArrayTheExposedListOrACopy()
+    {
+        var decision = new AiActionDecision(new AiSafeAction(AiSafeActionKind.Volume, "40"), "Volume: 40", null);
+        var source = new[] { decision };
+        var plan = new AiActionPlan(source);
+        var refused = new AiActionDecision(null, "Not allowed", "Unknown or invalid action — skipped");
+
+        source[0] = refused;
+        Assert.Same(decision, plan.Decisions[0]);
+
+        Assert.IsNotType<AiActionDecision[]>(plan.Decisions);
+        var exposed = Assert.IsAssignableFrom<IList<AiActionDecision>>(plan.Decisions);
+        Assert.Throws<NotSupportedException>(() => { exposed[0] = refused; });
+        Assert.Throws<NotSupportedException>(() => exposed.Add(refused));
+        Assert.Throws<NotSupportedException>(() => exposed.RemoveAt(0));
+
+        var copy = plan.Decisions.ToArray();
+        copy[0] = refused;
+        Assert.Same(decision, plan.Decisions[0]);
+    }
+
     [Theory]
     [InlineData("I cannot help with that.")]
     [InlineData("not json at all")]
@@ -515,6 +563,23 @@ public sealed class AiSafeActionTests
         {
             Count++;
             cancellation.Cancel();
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class CancelOnFirstExecutor(AiActionPlan plan) : IAiActionExecutor
+    {
+        private readonly object gate = new();
+        private readonly List<AiSafeAction> executed = new();
+        public IReadOnlyList<AiSafeAction> Executed { get { lock (gate) return executed.ToArray(); } }
+        public int Count { get { lock (gate) return executed.Count; } }
+        public Task ExecuteAsync(AiSafeAction action, CancellationToken token)
+        {
+            lock (gate)
+            {
+                executed.Add(action);
+                if (executed.Count == 1) plan.Cancel();
+            }
             return Task.CompletedTask;
         }
     }
