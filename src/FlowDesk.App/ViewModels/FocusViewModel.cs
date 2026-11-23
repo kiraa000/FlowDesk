@@ -14,6 +14,8 @@ public sealed record FocusRuleRow(FocusAppRule Rule, string ExePath)
 {
     public override string ToString() => Name;
     public string Name => Rule.Name;
+    public string ExeName => Rule.ExeName ?? "";
+    public string Aumid => Rule.Aumid ?? "";
     public string Detail => Rule.ExeName is { Length: > 0 } exe ? exe + ".exe" : "Packaged app";
 }
 
@@ -46,6 +48,9 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     private WindowInfo? lastBlockedWindow;
     private int allowanceGeneration;
     [ObservableProperty] public partial string LastBlockedApp { get; set; } = "";
+    [ObservableProperty] public partial string LastBlockedIconPath { get; set; } = "";
+    [ObservableProperty] public partial string LastBlockedExeName { get; set; } = "";
+    [ObservableProperty] public partial string LastBlockedAumid { get; set; } = "";
     [ObservableProperty] public partial bool CanAllowLastBlocked { get; set; }
     public FocusViewModel(AppViewModels owner)
     {
@@ -61,6 +66,9 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
                 // Available even when Windows notifications are disabled or silently fail.
                 lastBlockedWindow = e.CanAllowTemporarily ? e.Window : null;
                 LastBlockedApp = e.AppName;
+                LastBlockedIconPath = e.Window.ExePath;
+                LastBlockedExeName = e.Window.ExeName;
+                LastBlockedAumid = e.Window.Aumid ?? "";
                 CanAllowLastBlocked = e.CanAllowTemporarily;
             });
         };
@@ -70,6 +78,9 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
         Interlocked.Increment(ref allowanceGeneration);
         lastBlockedWindow = null;
         LastBlockedApp = "";
+        LastBlockedIconPath = "";
+        LastBlockedExeName = "";
+        LastBlockedAumid = "";
         CanAllowLastBlocked = false;
     }
     [RelayCommand]

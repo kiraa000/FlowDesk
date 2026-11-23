@@ -114,7 +114,9 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Padding = new Thickness(0, 6, 0, 6) };
             var icon = new Image { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
             IconSource.SetPath(icon, candidate.Window.ExePath);
-            row.Children.Add(icon);
+            IconSource.SetExeName(icon, candidate.Window.ExeName);
+            IconSource.SetAumid(icon, candidate.Window.Aumid ?? "");
+            row.Children.Add(IconWithFallback("\uE71D", icon));
             var text = Ui.Stack(2); text.VerticalAlignment = VerticalAlignment.Center;
             text.Children.Add(Ui.Text(candidate.Item.Name, "BodyStrongTextBlockStyle"));
             string exe = candidate.Window.ExeName + ".exe";
@@ -127,13 +129,20 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
         list.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = list.SelectedIndex >= 0;
         return await dialog.ShowAsync() == ContentDialogResult.Primary ? candidates[list.SelectedIndex] : null;
     }
-    public async Task ShowReportAsync(RestoreReport report)
+    public async Task ShowReportAsync(RestoreReport report, IReadOnlyList<WorkspaceItem> items)
     {
         var content = Ui.Stack();
+        var byId = new Dictionary<string, WorkspaceItem>(StringComparer.Ordinal);
+        foreach (var item in items) byId.TryAdd(item.Id, item);
         foreach (var item in report.Items)
         {
-            content.Children.Add(Ui.Text(item.Name + " · " + RestoreReportText.Outcome(item.Outcome), "BodyStrongTextBlockStyle"));
-            content.Children.Add(Ui.Text(RestoreReportText.Detail(item), secondary: true));
+            var row = Ui.Row(); row.Spacing = 12;
+            row.Children.Add(ReportIcon(byId.GetValueOrDefault(item.ItemId)));
+            var text = Ui.Stack(2); text.VerticalAlignment = VerticalAlignment.Center;
+            text.Children.Add(Ui.Text(item.Name + " · " + RestoreReportText.Outcome(item.Outcome), "BodyStrongTextBlockStyle"));
+            text.Children.Add(Ui.Text(RestoreReportText.Detail(item), secondary: true));
+            row.Children.Add(text);
+            content.Children.Add(row);
         }
         if (report.Context.Count > 0)
         {
@@ -141,5 +150,27 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
             foreach (var note in report.Context) content.Children.Add(Ui.Text(note.Text, secondary: true));
         }
         await Dialog("Workspace results", Ui.Scroll(content), close: "Close").ShowAsync();
+    }
+    private static FrameworkElement ReportIcon(WorkspaceItem? item)
+    {
+        var image = new Image { Width = 24, Height = 24 };
+        string? path = item?.App?.ExePath;
+        if (item is not null && string.IsNullOrWhiteSpace(path) && item.Kind is ItemKind.File or ItemKind.Folder)
+            path = item.Path;
+        IconSource.SetPath(image, path ?? "");
+        IconSource.SetExeName(image, item?.App?.ExePath is { Length: > 0 } exe ? AppKeys.ExeName(exe) : "");
+        IconSource.SetAumid(image, item?.App?.Aumid ?? "");
+        return IconWithFallback(item is null ? "\uE71D" : ItemDisplay.Glyph(item.Kind), image);
+    }
+    private static Grid IconWithFallback(string glyph, Image image)
+    {
+        var grid = new Grid { Width = 24, Height = 24, VerticalAlignment = VerticalAlignment.Center };
+        var fallback = Ui.Glyph(glyph);
+        fallback.FontSize = 16;
+        fallback.HorizontalAlignment = HorizontalAlignment.Center;
+        fallback.VerticalAlignment = VerticalAlignment.Center;
+        grid.Children.Add(fallback); grid.Children.Add(image);
+        IconSource.SetFallback(image, fallback);
+        return grid;
     }
 }

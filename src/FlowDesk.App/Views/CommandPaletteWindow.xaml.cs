@@ -13,9 +13,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
-using Windows.Storage.Streams;
 using Windows.System;
 
 namespace FlowDesk.App.Views;
@@ -27,9 +25,12 @@ internal sealed partial class PaletteResultRow(CommandMatch match) : ObservableO
     public string Subtitle => match.Item.Subtitle;
     public string AutomationName => (ConfirmationPrompt ?? Title) + ", " + Subtitle + (Hint.Length == 0 ? "" : ", " + Hint);
     public string Glyph => match.Item.Icon.Length == 1 ? match.Item.Icon : match.Item.Kind == CommandKind.App ? "\uE71D" : "\uE8A5";
-    [ObservableProperty] public partial ImageSource? IconSource { get; set; }
-    public Visibility IconFallbackVisibility => IconSource is null ? Visibility.Visible : Visibility.Collapsed;
-    partial void OnIconSourceChanged(ImageSource? value) => OnPropertyChanged(nameof(IconFallbackVisibility));
+    public string IconPath => match.Item.Icon.Length > 1 && Path.IsPathFullyQualified(match.Item.Icon) ? match.Item.Icon : "";
+    public string IconExeName => match.Item.Icon is { Length: > 1 } icon &&
+        !Path.IsPathFullyQualified(icon) && !icon.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
+        ? Path.GetFileNameWithoutExtension(icon) : "";
+    public string IconAumid => match.Item.Icon.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)
+        ? match.Item.Icon["shell:AppsFolder\\".Length..] : "";
     [ObservableProperty] public partial string Hint { get; set; } = match.Item.SecondaryHint;
     [ObservableProperty] public partial string? ConfirmationPrompt { get; set; }
     public Visibility NormalTitleVisibility => ConfirmationPrompt is null ? Visibility.Visible : Visibility.Collapsed;
@@ -47,10 +48,8 @@ internal sealed partial class CommandPaletteWindow : Window
     private readonly PaletteStreamingSearch search;
     private readonly PaletteUsageStore usage;
     private readonly Action<string> notify;
-    private readonly QuickLookShell icons = new();
     private readonly PaletteAcrylicBackdrop acrylic;
     private readonly nint hwnd;
-    private readonly Dictionary<string, ImageSource> iconCache = [];
     private PaletteRect workArea = new(0, 0, 640, 540);
     private double monitorScale = 1;
     private CancellationTokenSource? query;
@@ -309,7 +308,6 @@ internal sealed partial class CommandPaletteWindow : Window
                         PaletteMode.Help => "Search modes are off in Settings", _ => "No results"
                     }) : (queryMode == PaletteMode.Commands && string.IsNullOrWhiteSpace(text) ? "Recent · " : "") +
                     CountText.Format(rows.Length, "result"));
-                _ = LoadIconsAsync(rows, token, expected);
             }
         }
         catch (OperationCanceledException) { }
@@ -321,27 +319,6 @@ internal sealed partial class CommandPaletteWindow : Window
         if (mode == PaletteMode.Clipboard) yield return ClipboardQuery is null ? [] : await ClipboardQuery(text, token);
         else if (mode == PaletteMode.Help) yield return PalettePrefixes.Help(ModeEnabled, requested => { SetMode(requested); return Task.CompletedTask; });
         else await foreach (var batch in search.QueryAsync(text, mode, token)) yield return batch;
-    }
-    private async Task LoadIconsAsync(IEnumerable<PaletteResultRow> rows, CancellationToken token, long expected)
-    {
-        try
-        {
-            foreach (var row in rows)
-            {
-                if (row.Match.Item.Icon.Length == 1) continue;
-                if (iconCache.TryGetValue(row.Match.Item.Icon, out var cached)) { row.IconSource = cached; continue; }
-                byte[]? bytes = await icons.PaletteIconAsync(row.Match.Item.Icon, token);
-                if (bytes is null || !IsOpen || generation != expected || token.IsCancellationRequested) continue;
-                using var stream = new InMemoryRandomAccessStream();
-                using (var writer = new DataWriter(stream.GetOutputStreamAt(0))) { writer.WriteBytes(bytes); await writer.StoreAsync(); }
-                var image = new BitmapImage(); await image.SetSourceAsync(stream);
-                if (iconCache.Count >= 256) iconCache.Clear();
-                iconCache[row.Match.Item.Icon] = image;
-                if (IsOpen && generation == expected) row.IconSource = image;
-            }
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { Log(ex); }
     }
     private bool MoveSelection(VirtualKey key)
     {
@@ -582,7 +559,7 @@ internal sealed partial class CommandPaletteWindow : Window
         answerRenderTimer.Stop(); answer.Changed -= QueueAnswerRender;
         acrylic.StateChanged -= UpdateBackdropSurface;
         SystemBackdrop = null; // detach/dispose the native controller before closing the HWND
-        icons.Dispose(); Close();
+        Close();
     }
     private void UpdateBackdropSurface()
     {

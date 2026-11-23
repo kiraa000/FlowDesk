@@ -117,10 +117,13 @@
                                     </Grid.ColumnDefinitions>
                                     <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" MinWidth="32" VerticalAlignment="Center" />
                                     <Grid Grid.Column="1" Width="32" Height="32">
-                                        <FontIcon Glyph="&#xE71D;" FontSize="16"
+                                        <FontIcon x:Name="WindowIconFallback" Glyph="&#xE71D;" FontSize="16"
                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
                                         <Image services:IconSource.Path="{Binding ExePath}"
+                                               services:IconSource.ExeName="{Binding ExeName}"
+                                               services:IconSource.Aumid="{Binding Aumid}"
+                                               services:IconSource.Fallback="{Binding ElementName=WindowIconFallback}"
                                                Width="24" Height="24" />
                                     </Grid>
                                     <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center">

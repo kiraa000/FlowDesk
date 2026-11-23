@@ -39,8 +39,21 @@
                         <Button Content="End session" Command="{Binding EndCommand}" AccessKey="E" />
                     </StackPanel>
                     <StackPanel Spacing="8" Visibility="{Binding CanAllowLastBlocked, Converter={StaticResource BoolVisibility}}">
-                        <TextBlock Text="{Binding LastBlockedApp}" Style="{StaticResource BodyStrongTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <Grid Width="32" Height="32">
+                                <FontIcon x:Name="LastBlockedIconFallback" Glyph="&#xE71D;" FontSize="16"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Image services:IconSource.Path="{Binding LastBlockedIconPath}"
+                                       services:IconSource.ExeName="{Binding LastBlockedExeName}"
+                                       services:IconSource.Aumid="{Binding LastBlockedAumid}"
+                                       services:IconSource.Fallback="{Binding ElementName=LastBlockedIconFallback}"
+                                       Width="24" Height="24" />
+                            </Grid>
+                            <TextBlock Text="{Binding LastBlockedApp}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
                         <Button Content="Allow 5 minutes" Command="{Binding AllowLastBlockedCommand}"
                                 AutomationProperties.Name="Allow last blocked app for 5 minutes" />
                     </StackPanel>
@@ -151,10 +164,13 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Grid Grid.Column="0" Width="32" Height="32">
-                                            <FontIcon Glyph="&#xE71D;" FontSize="16"
+                                            <FontIcon x:Name="BlockedIconFallback" Glyph="&#xE71D;" FontSize="16"
                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             <Image services:IconSource.Path="{Binding ExePath}"
+                                                   services:IconSource.ExeName="{Binding ExeName}"
+                                                   services:IconSource.Aumid="{Binding Aumid}"
+                                                   services:IconSource.Fallback="{Binding ElementName=BlockedIconFallback}"
                                                    Width="24" Height="24" />
                                         </Grid>
                                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
@@ -224,10 +240,13 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <Grid Grid.Column="0" Width="32" Height="32">
-                                            <FontIcon Glyph="&#xE71D;" FontSize="16"
+                                            <FontIcon x:Name="AllowedIconFallback" Glyph="&#xE71D;" FontSize="16"
                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             <Image services:IconSource.Path="{Binding ExePath}"
+                                                   services:IconSource.ExeName="{Binding ExeName}"
+                                                   services:IconSource.Aumid="{Binding Aumid}"
+                                                   services:IconSource.Fallback="{Binding ElementName=AllowedIconFallback}"
                                                    Width="24" Height="24" />
                                         </Grid>
                                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">

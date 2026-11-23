@@ -8,7 +8,17 @@ namespace FlowDesk.App.ViewModels;
 public sealed class ToolCardViewModel : ObservableObject
 {
     internal AdvancedTool Tool { get; }
-    internal string? ExePath { get; set; }
+    private string? exePath;
+    internal string? ExePath
+    {
+        get => exePath;
+        set
+        {
+            if (exePath == value) return;
+            exePath = value;
+            OnPropertyChanged(nameof(IconPath));
+        }
+    }
     internal string? Message { get; set; }
     internal bool Installing { get; set; }
     internal bool InstallCompleted { get; set; }
@@ -28,6 +38,8 @@ public sealed class ToolCardViewModel : ObservableObject
     public string Publisher => "Publisher: " + Tool.Publisher;
     public Uri Website => new(Tool.Website);
     public bool Installed => ExePath is not null;
+    public string IconPath => ExePath ?? "";
+    public string IconExeName => Tool.Executable;
     public bool IsInstalling => Installing;
     public bool CanOpen => Installed && owner.Enabled;
     public bool ShowInstall => !Installed && owner.DetectionCompleted && !NeedsWinget;

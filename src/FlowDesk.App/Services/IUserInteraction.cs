@@ -14,5 +14,5 @@ public interface IUserInteraction
     Task<WorkspaceItem?> NewWebsiteAsync();
     Task<WorkspaceItem?> EditItemAsync(WorkspaceItem item);
     Task<CaptureCandidate?> PickRunningAsync(IReadOnlyList<CaptureCandidate> candidates);
-    Task ShowReportAsync(RestoreReport report);
+    Task ShowReportAsync(RestoreReport report, IReadOnlyList<WorkspaceItem> items);
 }

@@ -173,6 +173,10 @@ public partial class ItemViewModel : ObservableObject
     public string Detail => model.Kind == ItemKind.Website ? string.Join("\n", model.Urls)
         : model.Kind is ItemKind.File or ItemKind.Folder ? model.Path ?? "Path unavailable" : model.Name;
     public string ExePath => model.App?.ExePath ?? (model.Kind == ItemKind.File ? model.Path : null) ?? "";
+    public string IconPath => model.App?.ExePath is { } exe && !string.IsNullOrWhiteSpace(exe) ? exe
+        : model.Kind is ItemKind.File or ItemKind.Folder ? model.Path ?? "" : "";
+    public string ExeName => model.App?.ExePath is { Length: > 0 } exe ? AppKeys.ExeName(exe) : "";
+    public string Aumid => model.App?.Aumid ?? "";
     public string Glyph => ItemDisplay.Glyph(model.Kind);
     public string Position => ItemDisplay.Position(model, owner.Services.Windows.DisplayNames.For(
         model.Window?.MonitorDevice ?? "", model.Window?.MonitorStableId, model.Window?.MonitorName));

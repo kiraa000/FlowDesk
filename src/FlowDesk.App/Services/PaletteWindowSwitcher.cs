@@ -28,7 +28,9 @@ internal sealed class PaletteWindowSwitcher(AppServices services, Func<string, T
             nint hwnd = (nint)info.Handle;
             GetWindowThreadProcessId(hwnd, out uint owner);
             if (owner == 0 || owner == services.Windows.OwnProcessId || string.IsNullOrWhiteSpace(info.Title)) continue;
-            string icon = !string.IsNullOrEmpty(info.Aumid) ? "shell:AppsFolder\\" + info.Aumid : info.ExePath ?? "\uE737";
+            string icon = !string.IsNullOrEmpty(info.Aumid) ? "shell:AppsFolder\\" + info.Aumid :
+                !string.IsNullOrWhiteSpace(info.ExePath) ? info.ExePath :
+                !string.IsNullOrWhiteSpace(info.ExeName) ? info.ExeName : "\uE737";
             string name = appNames.GetValueOrDefault("app:" + (info.Aumid ?? info.ExePath)) ?? FriendlyName(info);
             if (string.IsNullOrWhiteSpace(name)) name = "Window";
             string subtitle = desktopCount > 1 && info.DesktopIndex is int index ? $"{name} · Desktop {index + 1}" : name;

@@ -2,7 +2,8 @@
     x:Class="FlowDesk.App.Views.AdvancedPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:CommunityToolkit.WinUI.Controls">
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:services="using:FlowDesk.App.Services">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsTabStop="False">
         <StackPanel Margin="32,24" MaxWidth="1000" Spacing="24">
             <StackPanel Spacing="4">
@@ -69,7 +70,23 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <controls:SettingsCard IsTabStop="False" Header="{Binding Name}">
+                            <controls:SettingsCard IsTabStop="False" AutomationProperties.Name="{Binding Name}">
+                                <controls:SettingsCard.Header>
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <Grid Width="20" Height="20" VerticalAlignment="Center">
+                                            <FontIcon x:Name="ToolIconFallback" Glyph="&#xE71D;" FontSize="16"
+                                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                            <Image services:IconSource.Path="{Binding IconPath}"
+                                                   services:IconSource.ExeName="{Binding IconExeName}"
+                                                   services:IconSource.Fallback="{Binding ElementName=ToolIconFallback}"
+                                                   Width="20" Height="20" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                                   Style="{StaticResource BodyTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    </StackPanel>
+                                </controls:SettingsCard.Header>
                                 <controls:SettingsCard.Description>
                                     <StackPanel Spacing="4">
                                         <TextBlock Text="{Binding Description}"
