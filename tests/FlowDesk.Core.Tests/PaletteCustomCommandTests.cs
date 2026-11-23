@@ -59,6 +59,32 @@ public sealed class PaletteCustomCommandTests
         Assert.Null(CustomCommandRules.Build(Url with { Kind = CustomTargetKind.File, Target = Path.Combine(Environment.SystemDirectory, "notepad.exe") }, "").WorkingDirectory);
         Assert.Null(CustomCommandRules.Build(Url, "").WorkingDirectory);
     }
+    [Fact] public void QueryWithSpacesIsOneQuotedArgument()
+    {
+        var program = Url with { Kind = CustomTargetKind.Program, Target = @"D:\tools\app.exe", Arguments = "--find {query}" };
+        string arguments = CustomCommandRules.Build(program, "two words").Arguments;
+        Assert.Equal("--find \"two words\"", arguments);
+        Assert.Equal(new[] { "--find", "two words" }, SplitWindowsArguments(arguments));
+    }
+    [Theory] [InlineData("--name \"{query}\"")] [InlineData("--name {query}")]
+    public void QueriesWithQuotesAndTrailingBackslashesRoundTrip(string template)
+    {
+        var program = Url with { Kind = CustomTargetKind.Program, Target = @"D:\tools\app.exe", Arguments = template };
+        string query = "a\"b\\";
+        string arguments = CustomCommandRules.Build(program, query).Arguments;
+        Assert.Equal(new[] { "--name", query }, SplitWindowsArguments(arguments));
+    }
+    [Fact] public void EmptyQueryIsOneEmptyArgumentInQuotedAndPlainTemplates()
+    {
+        var program = Url with { Kind = CustomTargetKind.Program, Target = @"D:\tools\app.exe" };
+        Assert.Equal("--name \"\"", CustomCommandRules.Build(program with { Arguments = "--name \"{query}\"" }, "").Arguments);
+        Assert.Equal("--find \"\"", CustomCommandRules.Build(program with { Arguments = "--find {query}" }, "").Arguments);
+    }
+    [Fact] public void SubstitutedQueryIsNeverExpandedAgain()
+    {
+        var program = Url with { Kind = CustomTargetKind.Program, Target = @"D:\tools\app.exe", Arguments = "--find {query}" };
+        Assert.Equal(new[] { "--find", "{query}" }, SplitWindowsArguments(CustomCommandRules.Build(program, "{query}").Arguments));
+    }
     [Fact] public void UnknownVersionIsInertAndInvalidEntriesCannotLaunch()
     {
         var settings = new CustomCommandSettings { Version = 2, Entries = [Url] };
@@ -68,4 +94,38 @@ public sealed class PaletteCustomCommandTests
     }
     [Theory] [InlineData("word", "\"word\"")] [InlineData("a\"b", "\"a\\\"b\"")] [InlineData("D:\\folder\\", "\"D:\\folder\\\\\"")]
     public void WindowsArgumentQuotePreservesQuotesAndTrailingBackslashes(string input, string expected) => Assert.Equal(expected, CustomCommandRules.Quote(input));
+    // CommandLineToArgvW-shaped splitter: 2n backslashes before a quote mean n slashes and a delimiter,
+    // 2n+1 mean n slashes and a literal quote, and doubled trailing slashes stay literal.
+    private static string[] SplitWindowsArguments(string line)
+    {
+        var result = new List<string>(); var current = new System.Text.StringBuilder();
+        bool quoted = false, started = false;
+        for (int at = 0; at < line.Length;)
+        {
+            char c = line[at];
+            if (!quoted && char.IsWhiteSpace(c))
+            {
+                if (started) { result.Add(current.ToString()); current.Clear(); started = false; }
+                at++; continue;
+            }
+            started = true;
+            if (c == '\\')
+            {
+                int slashes = 0;
+                while (at < line.Length && line[at] == '\\') { slashes++; at++; }
+                if (at < line.Length && line[at] == '"')
+                {
+                    current.Append('\\', slashes / 2);
+                    if (slashes % 2 == 1) { current.Append('"'); at++; }
+                    else { quoted = !quoted; at++; }
+                }
+                else current.Append('\\', slashes);
+                continue;
+            }
+            if (c == '"') { quoted = !quoted; at++; continue; }
+            current.Append(c); at++;
+        }
+        if (started) result.Add(current.ToString());
+        return result.ToArray();
+    }
 }

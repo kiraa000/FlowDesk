@@ -48,7 +48,7 @@ public static class CustomCommandRules
         string? error = Validate(command, []);
         if (error is not null) throw new ArgumentException(error);
         string target = command.Kind == CustomTargetKind.Url ? command.Target.Replace("{query}", Uri.EscapeDataString(query)) : Environment.ExpandEnvironmentVariables(command.Target);
-        string arguments = (command.Arguments ?? "").Replace("{query}", query);
+        string arguments = SubstituteQuery(command.Arguments ?? "", query);
         string? workingDirectory = command.Kind is CustomTargetKind.Program or CustomTargetKind.PowerShellScript &&
             Path.GetDirectoryName(target) is { Length: > 0 } folder && Directory.Exists(folder) ? folder : null;
         return command.Kind == CustomTargetKind.PowerShellScript
@@ -64,6 +64,20 @@ public static class CustomCommandRules
             text.Append('\\', c == '"' ? slashes * 2 + 1 : slashes); text.Append(c); slashes = 0;
         }
         return text.Append('\\', slashes * 2).Append('"').ToString();
+    }
+    // One pass: a quoted placeholder ("{query}") becomes one quoted argument, exactly like the plain
+    // placeholder, so the user's quotes are not doubled and a substituted query is never expanded again.
+    private static string SubstituteQuery(string template, string query)
+    {
+        string quoted = Quote(query);
+        var text = new System.Text.StringBuilder(template.Length + quoted.Length);
+        for (int at = 0; at < template.Length;)
+        {
+            if (template.AsSpan(at).StartsWith("\"{query}\"")) { text.Append(quoted); at += 9; continue; }
+            if (template.AsSpan(at).StartsWith("{query}")) { text.Append(quoted); at += 7; continue; }
+            text.Append(template[at]); at++;
+        }
+        return text.ToString();
     }
 }
 
