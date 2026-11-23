@@ -7,7 +7,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace FlowDesk.App.Services;
 
-internal sealed class PaletteWindowsSystem(AppServices services) : IPaletteSystem
+internal sealed class PaletteWindowsSystem(AppServices services, Action<string>? notify = null) : IPaletteSystem
 {
     private const string Personalize = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
@@ -59,8 +59,8 @@ internal sealed class PaletteWindowsSystem(AppServices services) : IPaletteSyste
                 try { ((dynamic)shell).MinimizeAll(); }
                 finally { Marshal.ReleaseComObject(shell); }
                 break;
-            case SystemCommand.TaskManager: await PaletteShellIndex.LaunchAsync(Path.Combine(Environment.SystemDirectory, "Taskmgr.exe")); break;
-            case SystemCommand.Snipping: await PaletteShellIndex.LaunchAsync("ms-screenclip:"); break;
+            case SystemCommand.TaskManager: await PaletteShellIndex.LaunchAsync(Path.Combine(Environment.SystemDirectory, "Taskmgr.exe"), notify); break;
+            case SystemCommand.Snipping: await PaletteShellIndex.LaunchAsync("ms-screenclip:", notify); break;
         }
     }
 

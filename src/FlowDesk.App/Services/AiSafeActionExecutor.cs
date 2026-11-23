@@ -86,7 +86,7 @@ internal sealed class AiSafeActionExecutor(
         var match = SettingsPageCatalog.All.Where(page => page.Title == title).Take(2).ToArray();
         if (match.Length != 1) { report("That Settings page is no longer available."); return false; }
         // The curated URI comes from the catalogue; an AI-provided URI is never accepted.
-        await PaletteShellIndex.LaunchAsync(match[0].Uri);
+        await PaletteShellIndex.LaunchAsync(match[0].Uri, report);
         return true;
     }
 

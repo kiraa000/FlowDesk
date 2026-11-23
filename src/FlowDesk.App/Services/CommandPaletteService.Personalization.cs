@@ -12,20 +12,21 @@ internal sealed partial class CommandPaletteService
     private readonly SemaphoreSlim personalizationWriter = new(1, 1);
 
     /// <summary>Only curated Settings pages can be rebuilt from a pin; never a persisted URI.</summary>
-    private static readonly CommandItem[] settingsItems = SettingsPageCatalog.All.Select(SettingsItem).ToArray();
+    private CommandItem[]? settingsItems;
+    private CommandItem[] SettingsItems => settingsItems ??= SettingsPageCatalog.All.Select(page => SettingsItem(page)).ToArray();
 
     private const string FileDescriptorPrefix = "file|";
     private const string FolderDescriptorPrefix = "folder|";
 
-    private static CommandItem SettingsItem(SettingsPageLink page) => new("settings:" + page.Id, page.Title,
-        "Settings page", CommandKind.Settings, "\uE713", () => PaletteShellIndex.LaunchAsync(page.Uri), Synonyms: page.Synonyms);
+    private CommandItem SettingsItem(SettingsPageLink page) => new("settings:" + page.Id, page.Title,
+        "Settings page", CommandKind.Settings, "\uE713", () => PaletteShellIndex.LaunchAsync(page.Uri, notify), Synonyms: page.Synonyms);
 
     private IReadOnlyList<CommandItem>? LiveItems(CommandKind kind) => kind switch
     {
         CommandKind.App => index.Apps.Snapshot,
         CommandKind.Workspace => Volatile.Read(ref workspaces),
         CommandKind.Action => Volatile.Read(ref actions),
-        CommandKind.Settings => settingsItems,
+        CommandKind.Settings => SettingsItems,
         CommandKind.Bookmark => bookmarks.Snapshot,
         CommandKind.System => Volatile.Read(ref systemCommands),
         CommandKind.Window => Volatile.Read(ref openWindows),
@@ -71,7 +72,7 @@ internal sealed partial class CommandPaletteService
         if (id.StartsWith("app:", StringComparison.Ordinal)) return Find(index.Apps.Snapshot, id);
         if (id.StartsWith("workspace:", StringComparison.Ordinal)) return Find(Volatile.Read(ref workspaces), id);
         if (id.StartsWith("action:", StringComparison.Ordinal)) return Find(Volatile.Read(ref actions), id);
-        if (id.StartsWith("settings:", StringComparison.Ordinal)) return Find(settingsItems, id);
+        if (id.StartsWith("settings:", StringComparison.Ordinal)) return Find(SettingsItems, id);
         if (id.StartsWith("bookmark:", StringComparison.Ordinal)) return Find(bookmarks.Snapshot, id);
         if (id.StartsWith("system:", StringComparison.Ordinal)) return Find(Volatile.Read(ref systemCommands), id);
         if (id.StartsWith("window:", StringComparison.Ordinal)) return Find(Volatile.Read(ref openWindows), id);
@@ -206,7 +207,7 @@ internal sealed partial class CommandPaletteService
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
     }
 
-    private static CommandItem? RehydrateSetting(PalettePin pin)
+    private CommandItem? RehydrateSetting(PalettePin pin)
     {
         var page = SettingsPageCatalog.All.FirstOrDefault(p => string.Equals("settings:" + p.Id, pin.Id, StringComparison.Ordinal));
         if (page is null && pin.Target is { } uri && uri.StartsWith("ms-settings:", StringComparison.OrdinalIgnoreCase))

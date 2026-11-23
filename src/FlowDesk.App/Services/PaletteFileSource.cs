@@ -16,7 +16,7 @@ internal sealed class InstalledFileBackend(Func<Task> start) : IPaletteFileBacke
 
 internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Task> copyPath,
     Action<string> copyFile, Func<Task> advanced, Func<nint> owner, Func<string, Task> preview,
-    Func<Task<IPaletteFileBackend?>>? detect = null) : IAsyncCommandSource
+    Func<Task<IPaletteFileBackend?>>? detect = null, Action<string>? notify = null) : IAsyncCommandSource
 {
     private Task<IPaletteFileBackend?> backend = Task.FromResult<IPaletteFileBackend?>(null);
     private volatile bool enabled;
@@ -52,7 +52,7 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
     public CommandItem Item(PaletteFile file)
     {
         string path = file.Path;
-        Func<Task> open = () => PaletteShellIndex.LaunchAsync(path);
+        Func<Task> open = () => PaletteShellIndex.LaunchAsync(path, notify);
         var actions = new List<PaletteAction> { new("Open", open, "\uE8E5", "Enter") };
         if (file.IsFolder) actions.Add(new("Open in Terminal", () => TerminalAsync(path), "\uE756", "Ctrl+Enter"));
         else
