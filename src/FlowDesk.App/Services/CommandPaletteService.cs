@@ -27,6 +27,7 @@ internal sealed class CommandPaletteService : IDisposable
     private CommandItem[] openWindows = [], systemCommands = [];
     private WebOptions web = new(true, true, WebEngine.Google, "");
     private CustomCommandSettings customCommands = new();
+    private readonly Dictionary<string, (Func<bool> Read, Action<bool> Write)> settingToggles;
     private readonly CommandIndex bookmarks = new();
     private readonly PaletteBookmarkReader bookmarkReader = new();
     private BookmarkOptions bookmarkOptions = new();
@@ -45,6 +46,7 @@ internal sealed class CommandPaletteService : IDisposable
         this.available = available;
         notifyNotice = notify;
         this.notify = message => notify(new(message));
+        settingToggles = BuildSettingToggleBindings();
         usage = new(Path.Combine(services.Store.Folder, "palette-usage.json"));
         var search = new CommandSearch([
             new WorkspaceCommandSource(() => Volatile.Read(ref workspaces)), new ActionCommandSource(() => Volatile.Read(ref actions)),
@@ -91,6 +93,30 @@ internal sealed class CommandPaletteService : IDisposable
         index.Apps.Changed += IndexChanged; index.Recent.Changed += IndexChanged;
         bookmarks.Changed += IndexChanged;
     }
+    /// <summary>
+    /// Every palette toggle routes to the Settings/hotkeys view-model property, never the raw
+    /// store: those setters own validation, apply and persistence. Ids come from
+    /// <see cref="PaletteSettingToggleCatalog"/>; a missing binding simply hides the row.
+    /// </summary>
+    private Dictionary<string, (Func<bool> Read, Action<bool> Write)> BuildSettingToggleBindings() => new(StringComparer.Ordinal)
+    {
+        ["quick-look"] = (() => vm.Settings.QuickLook, value => vm.Settings.QuickLook = value),
+        ["clipboard-history"] = (() => vm.Settings.ClipboardHistory, value => vm.Settings.ClipboardHistory = value),
+        ["hot-corners"] = (() => vm.Settings.HotCorners, value => vm.Settings.HotCorners = value),
+        ["auto-game-mode"] = (() => vm.Hotkeys.AutoGameMode, value => vm.Hotkeys.AutoGameMode = value),
+        ["lone-win-palette"] = (() => vm.Settings.PaletteWindowsKey, value => vm.Settings.PaletteWindowsKey = value),
+        ["window-shortcuts"] = (() => vm.Settings.WindowShortcuts, value => vm.Settings.WindowShortcuts = value),
+        ["minimize-previous"] = (() => vm.Settings.MinimizePrevious, value => vm.Settings.MinimizePrevious = value),
+        ["resize-touching"] = (() => vm.Settings.ResizeTouchingWindowsTogether, value => vm.Settings.ResizeTouchingWindowsTogether = value),
+        ["palette-windows"] = (() => vm.Settings.PaletteWindowsEnabled, value => vm.Settings.PaletteWindowsEnabled = value),
+        ["palette-files"] = (() => vm.Settings.PaletteFilesEnabled, value => vm.Settings.PaletteFilesEnabled = value),
+        ["palette-edge-bookmarks"] = (() => vm.Settings.PaletteEdgeBookmarks, value => vm.Settings.PaletteEdgeBookmarks = value),
+        ["palette-chrome-bookmarks"] = (() => vm.Settings.PaletteChromeBookmarks, value => vm.Settings.PaletteChromeBookmarks = value),
+        ["palette-firefox-bookmarks"] = (() => vm.Settings.PaletteFirefoxBookmarks, value => vm.Settings.PaletteFirefoxBookmarks = value),
+        ["palette-calculator"] = (() => vm.Settings.PaletteCalculatorEnabled, value => vm.Settings.PaletteCalculatorEnabled = value),
+        ["palette-system"] = (() => vm.Settings.PaletteSystemEnabled, value => vm.Settings.PaletteSystemEnabled = value),
+        ["palette-web"] = (() => vm.Settings.PaletteWebEnabled, value => vm.Settings.PaletteWebEnabled = value)
+    };
     private void IndexChanged() => dispatcher.TryEnqueue(() => { if (!disposed && window.IsOpen) window.RefreshResults(); });
     private void RefreshWindowResults() => dispatcher.TryEnqueue(() => { if (!disposed) window.RefreshResults(); });
     private Task PreviewPathAsync(string path)
@@ -397,9 +423,37 @@ internal sealed class CommandPaletteService : IDisposable
                     () => { services.Hotkeys.TogglePause(); return Task.CompletedTask; }, "\uE769");
             Add("game-mode", services.Hotkeys.GameMode ? "Turn off game mode" : "Turn on game mode",
                 async () => { EnsureIdle(); await services.Hotkeys.ToggleGameModeAsync(); }, "\uE7FC");
+            list.AddRange(PaletteSettingToggleCommands.Create(PaletteSettingToggleCatalog.All,
+                id => settingToggles.TryGetValue(id, out var binding) && binding.Read(),
+                (id, value) => { EnsureIdle(); if (settingToggles.TryGetValue(id, out var binding)) binding.Write(value); },
+                id => settingToggles.ContainsKey(id)));
+            list.AddRange(PaletteWorkspaceCommands.Create(
+                vm.WorkspacesCollection.Select(w => new PaletteWorkspaceTarget(w.Model.Id, w.Name)).ToArray(),
+                RenameWorkspaceAsync, DeleteWorkspaceAsync));
             Add("quit", "Quit FlowDesk", async () => { EnsureIdle(); showMain(); await quit(); }, "\uE7E8", "Quit");
         }
         Volatile.Write(ref actions, list.ToArray());
+    }
+    /// <summary>
+    /// The palette has no inline text input yet, so rename opens the existing workspace editor
+    /// (the name field lives there). The workspace is resolved by id when the row runs.
+    /// </summary>
+    private Task RenameWorkspaceAsync(string id)
+    {
+        EnsureIdle();
+        if (vm.WorkspacesCollection.FirstOrDefault(w => w.Model.Id == id) is not { } workspace)
+        { notify("That workspace is no longer available."); return Task.CompletedTask; }
+        showMain(); vm.Edit(workspace);
+        return Task.CompletedTask;
+    }
+    /// <summary>Delete runs the existing view-model flow, including its confirmation and undo offer.</summary>
+    private Task DeleteWorkspaceAsync(string id)
+    {
+        EnsureIdle();
+        if (vm.WorkspacesCollection.FirstOrDefault(w => w.Model.Id == id) is not { } workspace)
+        { notify("That workspace is no longer available."); return Task.CompletedTask; }
+        showMain();
+        return vm.DeleteAsync(workspace);
     }
     private void EnsureIdle() { if (disposed || !available() || vm.IsBusy) throw new InvalidOperationException("FlowDesk is busy. Try again when the current operation finishes."); }
     private void NotifyProblem()
