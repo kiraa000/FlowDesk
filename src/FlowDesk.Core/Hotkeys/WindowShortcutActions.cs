@@ -105,6 +105,9 @@ public sealed class WindowShortcutActions(
             if (plan.Lines.Count == 0)
             {
                 if (plan.OuterRects.TryGetValue(handle, out var target)) windows.Move(handle, target);
+                // A failed min/max probe marks the window Fixed and leaves the planner without any
+                // plan; still run the plain centre resize that "resize touching windows together" off uses.
+                else windows.Move(handle, WindowGeometry.Resize(metrics.WorkArea, metrics.Rect, grow));
             }
             else EdgeResizeApplication.Apply(windows, plan, _snap.Clear, metrics.WorkArea);
         }
@@ -117,7 +120,13 @@ public sealed class WindowShortcutActions(
         long h = ActiveWindow();
         if (h == 0 || windows.GetEdgeWindow(h) is not { } active) return;
         var area = windows.GetMetrics(h).WorkArea;
-        EdgeResizeApplication.Apply(windows, EdgeResize.Keyboard(active, area, EdgeCandidates(active), direction, ResizeTouchingWindowsTogether), _snap.Clear, area);
+        var plan = EdgeResize.Keyboard(active, area, EdgeCandidates(active), direction, ResizeTouchingWindowsTogether);
+        if (plan.Frames.Count == 0 && active.Fixed && EdgeResize.KeyboardSingle(active, area, direction) is { } target)
+        {
+            windows.Move(h, target);
+            return;
+        }
+        EdgeResizeApplication.Apply(windows, plan, _snap.Clear, area);
     }
 
     private IReadOnlyList<EdgeWindow> EdgeCandidates(EdgeWindow active) =>
@@ -309,11 +318,22 @@ public sealed class WindowShortcutActions(
         windows.Activate(next);
     }
 
-    /// <summary>Foreground window, or 0 when there is none or it is a shell window.</summary>
+    /// <summary>
+    /// The foreground window, or the topmost usable window in z-order on the current desktop when
+    /// the foreground cannot be used (an invisible, cloaked, minimized or tiny helper window).
+    /// Returns 0 for shell/own windows, a missing foreground or no usable window.
+    /// </summary>
     private long ActiveWindow()
     {
         long handle = windows.GetForeground();
         if (handle == 0 || windows.IsShellWindow(handle) || windows.IsOwnWindow(handle)) return 0;
-        return windows.GetMetrics(handle).Exists ? handle : 0;
+        if (!windows.GetMetrics(handle).Exists) return 0;
+        var zOrder = windows.GetWindowsInZOrder();
+        var foreground = zOrder.FirstOrDefault(w => w.Handle == handle);
+        if (foreground is null) return handle; // flags unavailable: keep acting on the foreground
+        Func<long, bool?>? onCurrent = desktops is { IsAvailable: true } ? desktops.IsWindowOnCurrent : null;
+        long selected = ActiveWindowPicker.Select(foreground, zOrder,
+            onCurrent is null ? null : h => onCurrent(h) == true);
+        return selected != 0 && windows.GetMetrics(selected).Exists ? selected : 0;
     }
 }

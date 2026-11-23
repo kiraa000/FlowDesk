@@ -395,6 +395,40 @@ public sealed class EdgeResizeTests
     }
 
     [Fact]
+    public void FixedWheelFallsBackToThePlainCentreResize()
+    {
+        // A failed min/max probe (admin/busy window) marks the window Fixed and leaves the
+        // planner empty; Alt+Shift+Wheel must still run the plain centre resize.
+        var ops = new EdgeFakeWindowOps();
+        long active = ops.AddVisible(R(100, 100, 800, 600), fixedWindow: true);
+        ops.Foreground = active;
+        var actions = new WindowShortcutActions(ops, null, new RecordingDelay());
+
+        actions.ResizeWindow(grow: true, CancellationToken.None);
+
+        Assert.Equal(WindowGeometry.Resize(Area(), R(100, 100, 800, 600), true), ops.Edges[active].Frame);
+        Assert.Single(ops.DirectMoves);
+        Assert.Empty(ops.Batches);
+    }
+
+    [Fact]
+    public void FixedArrowResizesOnlyTheActiveWindow()
+    {
+        // Alt+Ctrl+arrows on the same Fixed window must resize it alone instead of doing nothing.
+        var ops = new EdgeFakeWindowOps();
+        long active = ops.AddVisible(R(0, 0, 900, 1040), fixedWindow: true);
+        long neighbour = ops.AddVisible(R(900, 0, 1020, 1040));
+        ops.Foreground = active;
+        var actions = new WindowShortcutActions(ops, null, new RecordingDelay());
+
+        actions.Execute(HotkeyCatalog.Find("edge-resize-right")!, CancellationToken.None);
+
+        Assert.Equal(R(0, 0, 996, 1040), ops.Edges[active].Frame); // 5 % of 1920 = 96
+        Assert.Equal(R(900, 0, 1020, 1040), ops.Edges[neighbour].Frame);
+        Assert.Single(ops.DirectMoves);
+    }
+
+    [Fact]
     public void ResizeTogetherOffMovesOnlyTheActiveWindowAndWheelUsesTheOldCentreResize()
     {
         var ops = new EdgeFakeWindowOps();

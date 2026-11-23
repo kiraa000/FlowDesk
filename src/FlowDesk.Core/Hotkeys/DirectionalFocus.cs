@@ -41,13 +41,20 @@ public static class DirectionalFocus
         foreach (var window in windows)
         {
             if (window.Handle == activeHandle) continue;
-            if (!window.IsVisible || window.IsCloaked || window.IsMinimized) continue;
-            if (string.IsNullOrEmpty(window.Title)) continue;
-            if (window.IsToolWindow || ShellClasses.Contains(window.ClassName)) continue;
-            result.Add(window);
+            if (IsUsable(window)) result.Add(window);
         }
         return result;
     }
+
+    /// <summary>
+    /// One window's own usability, ignoring which window is active: visible, not DWM-cloaked
+    /// (so it lives on the current desktop), not minimized, non-empty title, not a shell window,
+    /// no WS_EX_TOOLWINDOW. Geometry thresholds are the caller's.
+    /// </summary>
+    public static bool IsUsable(FocusWindow window) =>
+        window.IsVisible && !window.IsCloaked && !window.IsMinimized &&
+        !string.IsNullOrEmpty(window.Title) && !window.IsToolWindow &&
+        !ShellClasses.Contains(window.ClassName);
 
     /// <summary>
     /// Directional candidates sorted by score = primary + 1.5 * secondary. Left/right use |dx| as

@@ -40,6 +40,19 @@ public static class EdgeResize
         return FromLines([Line(active, area, candidates, edge, delta, together)]);
     }
 
+    /// <summary>
+    /// One-window keyboard resize that ignores the active window's own Fixed pin, so a failed
+    /// min/max probe does not make Alt+Ctrl+arrows dead. Neighbours are never touched.
+    /// </summary>
+    public static PixelRect? KeyboardSingle(EdgeWindow active, PixelRect area, WindowDirection direction)
+    {
+        var free = active with { Fixed = false };
+        var edge = OnBorder(free, area, direction) ? Opposite(direction) : direction;
+        int delta = Step(area, edge) * (direction is WindowDirection.Left or WindowDirection.Up ? -1 : 1);
+        var line = Line(free, area, [], edge, delta, together: false);
+        return line.Delta == 0 ? null : free.Insets.Outer(WithEdge(free.Frame, line.Edge, line.Origin + line.Delta));
+    }
+
     public static EdgeResizePlan Wheel(EdgeWindow active, PixelRect area, IReadOnlyList<EdgeWindow> candidates, bool grow)
     {
         if (active.Fixed) return FromLines([]);

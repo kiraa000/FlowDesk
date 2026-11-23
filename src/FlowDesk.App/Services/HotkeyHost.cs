@@ -27,6 +27,9 @@ public sealed class HotkeyHost : IDisposable
     private const int WH_MOUSE_LL = 14;
     private const int ERROR_CLASS_ALREADY_EXISTS = 1410;
     private const int WH_KEYBOARD_LL = 13;
+    private const uint WM_TIMER = 0x0113;
+    private const nuint HookHealthTimerId = 1;
+    private const uint HookHealthIntervalMilliseconds = 30_000;
     private const int WM_KEYDOWN = 0x0100, WM_SYSKEYDOWN = 0x0104, WM_KEYUP = 0x0101, WM_SYSKEYUP = 0x0105;
     private const uint ModNoRepeat = 0x4000;
     private const uint INPUT_KEYBOARD = 1;
@@ -146,6 +149,7 @@ public sealed class HotkeyHost : IDisposable
     private nint _hwnd;
     private nint _hook;
     private nint _keyboardHook;
+    private long _lastHookCallbackTick; // written by both hook callbacks; read by the watchdog
     private bool _sessionNotificationsRegistered;
     private int _stopping;
 
@@ -375,6 +379,49 @@ public sealed class HotkeyHost : IDisposable
         new CrashLog().TryWrite(CrashSource.Activation, new InvalidOperationException(feature + " is unavailable; native hotkeys remain enabled."));
     }
 
+    /// <summary>
+    /// Every ~30 s and after resume/unlock: Windows silently removes a low-level hook whose callback
+    /// ran too long. Settled physical input newer than the last callback means the installed hook
+    /// missed it, so the hook is re-installed. The hook callbacks only write one timestamp.
+    /// </summary>
+    private void CheckHookHealth()
+    {
+        if (Volatile.Read(ref _stopping) != 0) return;
+        long now = Environment.TickCount64;
+        long lastInput = LastInputTick(now);
+        if (!HookHealth.ShouldReinstall(now, lastInput, Volatile.Read(ref _lastHookCallbackTick))) return;
+        if (_hook != 0) ReinstallMouseHook();
+        if (_keyboardHook != 0) ReinstallKeyboardHook();
+        Volatile.Write(ref _lastHookCallbackTick, now);
+    }
+
+    private void ReinstallMouseHook()
+    {
+        HotkeyNativeMethods.UnhookWindowsHookEx(_hook);
+        _hook = HotkeyNativeMethods.SetWindowsHookExW(WH_MOUSE_LL, _hookProc, HotkeyNativeMethods.GetModuleHandleW(null), 0);
+        _windowsMouseFailed = _paletteWindowsKey && _hook == 0;
+        WheelHookAvailable = _hook != 0;
+        WinWheelHookAvailable = _hook != 0 && _keyboardHook != 0;
+        _hotCorners?.SetHookAvailable(!_gameMode && _hook != 0 && _sessionNotificationsRegistered);
+        TraceWinInput(_hook != 0 ? "hook-reinstalled hook=mouse" : "hook-reinstall-failed hook=mouse");
+    }
+
+    private void ReinstallKeyboardHook()
+    {
+        HotkeyNativeMethods.UnhookWindowsHookEx(_keyboardHook);
+        _keyboardHook = HotkeyNativeMethods.SetWindowsHookExW(WH_KEYBOARD_LL, _keyboardProc, HotkeyNativeMethods.GetModuleHandleW(null), 0);
+        WinWheelHookAvailable = _hook != 0 && _keyboardHook != 0;
+        TraceWinInput(_keyboardHook != 0 ? "hook-reinstalled hook=keyboard" : "hook-reinstall-failed hook=keyboard");
+    }
+
+    // GetLastInputInfo reports the 32-bit tick; rebase it onto the 64-bit clock without a wrap problem.
+    private static long LastInputTick(long now)
+    {
+        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!HotkeyNativeMethods.GetLastInputInfo(ref info)) return 0;
+        return now - unchecked((uint)Environment.TickCount - info.dwTime);
+    }
+
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         if (_messageThread is not null) throw new InvalidOperationException("The hotkey host is already started.");
@@ -465,6 +512,9 @@ public sealed class HotkeyHost : IDisposable
             WinWheelHookAvailable = _hook != 0 && _keyboardHook != 0;
             RegisterBindings();
             ConfigureResizeDragHook();
+            // Watchdog baseline: any input after this moment must reach a hook callback.
+            Volatile.Write(ref _lastHookCallbackTick, Environment.TickCount64);
+            HotkeyNativeMethods.SetTimer(_hwnd, HookHealthTimerId, HookHealthIntervalMilliseconds, 0);
             _ready.TrySetResult(true);
 
             while (Volatile.Read(ref _stopping) == 0 &&
@@ -514,6 +564,7 @@ public sealed class HotkeyHost : IDisposable
             }
             if (_hwnd != 0)
             {
+                HotkeyNativeMethods.KillTimer(_hwnd, HookHealthTimerId);
                 HotkeyNativeMethods.DestroyWindow(_hwnd);
                 _hwnd = 0;
             }
@@ -625,6 +676,7 @@ public sealed class HotkeyHost : IDisposable
 
     private nint MouseHookProc(int nCode, nint wParam, nint lParam)
     {
+        Volatile.Write(ref _lastHookCallbackTick, Environment.TickCount64);
         if (Volatile.Read(ref _gameMode))
         {
             if (nCode >= 0 && _paletteWindowsKey)
@@ -699,6 +751,7 @@ public sealed class HotkeyHost : IDisposable
 
     private nint KeyboardHookProc(int nCode, nint wParam, nint lParam)
     {
+        Volatile.Write(ref _lastHookCallbackTick, Environment.TickCount64);
         bool swallow = false;
         try
         {
@@ -819,6 +872,8 @@ public sealed class HotkeyHost : IDisposable
         _loneWindows.Reset();
         if (reason is 2 or 4 or 6 or 7) { _sessionBlocked = true; Interlocked.Increment(ref _resizeDragVersion); _hotCorners?.SetSessionBlocked(true); }
         else if (reason is 1 or 3 or 5 or 8 or 0xF) { _sessionBlocked = false; _hotCorners?.SetSessionBlocked(false); }
+        // Resume/unlock: a hook dropped while the session was away is already stale here.
+        if (reason is 1 or 3 or 5 or 8 or 0xF) CheckHookHealth();
         if (Volatile.Read(ref _stopping) != 0 || !_keyboard.ReseedForSessionChange(reason, IsDown)) return;
         // A session boundary starts fresh bookkeeping, even if the snapshot still includes Win.
         _wheel.ObserveWin(false);
@@ -890,6 +945,8 @@ public sealed class HotkeyHost : IDisposable
         { try { windowsKeyHost.ApplyWindowsKeyHookChange(); } catch (Exception) { } return 0; }
         if (message == WM_CONFIGURE_EDGE_RESIZE && _current is { } resizeHost)
         { try { resizeHost.ConfigureResizeDragHook(); } catch (Exception) { } return 0; }
+        if (message == WM_TIMER && wParam == (nint)HookHealthTimerId && _current is { } healthHost)
+        { try { healthHost.CheckHookHealth(); } catch (Exception) { /* never cross a native callback */ } return 0; }
         if (message == WM_WTSSESSION_CHANGE && _current is { } sessionHost)
         {
             try { sessionHost.OnSessionChange((uint)wParam); } catch (Exception) { /* never cross a native callback */ }
@@ -939,6 +996,13 @@ public sealed class HotkeyHost : IDisposable
         public uint Flags;
         public uint Time;
         public nuint ExtraInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LASTINPUTINFO
+    {
+        public uint cbSize;
+        public uint dwTime;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1031,6 +1095,9 @@ public sealed class HotkeyHost : IDisposable
         [DllImport("user32.dll", SetLastError = true)] public static extern bool UnregisterHotKey(nint hwnd, int id);
         [DllImport("user32.dll")] public static extern nint SetWindowsHookExW(int hook, HookProc callback, nint module, uint threadId);
         [DllImport("user32.dll")] public static extern bool UnhookWindowsHookEx(nint hook);
+        [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+        [DllImport("user32.dll")] public static extern nuint SetTimer(nint hwnd, nuint timerId, uint interval, nint callback);
+        [DllImport("user32.dll")] public static extern bool KillTimer(nint hwnd, nuint timerId);
         [DllImport("user32.dll")] public static extern nint CallNextHookEx(nint hook, int code, nint wParam, nint lParam);
         [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int virtualKey);
         [DllImport("user32.dll")] public static extern uint SendInput(uint count, INPUT[] inputs, int size);
