@@ -37,6 +37,7 @@ public sealed class AppServices : ObservableObject, IDisposable
     private CancellationTokenSource? debounce;
     private Task<bool> pending = Task.FromResult(true);
     public bool LastSaveSucceeded { get; private set; } = true;
+    private bool settingsWereSaved = true;
     private string SettingsPath => Path.Combine(Store.Folder, "app-settings.json");
     private bool disposed;
     private bool transferring;
@@ -99,6 +100,7 @@ public sealed class AppServices : ObservableObject, IDisposable
             return (data, settings, warning);
         });
         Data = loaded.data; Settings = loaded.settings; RecoveryMessage = loaded.warning;
+        settingsWereSaved = settingsRecovery?.CanSave ?? true;
         Hotkeys.SetResizeTouchingWindowsTogether(Settings.ResizeTouchingWindowsTogether);
         Settings.DisabledShortcuts = new FlowDesk.Core.Hotkeys.ShortcutPolicy(Settings.DisabledShortcuts).DisabledIds.ToList();
         Settings.ShortcutOverrides = FlowDesk.Core.Hotkeys.ShortcutRebinding.Normalize(Settings.ShortcutOverrides, message =>
@@ -146,17 +148,14 @@ public sealed class AppServices : ObservableObject, IDisposable
             try
             {
                 token.ThrowIfCancellationRequested();
-                await Task.Run(async () =>
-                {
-                    settingsRecovery?.EnsureCanSave();
-                    await Store.SaveAsync(snapshot);
-                    var tmp = SettingsPath + ".tmp";
-                    await File.WriteAllTextAsync(tmp, settings);
-                    if (File.Exists(SettingsPath)) File.Replace(tmp, SettingsPath, SettingsPath + ".bak", true);
-                    else File.Move(tmp, SettingsPath);
-                });
-                LastSaveSucceeded = true;
-                return true;
+                // Workspace data and settings are independent: a settings file that cannot be written is
+                // skipped and reported by name, without undoing the workspace save.
+                var result = await Task.Run(() => AppStateWriter.SaveAsync(Store, snapshot, SettingsPath, settings, settingsRecovery));
+                LastSaveSucceeded = result.DataSaved;
+                if (!result.SettingsSaved && settingsWereSaved && result.SettingsError is { } settingsError)
+                    SaveFailed?.Invoke(settingsError);
+                settingsWereSaved = result.SettingsSaved;
+                return result.DataSaved;
             }
             finally { writer.Release(); }
         }

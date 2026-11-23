@@ -2,8 +2,15 @@ using System.Text.Json;
 
 namespace FlowDesk.Core.Storage;
 
+/// <summary>Guards a file that must not be overwritten (unreadable or written by a newer version).</summary>
+public interface ISaveGuard
+{
+    bool CanSave { get; }
+    void EnsureCanSave();
+}
+
 /// <summary>Preserves unreadable originals before permitting another write to their path.</summary>
-public sealed class RecoverableJsonFile(string path)
+public sealed class RecoverableJsonFile(string path) : ISaveGuard
 {
     public bool CanSave { get; private set; } = true;
     public T Load<T>(Func<string, T> read, Func<T> defaults, out string? recoveredFrom)
