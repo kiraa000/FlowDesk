@@ -33,12 +33,18 @@ public sealed class PaletteMarkdownPolishTests
         Assert.All(blocks.Take(3).SelectMany(b => b.Spans), s => Assert.True(s.Bold));
         Assert.Equal("#### Four\n#tag", Plain(blocks[3].Spans));
     }
+    [Fact] public void ConsecutiveListItemsShareOneBlockAndABlankLineEndsTheList()
+    {
+        var blocks = AiMarkdown.Parse("- a\n- b\n\ntext");
+        Assert.Equal(2, blocks.Count);
+        Assert.Equal("• a\n• b", Plain(blocks[0].Spans));
+        Assert.Equal("text", Plain(blocks[1].Spans));
+    }
     [Fact] public void NumberedAndBulletItemsGetSeparateLinesAndFencesStayLiteral()
     {
         var blocks = AiMarkdown.Parse("1. **First**\n2) Second\n- Third\n```\n# literal\n*literal*\n```");
-        Assert.Equal(4, blocks.Count); Assert.Equal("1. First", Plain(blocks[0].Spans));
-        Assert.Equal("2. Second", Plain(blocks[1].Spans)); Assert.Equal("• Third", Plain(blocks[2].Spans));
-        Assert.True(blocks[3].Code); Assert.Equal("# literal\n*literal*", Plain(blocks[3].Spans));
+        Assert.Equal(2, blocks.Count); Assert.Equal("1. First\n2. Second\n• Third", Plain(blocks[0].Spans));
+        Assert.True(blocks[1].Code); Assert.Equal("# literal\n*literal*", Plain(blocks[1].Spans));
     }
     [Theory] [InlineData("snake_case_name")] [InlineData("x_y_z")] [InlineData("2*3*4")]
     [InlineData("file__name__part")] [InlineData("**incomplete")] [InlineData("_ with spaces _")]

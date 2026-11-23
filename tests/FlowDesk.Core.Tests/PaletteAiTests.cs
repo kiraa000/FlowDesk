@@ -149,7 +149,7 @@ public sealed class PaletteAiTests
     [Fact] public void MarkdownKeepsParagraphsListsInlineCodeAndCodeBlocksAsTextOnly()
     {
         var blocks = AiMarkdown.Parse("Hello `code`.\n\n- first\n- second\n```cs\n<unsafe>\n```\n");
-        Assert.Equal(4, blocks.Count); Assert.Contains(blocks[0].Spans, s => s.Code && s.Text == "code");
+        Assert.Equal(3, blocks.Count); Assert.Contains(blocks[0].Spans, s => s.Code && s.Text == "code");
         Assert.StartsWith("•", blocks[1].Spans[0].Text); Assert.True(blocks[^1].Code); Assert.Equal("<unsafe>", blocks[^1].Spans[0].Text);
     }
     [Fact] public async Task TimeoutIsInlineAndDoesNotCrashOrLeakTheQuestion()

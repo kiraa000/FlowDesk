@@ -6,23 +6,29 @@ public static class AiMarkdown
 {
     public static IReadOnlyList<AiTextBlock> Parse(string text)
     {
-        var result = new List<AiTextBlock>(); var paragraph = new List<string>(); bool code = false;
+        var result = new List<AiTextBlock>(); var paragraph = new List<string>(); bool code = false, list = false;
         foreach (string line in text.Replace("\r\n", "\n").Split('\n'))
         {
             if (line.TrimStart().StartsWith("```", StringComparison.Ordinal)) { Flush(); code = !code; continue; }
             if (!code && line.Length == 0) { Flush(); continue; }
             if (!code && Heading(line) is { } heading)
             { Flush(); result.Add(new(Inline(heading).Select(s => s with { Bold = true }).ToArray())); }
-            else if (!code && ListItem(line) is { } list)
-            { Flush(); paragraph.Add(list); Flush(); }
+            else if (!code && ListItem(line) is { } listItem)
+            {
+                // Consecutive items stay in one block so the view adds no paragraph gap between bullets.
+                if (!list) { Flush(); list = true; }
+                paragraph.Add(listItem);
+            }
+            else if (code) paragraph.Add(line);
+            else if (list) { Flush(); paragraph.Add(line); }
             else paragraph.Add(line);
         }
         Flush(); return result;
         void Flush()
         {
-            if (paragraph.Count == 0) return;
+            if (paragraph.Count == 0) { list = false; return; }
             string content = string.Join('\n', paragraph); paragraph.Clear();
-            result.Add(new(code ? [new(content, true)] : Inline(content), code));
+            result.Add(new(code ? [new(content, true)] : Inline(content), code)); list = false;
         }
     }
     private static string? Heading(string line)
