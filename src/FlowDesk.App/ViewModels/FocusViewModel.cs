@@ -239,6 +239,7 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
         try
         {
             if (await Task.Run(() => owner.Services.Focus.AddFiveMinutes())) totalSeconds += 300;
+            else owner.ShowStatus("The session already ended.");
             await RefreshAsync();
         }
         finally { operations.Release(); }

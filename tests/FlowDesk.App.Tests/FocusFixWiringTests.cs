@@ -21,6 +21,17 @@ public sealed class FocusFixWiringTests
     }
 
     [Fact]
+    public void Extending_a_session_that_just_ended_says_so()
+    {
+        var vm = Source("ViewModels", "FocusViewModel.cs");
+        var start = vm.IndexOf("[RelayCommand] private async Task AddFiveMinutesAsync", StringComparison.Ordinal);
+        Assert.True(start >= 0, "AddFiveMinutesAsync not found");
+        var body = vm[start..vm.IndexOf("public async Task<bool> EndSessionAsync", start, StringComparison.Ordinal)];
+        Assert.Contains("if (await Task.Run(() => owner.Services.Focus.AddFiveMinutes()))", body);
+        Assert.Contains("else owner.ShowStatus(\"The session already ended.\")", body);
+    }
+
+    [Fact]
     public void Focus_timer_errors_use_the_app_log_path()
     {
         var services = Source("Services", "AppServices.cs");
