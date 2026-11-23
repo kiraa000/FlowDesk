@@ -59,9 +59,15 @@
             </StackPanel>
 
             <StackPanel Spacing="4">
-                <TextBlock Text="Tools you can install"
-                           Style="{StaticResource BodyStrongTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                    <TextBlock Text="Tools you can install"
+                               Style="{StaticResource BodyStrongTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <HyperlinkButton Content="Try again"
+                                     Command="{Binding CheckAgainCommand}"
+                                     Visibility="{Binding DetectionFailed, Converter={StaticResource BoolVisibility}}"
+                                     AutomationProperties.Name="Try again" />
+                </StackPanel>
                 <ItemsControl IsTabStop="False" ItemsSource="{Binding Tools}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
