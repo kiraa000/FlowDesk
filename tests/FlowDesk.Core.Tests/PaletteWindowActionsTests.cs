@@ -182,6 +182,28 @@ public sealed class PaletteWindowActionsTests
     }
 
     [Fact]
+    public void MinimizedWindowIsRestoredOnTheDestinationMonitor()
+    {
+        var (actions, ops, windows, _, handle) = Setup(rect: new(10, 10, 800, 600));
+        windows.Monitors.Clear();
+        windows.Monitors.Add(new("A", new(0, 0, 1920, 1080), new(0, 0, 1920, 1040), true, 96));
+        windows.Monitors.Add(new("B", new(1920, 0, 1920, 1080), new(1920, 0, 1920, 1040), false, 96));
+        var window = windows.Windows.Single(w => w.Handle == handle);
+        windows.Windows[windows.Windows.IndexOf(window)] = window with
+        { MonitorDevice = "A", NormalRect = new(10, 10, 800, 600), Show = WindowShow.Minimized };
+
+        Assert.True(actions.MoveMonitor(handle, next: true, () => true));
+
+        var placed = Assert.Single(windows.Placed);
+        Assert.Equal(handle, placed.Handle);
+        Assert.Equal(new PixelRect(1930, 10, 800, 600), placed.Rect);
+        Assert.Equal(WindowShow.Normal, placed.Show);
+        Assert.Equal(WindowShow.Normal, windows.Windows.Single(w => w.Handle == handle).Show);
+        Assert.Equal(0, ops.ForegroundReads);
+        Assert.Null(windows.Activated);
+    }
+
+    [Fact]
     public void AStaleMonitorTargetBlocksTheMove()
     {
         var (actions, _, windows, _, handle) = Setup();

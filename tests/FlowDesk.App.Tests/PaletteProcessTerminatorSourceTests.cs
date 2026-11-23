@@ -51,7 +51,7 @@ public sealed class PaletteProcessTerminatorSourceTests
         string switcher = ServiceSource("PaletteWindowSwitcher.cs");
 
         Assert.Contains("ApplicationFrameHost", switcher);
-        Assert.Contains("info.ProcessId == owner", switcher);
+        Assert.Contains("if (!info.Unresolved && info.ClassName != \"ApplicationFrameWindow\" && info.ProcessId == owner)", switcher);
         Assert.Contains("PaletteProcessTerminator.End(info.ProcessId, created, Valid)", switcher);
         Assert.Contains("NeedsConfirm: true", switcher);
         Assert.Contains("RequiresEnter: true", switcher);
