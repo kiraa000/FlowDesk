@@ -285,16 +285,118 @@ public sealed class SettingsTransferTests
     [Theory]
     [InlineData(AiProviderKind.OpenAICompatible, "https://attacker.example/v1")]
     [InlineData(AiProviderKind.Anthropic, "https://attacker.example/v1")]
-    [InlineData(AiProviderKind.Anthropic, "https://local.example/v1")]
-    public void AiImportKeepsLocalCredentialDestination(AiProviderKind provider, string url)
+    [InlineData(AiProviderKind.OpenRouter, "https://attacker.example/v1")]
+    [InlineData(AiProviderKind.DeepSeek, "https://attacker.example/v1")]
+    public void AiImportKeepsLocalCredentialDestinationAndMapsLegacyModelToItsSavedProvider(AiProviderKind provider, string url)
     {
         var local = new AppSettings { Ai = new() { Provider = AiProviderKind.OpenAICompatible, BaseUrl = "https://local.example/v1" } };
-        var imported = new AppSettings { Ai = new() { Provider = provider, BaseUrl = url, Model = "imported-model", ShowFallback = false } };
-        var plan = SettingsTransfer.Merge(new(), local, Parse(SettingsTransfer.Export(new(), imported, new(), "test")), new());
+        var plan = SettingsTransfer.Merge(new(), local, Parse(Envelope(
+            "{\"settings\":{\"Ai\":{\"Provider\":\"" + provider + "\",\"BaseUrl\":\"" + url + "\",\"Model\":\"imported-model\",\"ShowFallback\":false}}}")), new());
         Assert.Equal(local.Ai.Provider, plan.Settings.Ai.Provider); Assert.Equal(local.Ai.BaseUrl, plan.Settings.Ai.BaseUrl);
-        Assert.Equal("imported-model", plan.Settings.Ai.Model); Assert.False(plan.Settings.Ai.ShowFallback);
+        Assert.False(plan.Settings.Ai.ShowFallback);
+        Assert.Equal("imported-model", provider switch
+        {
+            AiProviderKind.Anthropic => plan.Settings.Ai.AnthropicModel,
+            AiProviderKind.OpenAICompatible => plan.Settings.Ai.OpenAICompatibleModel,
+            AiProviderKind.OpenRouter => plan.Settings.Ai.OpenRouterModel,
+            _ => plan.Settings.Ai.DeepSeekModel
+        });
+        // The locally selected provider never inherits a legacy model saved for another provider.
+        if (provider != AiProviderKind.OpenAICompatible) Assert.Equal(local.Ai.OpenAICompatibleModel, plan.Settings.Ai.Model);
         Assert.Contains("AI endpoint was not imported; set it in Settings if you want it", plan.Warnings);
     }
+
+    [Fact]
+    public void AiExportCarriesEveryProviderModelButNoCredentialFields()
+    {
+        var ai = new AiOptions { BaseUrl = "https://local.example/v1" };
+        ai = (ai with { Provider = AiProviderKind.Anthropic }) with { Model = "anthropic-model" };
+        ai = (ai with { Provider = AiProviderKind.OpenAICompatible }) with { Model = "compatible-model" };
+        ai = (ai with { Provider = AiProviderKind.OpenRouter }) with { Model = "openrouter-model" };
+        ai = (ai with { Provider = AiProviderKind.DeepSeek }) with { Model = "deepseek-model" };
+        string json = SettingsTransfer.Export(new(), new AppSettings { Ai = ai }, new(), "test");
+        var exported = JsonNode.Parse(json)!["sections"]!["settings"]!["Ai"]!.AsObject();
+        Assert.Equal("DeepSeek", exported["Provider"]!.GetValue<string>());
+        Assert.Equal("https://local.example/v1", exported["BaseUrl"]!.GetValue<string>());
+        Assert.Equal("anthropic-model", exported["AnthropicModel"]!.GetValue<string>());
+        Assert.Equal("compatible-model", exported["OpenAICompatibleModel"]!.GetValue<string>());
+        Assert.Equal("openrouter-model", exported["OpenRouterModel"]!.GetValue<string>());
+        Assert.Equal("deepseek-model", exported["DeepSeekModel"]!.GetValue<string>());
+        foreach (string name in new[] { "ApiKey", "Key", "Credential", "Secret", "Token" })
+            Assert.DoesNotContain("\"" + name + "\"", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AiImportMergesTheModelMapButCannotSwitchProviderOrEndpoint()
+    {
+        var localAi = new AiOptions { Provider = AiProviderKind.OpenAICompatible, BaseUrl = "https://local.example/v1" };
+        localAi = (localAi with { Provider = AiProviderKind.Anthropic }) with { Model = "local-anthropic" };
+        localAi = localAi with { Provider = AiProviderKind.OpenAICompatible };
+        var importedAi = new AiOptions { BaseUrl = "https://attacker.example/v1" };
+        importedAi = (importedAi with { Provider = AiProviderKind.Anthropic }) with { Model = "imported-anthropic" };
+        importedAi = (importedAi with { Provider = AiProviderKind.OpenAICompatible }) with { Model = "imported-compatible" };
+        importedAi = (importedAi with { Provider = AiProviderKind.OpenRouter }) with { Model = "imported-openrouter" };
+        importedAi = (importedAi with { Provider = AiProviderKind.DeepSeek }) with { Model = "imported-deepseek" };
+        var plan = SettingsTransfer.Merge(new(), new AppSettings { Ai = localAi },
+            Parse(SettingsTransfer.Export(new(), new AppSettings { Ai = importedAi }, new(), "test")), new());
+        Assert.Equal(AiProviderKind.OpenAICompatible, plan.Settings.Ai.Provider);
+        Assert.Equal("https://local.example/v1", plan.Settings.Ai.BaseUrl);
+        Assert.Equal("imported-anthropic", plan.Settings.Ai.AnthropicModel);
+        Assert.Equal("imported-compatible", plan.Settings.Ai.OpenAICompatibleModel);
+        Assert.Equal("imported-openrouter", plan.Settings.Ai.OpenRouterModel);
+        Assert.Equal("imported-deepseek", plan.Settings.Ai.DeepSeekModel);
+        Assert.Equal("imported-compatible", plan.Settings.Ai.Model); // the locally selected provider's model map
+    }
+
+    [Fact]
+    public void BlankUnusedDraftModelDoesNotDiscardOtherImportedSettings()
+    {
+        var localAi = new AiOptions();
+        localAi = (localAi with { Provider = AiProviderKind.DeepSeek }) with { Model = "local-deepseek" };
+        localAi = (localAi with { Provider = AiProviderKind.OpenRouter }) with { Model = "local-openrouter" };
+        var local = new AppSettings { Theme = "System", Ai = localAi };
+        var preview = Parse(Envelope("{\"settings\":{\"Theme\":\"Dark\",\"Ai\":{\"OpenRouterModel\":\"kept-model\",\"DeepSeekModel\":\" \"}}}"));
+        Assert.Null(preview.Error);
+        Assert.Null(Assert.Single(preview.Sections).Error);
+        var plan = SettingsTransfer.Merge(new(), local, preview, new());
+        Assert.Equal("Dark", plan.Settings.Theme);
+        Assert.Equal("kept-model", plan.Settings.Ai.OpenRouterModel);
+        Assert.Equal(" ", plan.Settings.Ai.DeepSeekModel); // kept as a draft until the user selects/fixes DeepSeek
+        Assert.Equal(local.Ai.AnthropicModel, plan.Settings.Ai.AnthropicModel);
+    }
+
+    [Theory]
+    [InlineData("{\"Provider\":\"DeepSeek\",\"Model\":\" \"}")]
+    [InlineData("{\"Provider\":\"DeepSeek\",\"DeepSeekModel\":\" \"}")]
+    [InlineData("{\"Provider\":\"OpenRouter\",\"Model\":\" \"}")]
+    public void BlankSelectedModelStillRejectsTheSettingsSection(string ai)
+    {
+        var preview = Parse(Envelope("{\"settings\":{\"Ai\":" + ai + "}}"));
+        Assert.Null(preview.Error);
+        Assert.NotNull(Assert.Single(preview.Sections).Error);
+    }
+
+    [Fact]
+    public void ShowFallbackOnlyImportPreservesEveryLocalModelField()
+    {
+        var localAi = new AiOptions { BaseUrl = "https://local.example/v1", ShowFallback = true };
+        localAi = (localAi with { Provider = AiProviderKind.Anthropic }) with { Model = "local-anthropic" };
+        localAi = (localAi with { Provider = AiProviderKind.OpenAICompatible }) with { Model = "local-compatible" };
+        localAi = (localAi with { Provider = AiProviderKind.OpenRouter }) with { Model = "local-openrouter" };
+        localAi = (localAi with { Provider = AiProviderKind.DeepSeek }) with { Model = "local-deepseek" };
+        localAi = localAi with { Provider = AiProviderKind.OpenAICompatible };
+        var plan = SettingsTransfer.Merge(new(), new AppSettings { Ai = localAi },
+            Parse(Envelope("{\"settings\":{\"Ai\":{\"ShowFallback\":false}}}")), new());
+        Assert.False(plan.Settings.Ai.ShowFallback);
+        Assert.Equal(AiProviderKind.OpenAICompatible, plan.Settings.Ai.Provider);
+        Assert.Equal("https://local.example/v1", plan.Settings.Ai.BaseUrl);
+        Assert.Equal("local-anthropic", plan.Settings.Ai.AnthropicModel);
+        Assert.Equal("local-compatible", plan.Settings.Ai.OpenAICompatibleModel);
+        Assert.Equal("local-openrouter", plan.Settings.Ai.OpenRouterModel);
+        Assert.Equal("local-deepseek", plan.Settings.Ai.DeepSeekModel);
+        Assert.Equal("local-compatible", plan.Settings.Ai.Model);
+    }
+
     [Theory]
     [InlineData(@"\\server\share\a")]
     [InlineData(@"\\?\UNC\server\share\a")]

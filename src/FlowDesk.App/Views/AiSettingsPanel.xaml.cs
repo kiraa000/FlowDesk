@@ -8,29 +8,63 @@ namespace FlowDesk.App.Views;
 public sealed partial class AiSettingsPanel : UserControl
 {
     private readonly IAiCredentialStore credentials = new AiCredentialStore();
+    private AiOptions draft = new();
     private bool loading = true, busy;
     private CancellationTokenSource? test;
     public AiSettingsPanel()
     {
         InitializeComponent();
-        var options = App.ViewModels.Services.Settings.Ai ?? new();
-        ProviderBox.SelectedIndex = (int)options.Provider; EndpointBox.Text = options.BaseUrl ?? ""; ModelBox.Text = options.Model ?? "";
-        FallbackSwitch.IsOn = options.ShowFallback; loading = false;
-        ProviderBox.SelectionChanged += (_, _) =>
-        {
-            if (loading) return;
-            ModelBox.Text = ProviderBox.SelectedIndex == 0 ? "claude-opus-5-5" : "gpt-4.1-mini";
-            EndpointBox.IsEnabled = ProviderBox.SelectedIndex == 1; KeyBox.Password = ""; RefreshKeyStatus();
-        };
-        EndpointBox.IsEnabled = ProviderBox.SelectedIndex == 1;
+        draft = App.ViewModels.Services.Settings.Ai ?? new();
+        loading = true;
+        SelectProvider(draft.Provider); ShowDraft();
+        FallbackSwitch.IsOn = draft.ShowFallback;
+        loading = false;
+        ProviderBox.SelectionChanged += Provider_SelectionChanged;
         RefreshKeyStatus();
         Unloaded += (_, _) => test?.Cancel();
     }
-    private AiOptions Options => new() { Provider = (AiProviderKind)ProviderBox.SelectedIndex, BaseUrl = EndpointBox.Text.Trim(), Model = ModelBox.Text.Trim(), ShowFallback = FallbackSwitch.IsOn };
+    // Tags map explicitly to providers; saved enum order and ComboBox order stay independent.
+    private static AiProviderKind? ProviderFor(object? item) => ((item as ComboBoxItem)?.Tag as string) switch
+    {
+        nameof(AiProviderKind.Anthropic) => AiProviderKind.Anthropic,
+        nameof(AiProviderKind.OpenAICompatible) => AiProviderKind.OpenAICompatible,
+        nameof(AiProviderKind.OpenRouter) => AiProviderKind.OpenRouter,
+        nameof(AiProviderKind.DeepSeek) => AiProviderKind.DeepSeek,
+        _ => null
+    };
+    private void SelectProvider(AiProviderKind provider)
+    {
+        foreach (object item in ProviderBox.Items)
+            if (ProviderFor(item) == provider) { ProviderBox.SelectedItem = item; return; }
+        ProviderBox.SelectedItem = ProviderBox.Items[0];
+    }
+    private void ShowDraft()
+    {
+        ModelBox.Text = draft.Model;
+        EndpointBox.Text = draft.Provider == AiProviderKind.OpenAICompatible ? draft.BaseUrl : AiRules.BaseUrl(draft);
+        EndpointBox.IsReadOnly = draft.Provider != AiProviderKind.OpenAICompatible;
+    }
+    private void Provider_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading || ProviderFor(ProviderBox.SelectedItem) is not { } provider || provider == draft.Provider) return;
+        // Keep the visible edits for the provider being left, then show the new provider's remembered model.
+        draft = draft with { Model = ModelBox.Text.Trim() };
+        if (draft.Provider == AiProviderKind.OpenAICompatible) draft = draft with { BaseUrl = EndpointBox.Text.Trim() };
+        draft = draft with { Provider = provider };
+        ShowDraft(); KeyBox.Password = ""; ErrorText.Text = "";
+        RefreshKeyStatus();
+    }
+    private AiOptions Options => draft with
+    {
+        Model = ModelBox.Text.Trim(),
+        BaseUrl = draft.Provider == AiProviderKind.OpenAICompatible ? EndpointBox.Text.Trim() : draft.BaseUrl,
+        ShowFallback = FallbackSwitch.IsOn
+    };
     private bool SaveOptions()
     {
-        if (AiRules.Validate(Options) is { } error) { ErrorText.Text = error; return false; }
-        App.ViewModels.Services.Settings.Ai = Options; App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged(); ErrorText.Text = ""; return true;
+        var options = Options;
+        if (AiRules.Validate(options) is { } error) { ErrorText.Text = error; return false; }
+        draft = options; App.ViewModels.Services.Settings.Ai = options; App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged(); ErrorText.Text = ""; return true;
     }
     private void Apply_Click(object sender, RoutedEventArgs e) { if (!busy && SaveOptions()) RefreshKeyStatus(); }
     private void Save_Click(object sender, RoutedEventArgs e)
@@ -80,8 +114,8 @@ public sealed partial class AiSettingsPanel : UserControl
         finally
         {
             test.Dispose(); test = null; busy = false;
-            SaveButton.IsEnabled = RemoveButton.IsEnabled = ApplyButton.IsEnabled = TestButton.IsEnabled = ProviderBox.IsEnabled = ModelBox.IsEnabled = true;
-            EndpointBox.IsEnabled = ProviderBox.SelectedIndex == 1; RefreshKeyStatus();
+            SaveButton.IsEnabled = RemoveButton.IsEnabled = ApplyButton.IsEnabled = TestButton.IsEnabled = ProviderBox.IsEnabled = ModelBox.IsEnabled = EndpointBox.IsEnabled = true;
+            EndpointBox.IsReadOnly = draft.Provider != AiProviderKind.OpenAICompatible; RefreshKeyStatus();
         }
     }
 }

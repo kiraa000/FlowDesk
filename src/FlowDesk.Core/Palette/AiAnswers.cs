@@ -2,12 +2,48 @@ using System.Runtime.CompilerServices;
 
 namespace FlowDesk.Core.Palette;
 
-public enum AiProviderKind { Anthropic, OpenAICompatible }
+public enum AiProviderKind { Anthropic, OpenAICompatible, OpenRouter, DeepSeek }
 public sealed record AiOptions
 {
+    // Bind the legacy Model only after Provider has been read, regardless of JSON property order.
+    [System.Text.Json.Serialization.JsonConstructor]
+    public AiOptions(AiProviderKind provider = AiProviderKind.Anthropic, string? baseUrl = "https://api.openai.com/v1",
+        string? model = null, bool showFallback = true, string? anthropicModel = null,
+        string? openAICompatibleModel = null, string? openRouterModel = null, string? deepSeekModel = null)
+    {
+        Provider = provider; BaseUrl = baseUrl ?? "https://api.openai.com/v1"; ShowFallback = showFallback;
+        if (model is not null) Model = model;
+        if (anthropicModel is not null) AnthropicModel = anthropicModel;
+        if (openAICompatibleModel is not null) OpenAICompatibleModel = openAICompatibleModel;
+        if (openRouterModel is not null) OpenRouterModel = openRouterModel;
+        if (deepSeekModel is not null) DeepSeekModel = deepSeekModel;
+    }
     public AiProviderKind Provider { get; init; }
     public string BaseUrl { get; init; } = "https://api.openai.com/v1";
-    public string Model { get; init; } = "claude-opus-5-5";
+    public string AnthropicModel { get; init; } = "claude-opus-5-5";
+    public string OpenAICompatibleModel { get; init; } = "gpt-4.1-mini";
+    public string OpenRouterModel { get; init; } = "openai/gpt-4.1-mini";
+    public string DeepSeekModel { get; init; } = "deepseek-flash";
+    public string Model
+    {
+        get => Provider switch
+        {
+            AiProviderKind.OpenAICompatible => OpenAICompatibleModel,
+            AiProviderKind.OpenRouter => OpenRouterModel,
+            AiProviderKind.DeepSeek => DeepSeekModel,
+            _ => AnthropicModel
+        };
+        init
+        {
+            switch (Provider)
+            {
+                case AiProviderKind.OpenAICompatible: OpenAICompatibleModel = value; break;
+                case AiProviderKind.OpenRouter: OpenRouterModel = value; break;
+                case AiProviderKind.DeepSeek: DeepSeekModel = value; break;
+                default: AnthropicModel = value; break;
+            }
+        }
+    }
     public bool ShowFallback { get; init; } = true;
 }
 public interface IAiCredentialStore
@@ -35,7 +71,20 @@ public static class AiRules
             return "Use an HTTPS base URL, or HTTP for localhost. Do not put a key in the URL.";
         return null;
     }
-    public static string ChatUrl(AiProviderKind provider) => provider == AiProviderKind.Anthropic ? "https://claude.ai/new" : "https://chatgpt.com/";
+    public static string BaseUrl(AiOptions options) => options.Provider switch
+    {
+        AiProviderKind.Anthropic => "https://api.anthropic.com",
+        AiProviderKind.OpenRouter => "https://openrouter.ai/api/v1",
+        AiProviderKind.DeepSeek => "https://api.deepseek.com",
+        _ => options.BaseUrl
+    };
+    public static string ChatUrl(AiProviderKind provider) => provider switch
+    {
+        AiProviderKind.Anthropic => "https://claude.ai/new",
+        AiProviderKind.OpenRouter => "https://openrouter.ai/chat",
+        AiProviderKind.DeepSeek => "https://chat.deepseek.com/",
+        _ => "https://chatgpt.com/"
+    };
     public static string? StopNote(string reason)
     {
         string normalized = reason.Replace("_", "").Replace("-", "").ToLowerInvariant();
@@ -45,7 +94,7 @@ public static class AiRules
     }
     public static string ChatUrl(AiOptions options)
     {
-        if (options.Provider == AiProviderKind.Anthropic) return ChatUrl(options.Provider);
+        if (options.Provider != AiProviderKind.OpenAICompatible) return ChatUrl(options.Provider);
         if (!Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var uri)) return "https://chatgpt.com/";
         return uri.Host.ToLowerInvariant() switch
         {

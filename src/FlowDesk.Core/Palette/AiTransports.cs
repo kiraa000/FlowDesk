@@ -27,13 +27,21 @@ public static class AiRequestBuilder
         try
         {
             using var json = JsonDocument.Parse(data); var root = json.RootElement;
-            if (root.TryGetProperty("error", out _)) throw new AiAnswerException("The provider rejected the request. Check your model and AI settings.");
-            if (!root.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0) return [];
+            if (root.ValueKind != JsonValueKind.Object) throw new JsonException();
+            if (root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null) throw ProviderError(error);
+            if (!root.TryGetProperty("choices", out var choices)) return [];
+            if (choices.ValueKind != JsonValueKind.Array) throw new JsonException();
+            if (choices.GetArrayLength() == 0) return [];
             var choice = choices[0]; var result = new List<AiChunk>();
-            if (choice.TryGetProperty("delta", out var delta) && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
+            if (choice.ValueKind != JsonValueKind.Object) throw new JsonException();
+            if (choice.TryGetProperty("error", out var choiceError) && choiceError.ValueKind != JsonValueKind.Null) throw ProviderError(choiceError);
+            // reasoning_content (DeepSeek) and reasoning/reasoning_details (OpenRouter) are
+            // deliberately ignored. Only the public answer's delta.content can reach the UI.
+            if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
                 result.Add(new(content.GetString() ?? ""));
-            if (choice.TryGetProperty("finish_reason", out var reason))
+            if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String)
             {
+                if (reason.GetString() == "error") throw StatusError(400);
                 if (reason.GetString() == "length") result.Add(new("\n\nThe answer reached its length limit."));
                 if (reason.GetString() == "content_filter") result.Add(new("\n\nThe provider declined to answer this question."));
             }
@@ -41,6 +49,22 @@ public static class AiRequestBuilder
         }
         catch (JsonException) { throw new AiAnswerException("The provider returned an invalid stream."); }
     }
+    internal static AiAnswerException ProviderError(JsonElement error, int fallback = 400)
+    {
+        // Never surface message/metadata/raw: these may echo prompts, credentials or URLs.
+        int status = error.ValueKind == JsonValueKind.Object && error.TryGetProperty("code", out var code) &&
+            code.ValueKind == JsonValueKind.Number && code.TryGetInt32(out int value) ? value : fallback;
+        return StatusError(status);
+    }
+    internal static AiAnswerException StatusError(int status) => new(status switch
+    {
+        401 or 403 => "The provider did not accept your API key. Save a valid key in AI settings.",
+        402 => "Your provider credits are exhausted. Check your provider account and billing.",
+        408 => "The provider timed out. Try again.",
+        429 => "The provider is busy or your quota is reached. Wait a moment and try again.",
+        >= 500 => "The provider is unavailable. Try again later.",
+        _ => "The provider rejected the request. Check your model and AI settings."
+    });
 }
 
 public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null) : IAiAnswerProvider
@@ -86,11 +110,12 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
     }
     private async IAsyncEnumerable<AiChunk> OpenAIStream(string question, string key, [EnumeratorCancellation] CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, options.BaseUrl.TrimEnd('/') + "/chat/completions");
+        using var request = new HttpRequestMessage(HttpMethod.Post, AiRules.BaseUrl(options).TrimEnd('/') + "/chat/completions");
         request.Content = new StringContent(AiRequestBuilder.OpenAI(options, question), Encoding.UTF8, "application/json");
         if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         using var response = await (http ?? SharedHttp).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        if (!response.IsSuccessStatusCode) throw StatusError((int)response.StatusCode);
+        if (!response.IsSuccessStatusCode || string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+            throw await ReadErrorAsync(response, token).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         await foreach (string data in AiSseParser.ReadAsync(stream, token).ConfigureAwait(false))
         {
@@ -98,18 +123,36 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
             foreach (var chunk in AiRequestBuilder.ParseOpenAI(data)) yield return chunk;
         }
     }
+    private static async Task<AiAnswerException> ReadErrorAsync(HttpResponseMessage response, CancellationToken token)
+    {
+        int status = response.IsSuccessStatusCode ? 400 : (int)response.StatusCode;
+        // Bound even chunked error responses; never retain or log the provider's body.
+        await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var reader = new StreamReader(stream, Encoding.UTF8, true, 2048, leaveOpen: true);
+        char[] buffer = new char[8193]; int count = 0;
+        while (count < buffer.Length)
+        {
+            int read = await reader.ReadAsync(buffer.AsMemory(count), token).ConfigureAwait(false);
+            if (read == 0) break;
+            count += read;
+        }
+        if (count < buffer.Length)
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(new string(buffer, 0, count));
+                if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("error", out var error))
+                    return AiRequestBuilder.ProviderError(error, status);
+            }
+            catch (JsonException) { }
+        }
+        return AiRequestBuilder.StatusError(status);
+    }
     private static AiAnswerException SafeError(Exception error)
     {
-        if (error is Anthropic.Exceptions.AnthropicApiException api) return StatusError((int)api.StatusCode);
+        if (error is Anthropic.Exceptions.AnthropicApiException api) return AiRequestBuilder.StatusError((int)api.StatusCode);
         return new(error is HttpRequestException ? "Could not reach the provider. Check your connection and base URL." : "The provider could not answer. Check the model and AI settings.");
     }
-    private static AiAnswerException StatusError(int status) => new(status switch
-    {
-        401 or 403 => "The provider did not accept your API key. Save a valid key in AI settings.",
-        429 => "The provider is busy or your quota is reached. Wait a moment and try again.",
-        >= 500 => "The provider is unavailable. Try again later.",
-        _ => "The provider rejected the request. Check your model and AI settings."
-    });
     // Disposing a per-request SDK client must not dispose the shared transport or a test's fake.
     private sealed class ForwardHttp(HttpClient client) : HttpMessageHandler
     {
