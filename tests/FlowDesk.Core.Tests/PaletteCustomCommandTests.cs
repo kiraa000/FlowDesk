@@ -43,6 +43,22 @@ public sealed class PaletteCustomCommandTests
         var program = Url with { Kind = CustomTargetKind.Program, Target = @"D:\tools\app.exe", Arguments = "--find \"{query}\"" };
         Assert.Equal("--find \"two words\"", CustomCommandRules.Build(program, "two words").Arguments);
     }
+    [Fact] public void ProgramAndScriptLaunchUseTheTargetFolderWhenItExists()
+    {
+        string folder = Environment.SystemDirectory;
+        var program = Url with { Kind = CustomTargetKind.Program, Target = Path.Combine(folder, "tool.exe") };
+        Assert.Equal(folder, CustomCommandRules.Build(program, "").WorkingDirectory);
+        var script = Url with { Kind = CustomTargetKind.PowerShellScript, Target = Path.Combine(folder, "tool.ps1") };
+        Assert.Equal(folder, CustomCommandRules.Build(script, "").WorkingDirectory);
+    }
+    [Fact] public void OtherKindsAndMissingFoldersKeepNoWorkingDirectory()
+    {
+        string missing = Path.Combine(Environment.SystemDirectory, "flowdesk-missing-" + Guid.NewGuid().ToString("N"));
+        Assert.Null(CustomCommandRules.Build(Url with { Kind = CustomTargetKind.Program, Target = Path.Combine(missing, "tool.exe") }, "").WorkingDirectory);
+        Assert.Null(CustomCommandRules.Build(Url with { Kind = CustomTargetKind.Folder, Target = Environment.SystemDirectory }, "").WorkingDirectory);
+        Assert.Null(CustomCommandRules.Build(Url with { Kind = CustomTargetKind.File, Target = Path.Combine(Environment.SystemDirectory, "notepad.exe") }, "").WorkingDirectory);
+        Assert.Null(CustomCommandRules.Build(Url, "").WorkingDirectory);
+    }
     [Fact] public void UnknownVersionIsInertAndInvalidEntriesCannotLaunch()
     {
         var settings = new CustomCommandSettings { Version = 2, Entries = [Url] };

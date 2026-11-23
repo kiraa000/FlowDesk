@@ -8,7 +8,7 @@ public sealed class CustomCommandSettings
     public int Version { get; set; } = 1;
     public List<CustomCommandDefinition> Entries { get; set; } = [];
 }
-public sealed record CustomCommandLaunch(string Target, string Arguments, bool RunAsAdmin);
+public sealed record CustomCommandLaunch(string Target, string Arguments, bool RunAsAdmin, string? WorkingDirectory = null);
 
 public static class CustomCommandRules
 {
@@ -49,9 +49,11 @@ public static class CustomCommandRules
         if (error is not null) throw new ArgumentException(error);
         string target = command.Kind == CustomTargetKind.Url ? command.Target.Replace("{query}", Uri.EscapeDataString(query)) : Environment.ExpandEnvironmentVariables(command.Target);
         string arguments = (command.Arguments ?? "").Replace("{query}", query);
+        string? workingDirectory = command.Kind is CustomTargetKind.Program or CustomTargetKind.PowerShellScript &&
+            Path.GetDirectoryName(target) is { Length: > 0 } folder && Directory.Exists(folder) ? folder : null;
         return command.Kind == CustomTargetKind.PowerShellScript
-            ? new("powershell.exe", "-NoProfile -File " + Quote(target) + (arguments.Length == 0 ? "" : " " + arguments), command.RunAsAdmin)
-            : new(target, command.Kind is CustomTargetKind.Program ? arguments : "", command.RunAsAdmin);
+            ? new("powershell.exe", "-NoProfile -File " + Quote(target) + (arguments.Length == 0 ? "" : " " + arguments), command.RunAsAdmin, workingDirectory)
+            : new(target, command.Kind is CustomTargetKind.Program ? arguments : "", command.RunAsAdmin, workingDirectory);
     }
     public static string Quote(string value)
     {
