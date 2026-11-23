@@ -46,7 +46,7 @@ public sealed class ToolCardViewModel : ObservableObject
     public bool NeedsWinget => !Installed && owner.DetectionCompleted && !owner.DetectionFailed && !owner.WingetAvailable;
     public bool CanInstall => owner.Enabled && !owner.InstallBusy && owner.WingetAvailable;
     public string InstallHint => owner.InstallBusy ? "Another installation is pending or running. Wait for it to finish." : "Install from the official winget source";
-    public string Status => Installing ? "Installing…" : Message ?? (owner.DetectionFailed ? owner.DetectionError : Installed ? "Installed" : InstallCompleted ? "Install finished, but the program was not found. Reopen this page to check again." : !owner.DetectionCompleted ? "Checking installation…" : NeedsWinget ? "Install needs App Installer (winget)" : owner.InstallBusy ? "Not installed. Waiting for the other installation." : "Not installed");
+    public string Status => Installing ? "Installing…" : owner.DetectionFailed ? owner.DetectionError : Message ?? (Installed ? "Installed" : InstallCompleted ? "Install finished, but the program was not found. Reopen this page to check again." : !owner.DetectionCompleted ? "Checking installation…" : NeedsWinget ? "Install needs App Installer (winget)" : owner.InstallBusy ? "Not installed. Waiting for the other installation." : "Not installed");
     public IAsyncRelayCommand OpenCommand { get; }
     public IAsyncRelayCommand InstallCommand { get; }
     public IRelayCommand GetWingetCommand { get; }
