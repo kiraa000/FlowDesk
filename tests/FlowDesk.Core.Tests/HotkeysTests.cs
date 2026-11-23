@@ -614,7 +614,11 @@ public sealed class WindowShortcutActionsTests
 
         actions.ResizeWindow(grow: true, CancellationToken.None);
         Assert.Empty(delay.Waits);
-        Assert.Empty(ops.Moves);
+        // A minimized foreground is not usable, so the wheel resizes the topmost usable window instead;
+        // the minimized window itself is never restored or resized.
+        Assert.Single(ops.Moves);
+        Assert.Equal(new PixelRect(0, 0, 800, 600), ops.Metrics[minimized].Rect);
+        Assert.True(ops.Metrics[minimized].IsMinimized);
     }
 
     [Fact]
@@ -723,5 +727,35 @@ public sealed class WindowShortcutActionsTests
 
         Assert.Contains($"restore:{active}", ops.Log);
         Assert.Empty(ops.Moves);
+    }
+
+    [Fact]
+    public void MoveToDesktopUsesTheTopmostUsableWindowWhenTheForegroundIsTiny()
+    {
+        var (actions, ops, desktops, _) = Build();
+        long parsec = ops.AddWindow(new PixelRect(1, 1, 2, 2), title: "Parsec", cls: "ParsecMinFrameRate81");
+        long app = ops.AddWindow(new PixelRect(100, 100, 800, 600));
+        ops.Foreground = parsec;
+        desktops.Count = 2;
+
+        actions.Execute(HotkeyCatalog.Find("desktop-move-2")!, CancellationToken.None);
+
+        Assert.Equal(new[] { $"movewindow:{app}:1", "goto:1" }, desktops.Log);
+        Assert.Equal(app, ops.Activated);
+    }
+
+    [Fact]
+    public void SnapUsesTheTopmostUsableWindowWhenTheForegroundIsInvisible()
+    {
+        var (actions, ops, _, _) = Build();
+        long hidden = ops.AddWindow(new PixelRect(100, 100, 800, 600), visible: false);
+        long app = ops.AddWindow(new PixelRect(200, 200, 700, 500));
+        ops.Foreground = hidden;
+
+        actions.Execute(HotkeyCatalog.Find("snap-left")!, CancellationToken.None);
+
+        var snapped = WindowGeometry.Snap(new PixelRect(0, 0, 1920, 1040), WindowDirection.Left);
+        Assert.Equal(snapped, ops.Metrics[app].Rect);
+        Assert.Equal(new PixelRect(100, 100, 800, 600), ops.Metrics[hidden].Rect);
     }
 }

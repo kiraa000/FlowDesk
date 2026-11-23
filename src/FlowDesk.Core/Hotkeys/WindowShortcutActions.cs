@@ -309,11 +309,22 @@ public sealed class WindowShortcutActions(
         windows.Activate(next);
     }
 
-    /// <summary>Foreground window, or 0 when there is none or it is a shell window.</summary>
+    /// <summary>
+    /// The foreground window, or the topmost usable window in z-order on the current desktop when
+    /// the foreground cannot be used (an invisible, cloaked, minimized or tiny helper window).
+    /// Returns 0 for shell/own windows, a missing foreground or no usable window.
+    /// </summary>
     private long ActiveWindow()
     {
         long handle = windows.GetForeground();
         if (handle == 0 || windows.IsShellWindow(handle) || windows.IsOwnWindow(handle)) return 0;
-        return windows.GetMetrics(handle).Exists ? handle : 0;
+        if (!windows.GetMetrics(handle).Exists) return 0;
+        var zOrder = windows.GetWindowsInZOrder();
+        var foreground = zOrder.FirstOrDefault(w => w.Handle == handle);
+        if (foreground is null) return handle; // flags unavailable: keep acting on the foreground
+        Func<long, bool?>? onCurrent = desktops is { IsAvailable: true } ? desktops.IsWindowOnCurrent : null;
+        long selected = ActiveWindowPicker.Select(foreground, zOrder,
+            onCurrent is null ? null : h => onCurrent(h) == true);
+        return selected != 0 && windows.GetMetrics(selected).Exists ? selected : 0;
     }
 }
