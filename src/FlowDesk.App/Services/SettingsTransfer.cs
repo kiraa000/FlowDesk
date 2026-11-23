@@ -10,7 +10,7 @@ namespace FlowDesk.App.Services;
 
 public sealed record TransferSelection(bool Workspaces = true, bool Focus = true, bool Settings = true,
     bool CustomCommands = true, bool Replace = false);
-public sealed record TransferSection(string Id, string Summary, string? Error = null);
+public sealed record TransferSection(string Id, string Summary, string? Error = null, string? Note = null);
 public sealed class TransferPreview
 {
     public IReadOnlyList<TransferSection> Sections { get; internal set; } = [];
@@ -117,10 +117,10 @@ public static class SettingsTransfer
             if (!root.TryGetProperty("sections", out var sections) || sections.ValueKind != JsonValueKind.Object)
                 return Failed("This export has no valid sections.");
             var preview = new TransferPreview(); var rows = new List<TransferSection>();
-            void Read(string id, Func<JsonElement, string> parse)
+            void Read(string id, Func<JsonElement, TransferSection> parse)
             {
                 if (!sections.TryGetProperty(id, out var section)) return;
-                try { rows.Add(new(id, parse(section))); }
+                try { rows.Add(parse(section)); }
                 catch (Exception ex) when (ex is JsonException or InvalidDataException or ArgumentException or InvalidOperationException or NullReferenceException)
                 { rows.Add(new(id, Label(id), "This section is damaged and cannot be imported.")); }
             }
@@ -135,14 +135,14 @@ public static class SettingsTransfer
                                 i.Window.MonitorStableId is null || i.Window.MonitorName is null))))) throw new JsonException();
                 if (value.Items.Any(w => w.Items.Select(i => i.Id).Distinct(StringComparer.Ordinal).Count() != w.Items.Count)) throw new JsonException();
                 if (value.Items.Select(w => w.Id).Distinct(StringComparer.Ordinal).Count() != value.Items.Count) throw new JsonException();
-                preview.Workspaces = value; return CountText.Format(value.Items.Count, "workspace");
+                preview.Workspaces = value; return new("workspaces", CountText.Format(value.Items.Count, "workspace"));
             });
             Read("focus", node =>
             {
                 var value = node.Deserialize<FocusSettings>(JsonStore.Options) ?? throw new JsonException();
                 if (value.Blocked is null || value.Allowed is null || value.Blocked.Concat(value.Allowed).Any(r => r is null || r.Name is null) ||
                     !Enum.IsDefined(value.Strictness) || !FocusSettings.DurationChoices.Contains(value.DurationMinutes)) throw new JsonException();
-                preview.Focus = value; return "Focus settings";
+                preview.Focus = value; return new("focus", "Focus settings");
             });
             Read("settings", node =>
             {
@@ -154,13 +154,22 @@ public static class SettingsTransfer
                     !Enum.IsDefined(value.PaletteWebEngine) || !Enum.IsDefined(value.Ai.Provider) || value.TerminalProgram is null || value.PaletteWebTemplate is null ||
                     !Enum.IsDefined(value.HotCornerTopLeft) || !Enum.IsDefined(value.HotCornerTopRight) || !Enum.IsDefined(value.HotCornerBottomLeft) || !Enum.IsDefined(value.HotCornerBottomRight) ||
                     AiRules.Validate(value.Ai with { Provider = AiProviderKind.OpenAICompatible, Model = value.Ai.Model }) is not null) throw new JsonException();
-                preview.Settings = safe; int changes = value.ShortcutOverrides.Count + value.DisabledShortcuts.Count; return changes == 0 ? "Settings and shortcuts" : "Settings and " + CountText.Format(changes, "shortcut change");
+                preview.Settings = safe; int changes = value.ShortcutOverrides.Count + value.DisabledShortcuts.Count;
+                return new("settings", changes == 0 ? "Settings and shortcuts" : "Settings and " + CountText.Format(changes, "shortcut change"));
             });
             Read("customCommands", node =>
             {
                 var value = node.Deserialize<CustomCommandSettings>(JsonStore.Options) ?? throw new JsonException();
                 if (value.Version != 1 || value.Entries is null || value.Entries.Any(c => c is null)) throw new JsonException();
-                preview.CustomCommands = value; return value.Entries.Count == 0 ? "Custom palette commands (none)" : CountText.Format(value.Entries.Count, "custom command");
+                preview.CustomCommands = value;
+                // Mirror Merge's skip rule here so the preview never counts a command it will drop.
+                var skipped = value.Entries.Where(c => c.Kind != CustomTargetKind.Url &&
+                    CustomCommandRules.IsNetworkOrDevicePath(Environment.ExpandEnvironmentVariables(c.Target ?? ""))).ToList();
+                int importable = value.Entries.Count - skipped.Count;
+                string summary = value.Entries.Count == 0 ? "Custom palette commands (none)" : CountText.Format(importable, "custom command");
+                string? note = skipped.Count == 0 ? null : string.Join(Environment.NewLine,
+                    skipped.Select(c => $"Custom command '{c.Name}' skipped: {CustomCommandRules.NetworkPathMessage}"));
+                return new("customCommands", summary, Note: note);
             });
             preview.Sections = rows;
             if (rows.Count == 0) preview.Error = "This export has no supported sections.";
@@ -275,8 +284,8 @@ public static class SettingsTransfer
                 // Validate ignores matching ids (editor semantics), so remap identity before checking keyword clashes.
                 if (entries.Any(e => e.Id == c.Id)) c = c with { Id = Guid.NewGuid().ToString("N") };
                 string target = Environment.ExpandEnvironmentVariables(c.Target ?? "");
-                bool networkPath = c.Kind != CustomTargetKind.Url && (target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal));
-                string? error = networkPath ? "Network paths are not supported." : CustomCommandRules.Validate(c, entries, p => DrivePath(p) && (exists ?? ExistsLocal)(p));
+                bool networkPath = c.Kind != CustomTargetKind.Url && CustomCommandRules.IsNetworkOrDevicePath(target);
+                string? error = networkPath ? CustomCommandRules.NetworkPathMessage : CustomCommandRules.Validate(c, entries, p => DrivePath(p) && (exists ?? ExistsLocal)(p));
                 if (error is not null) { warnings.Add($"Custom command '{c.Name}' skipped: {error}"); continue; }
                 entries.Add(c);
             }

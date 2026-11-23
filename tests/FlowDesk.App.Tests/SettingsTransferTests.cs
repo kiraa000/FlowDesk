@@ -277,6 +277,20 @@ public sealed class SettingsTransferTests
         Assert.Equal(0, probes); Assert.Empty(plan.Settings.CustomCommands.Entries); Assert.Single(plan.Warnings);
         Assert.Contains("Network paths are not supported", plan.Warnings[0]);
     }
+    [Fact]
+    public void NetworkCommandIsSkippedInPreviewNotCountedAndStillDroppedOnMerge()
+    {
+        var settings = new AppSettings { CustomCommands = new() { Entries = [
+            new("local", "Local", "local", CustomTargetKind.Program, @"D:\tools\local.exe"),
+            new("remote", "Remote", "remote", CustomTargetKind.Program, @"\\server\share\program.exe")] } };
+        var preview = Parse(SettingsTransfer.Export(new(), settings, new(), "test"));
+        var section = preview.Sections.Single(s => s.Id == "customCommands");
+        Assert.Equal("1 custom command", section.Summary);
+        Assert.Contains("Remote", section.Note);
+        Assert.Contains("Network paths are not supported", section.Note);
+        var plan = SettingsTransfer.Merge(new(), new(), preview, new(), _ => true);
+        Assert.Equal("Local", Assert.Single(plan.Settings.CustomCommands.Entries).Name);
+    }
     [Fact] public void NullLocalAiOptionsDoNotPreventExport()
     {
         var json = SettingsTransfer.Export(new(), new() { Ai = null! }, new(), "test");

@@ -52,4 +52,13 @@ public sealed class PaletteCustomCommandTests
     }
     [Theory] [InlineData("word", "\"word\"")] [InlineData("a\"b", "\"a\\\"b\"")] [InlineData("D:\\folder\\", "\"D:\\folder\\\\\"")]
     public void WindowsArgumentQuotePreservesQuotesAndTrailingBackslashes(string input, string expected) => Assert.Equal(expected, CustomCommandRules.Quote(input));
+
+    [Theory]
+    [InlineData(@"\\server\share\program.exe")]
+    [InlineData(@"\\?\UNC\server\share\program.exe")]
+    [InlineData(@"\\?\D:\program.exe")]
+    [InlineData("//server/share/program.exe")]
+    public void NetworkAndDeviceCommandTargetsAreRejectedWithThePlainReason(string target)
+        => Assert.Equal("Network paths are not supported.",
+            CustomCommandRules.Validate(Url with { Kind = CustomTargetKind.Program, Target = target }, []));
 }

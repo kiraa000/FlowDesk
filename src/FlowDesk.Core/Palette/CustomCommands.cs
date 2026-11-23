@@ -13,7 +13,11 @@ public sealed record CustomCommandLaunch(string Target, string Arguments, bool R
 public static class CustomCommandRules
 {
     private static readonly string[] Reserved = ["w", "f", "b", "ai", "=", "?", ">", "help"];
+    public const string NetworkPathMessage = "Network paths are not supported.";
     public static string[] Keywords(string text) => text.Split([' ', ',', ';', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    /// <summary>UNC, device (<c>\\?\</c>) and forward-slash network targets are never probed or launched.</summary>
+    public static bool IsNetworkOrDevicePath(string target) =>
+        target.StartsWith(@"\\", StringComparison.Ordinal) || target.StartsWith("//", StringComparison.Ordinal);
     public static string? Validate(CustomCommandDefinition command, IEnumerable<CustomCommandDefinition> others, Func<string, bool>? exists = null)
     {
         if (string.IsNullOrWhiteSpace(command.Name)) return "Enter a command name.";
@@ -34,11 +38,13 @@ public static class CustomCommandRules
         }
         else
         {
-            if (!Path.IsPathFullyQualified(Environment.ExpandEnvironmentVariables(target)) || target.Contains("{query}", StringComparison.Ordinal))
+            string expanded = Environment.ExpandEnvironmentVariables(target);
+            if (IsNetworkOrDevicePath(expanded)) return NetworkPathMessage;
+            if (!Path.IsPathFullyQualified(expanded) || target.Contains("{query}", StringComparison.Ordinal))
                 return "Enter a full file or folder path, without {query}.";
             if (command.Kind == CustomTargetKind.PowerShellScript && !Path.GetExtension(target).Equals(".ps1", StringComparison.OrdinalIgnoreCase))
                 return "Choose a PowerShell .ps1 script file.";
-            if (exists is not null && !exists(Environment.ExpandEnvironmentVariables(target))) return "That file or folder could not be found.";
+            if (exists is not null && !exists(expanded)) return "That file or folder could not be found.";
             if (command.RunAsAdmin && command.Kind is not (CustomTargetKind.Program or CustomTargetKind.PowerShellScript)) return "Only programs and scripts can run as administrator.";
         }
         return null;
