@@ -17,6 +17,18 @@ public sealed class AiSafeActionTests
         """{"actions":[{"name":"volume","value":"40"},{"name":"mute","value":"on"}]}""";
 
     [Fact]
+    public void PromptNamesEveryForbiddenActionFamily()
+    {
+        string prompt = AiSafeActions.Prompt("lower brightness to 40", Catalog);
+        foreach (string term in new[]
+        {
+            "shell", "run commands", "scripts", "delete", "end tasks", "shut down/restart/sign out",
+            "registry", "write files", "paths", "network calls", "URLs", "import settings"
+        })
+            Assert.Contains(term, prompt, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void BrightnessAndVolumeAcceptEveryWholePercentPlusUpAndDown()
     {
         foreach (string name in new[] { "brightness", "volume" })
