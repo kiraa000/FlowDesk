@@ -2,17 +2,20 @@ using System.Runtime.InteropServices;
 
 namespace FlowDesk.App.Services;
 
-/// <summary>A bounded caller wait, not unsafe thread termination. A timed-out service is quarantined
-/// for this process; a hung COM call may finish later, but cannot issue subsequent writes.</summary>
+/// <summary>A bounded caller wait, not unsafe thread termination. While a hung COM call is still
+/// running no other call can start; once that worker finishes, the service is usable again.</summary>
 internal sealed class ContextNativeCall(Action<Exception> log)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly object state = new();
+    private bool workerRunning;
     private volatile bool timedOut;
     public async Task<T> RunAsync<T>(Func<CancellationToken, T> action)
     {
         if (timedOut) throw new TimeoutException();
         if (!await gate.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false)) throw new TimeoutException();
         if (timedOut) { gate.Release(); throw new TimeoutException(); }
+        lock (state) workerRunning = true;
         var cancel = new CancellationTokenSource();
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
@@ -28,6 +31,9 @@ internal sealed class ContextNativeCall(Action<Exception> log)
             finally
             {
                 if (hr >= 0) CoUninitialize();
+                // The late result is observed and this worker is done: lift the quarantine. No other
+                // call could start before release, so COM calls still never overlap.
+                lock (state) { workerRunning = false; timedOut = false; }
                 gate.Release();
             }
         }) { IsBackground = true, Name = "FlowDesk context COM" };
@@ -36,7 +42,8 @@ internal sealed class ContextNativeCall(Action<Exception> log)
         try { return await completion.Task.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
         catch (TimeoutException)
         {
-            timedOut = true; cancel.Cancel();
+            lock (state) { if (workerRunning) timedOut = true; }
+            cancel.Cancel();
             // Observe a late COM fault without waiting for it or leaking an unobserved exception.
             _ = completion.Task.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
             throw;

@@ -98,6 +98,19 @@ public class ContextAppTests
         Assert.Contains("Gentle mode", ContextEditorViewModel.BuildCaution(workspace, settings));
         settings.Allowed.Add(new() { ExeName = "game" }); Assert.Equal("", ContextEditorViewModel.BuildCaution(workspace, settings));
     }
+    [Theory]
+    [InlineData("id", "other", "id", true, 1)]
+    [InlineData("id", "id", "other", true, 1)]
+    [InlineData("id", "other", "other", true, 1)]
+    [InlineData("id", "id", "id", true, 0)]
+    [InlineData("other", "id", "id", false, 0)]
+    public void Audio_read_back_requires_only_the_console_role_and_logs_other_roles_once(
+        string console, string communications, string multimedia, bool success, int logs)
+    {
+        int logged = 0;
+        Assert.Equal(success, AudioOutputService.ReadBackSucceeded("id", console, communications, multimedia, _ => logged++));
+        Assert.Equal(logs, logged);
+    }
     [Fact] public async Task Unsupported_audio_can_be_cleared_without_any_native_write()
     {
         List<string> calls = []; int saves = 0;
