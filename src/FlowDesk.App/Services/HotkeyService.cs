@@ -31,6 +31,12 @@ public sealed class HotkeyService(string dataDirectory, VirtualDesktopService? s
     private Action? _clipboard;
     private bool _clipboardEnabled;
     private bool _paletteWindowsKey;
+    private FlowDesk.Core.Palette.TextExpansionBuffer? _textExpansion;
+    internal void SetTextExpansion(FlowDesk.Core.Palette.TextExpansionBuffer? buffer)
+    {
+        Volatile.Read(ref _textExpansion)?.Reset(); Volatile.Write(ref _textExpansion, buffer);
+        Volatile.Read(ref _host)?.SetTextExpansion(buffer);
+    }
     private bool _resizeTogether = true;
     public void SetResizeTouchingWindowsTogether(bool enabled)
     {
@@ -303,11 +309,13 @@ public sealed class HotkeyService(string dataDirectory, VirtualDesktopService? s
             () => RequestReload(host!), _shortcutsRequested, _quickLook, _hotCorners, EffectiveDisabled(), _palette, _clipboard, _overrides,
             () => ToggleGameModeRequested?.Invoke(), GameMode);
         host.SetPaletteWindowsKey(_paletteWindowsKey);
+        host.SetTextExpansion(Volatile.Read(ref _textExpansion));
         host.SetResizeTouchingWindowsTogether(Volatile.Read(ref _resizeTogether));
         try
         {
             await host.StartAsync().ConfigureAwait(false);
             _host = host;
+            host.SetTextExpansion(Volatile.Read(ref _textExpansion));
             host.SetResizeTouchingWindowsTogether(Volatile.Read(ref _resizeTogether));
         }
         catch

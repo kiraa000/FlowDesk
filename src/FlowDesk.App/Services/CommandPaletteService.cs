@@ -5,7 +5,7 @@ using Microsoft.UI.Dispatching;
 
 namespace FlowDesk.App.Services;
 
-internal sealed class CommandPaletteService : IDisposable
+internal sealed partial class CommandPaletteService : IDisposable
 {
     private readonly AppServices services;
     private readonly AppViewModels vm;
@@ -54,6 +54,7 @@ internal sealed class CommandPaletteService : IDisposable
               new RunCommandSource(usage, CustomCommandExecutor.RunAsync, usage.SaveAsync, RefreshWindowResults),
               new SnapshotCommandSource("Bookmarks", BookmarkSnapshot, PaletteMode.Bookmarks),
               new AiCommandSource(() => Volatile.Read(ref ai), AskAiAsync),
+             CreateContentSource(),
              new SnapshotCommandSource("Open windows", () => Volatile.Read(ref openWindows), PaletteMode.Windows),
              new SnapshotCommandSource("System commands", () => Volatile.Read(ref systemCommands)),
              new CalculatorCommandSource(() => calculatorEnabled, CopyAsync),
@@ -61,7 +62,7 @@ internal sealed class CommandPaletteService : IDisposable
         ], usage, (_, ex) => Log(ex));
         var slowSources = new List<IAsyncCommandSource>();
         window = new(new PaletteStreamingSearch(search, slowSources, (_, ex) => Log(ex)), usage, this.notify);
-        clipboard = new(window.Handle, () => window.RefreshResults());
+        clipboard = new(window.Handle, ClipboardChanged);
         files = new(usage, CopyAsync, path => clipboard.CopyFile(path), () =>
         { showMain(); vm.OpenAdvancedFromCalm(); return Task.CompletedTask; }, () => window.Handle, PreviewPathAsync);
         window.ClosePreview = () => services.QuickLook?.ClosePathPreview(window.Handle) == true;
@@ -75,7 +76,7 @@ internal sealed class CommandPaletteService : IDisposable
         index.CopyPath = CopyAsync;
         window.ModeEnabled = ModeEnabled;
         window.ClipboardEnabled = () => clipboard.History.Enabled;
-        window.ClipboardQuery = QueryClipboard;
+        window.ClipboardQuery = QueryClipboardV3;
         window.ClearClipboard = clipboard.Clear;
         vm.Settings.ApplyClipboardHistory = SetClipboardAsync;
         vm.Settings.ClearClipboardHistory = clipboard.Clear;
@@ -90,6 +91,8 @@ internal sealed class CommandPaletteService : IDisposable
         RefreshAiSettings();
         index.Apps.Changed += IndexChanged; index.Recent.Changed += IndexChanged;
         bookmarks.Changed += IndexChanged;
+        InitializeContent();
+        InitializeClipboardV3();
     }
     private void IndexChanged() => dispatcher.TryEnqueue(() => { if (!disposed && window.IsOpen) window.RefreshResults(); });
     private void RefreshWindowResults() => dispatcher.TryEnqueue(() => { if (!disposed) window.RefreshResults(); });
@@ -417,6 +420,7 @@ internal sealed class CommandPaletteService : IDisposable
         vm.Settings.ApplyClipboardHistory = null; vm.Settings.ClearClipboardHistory = null; vm.Settings.PaletteSourcesChanged = null;
         vm.Settings.ClearRunHistory = null;
         vm.Settings.AiSettingsChanged = null;
+        DisposeClipboardV3(); DisposeContent();
         clipboard.Dispose(); window.Shutdown(); index.Dispose();
     }
 }

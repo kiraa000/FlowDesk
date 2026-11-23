@@ -708,6 +708,10 @@ public sealed class HotkeyHost : IDisposable
                 bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
                 _repeatGate.Observe(info.VirtualKey, down);
                 var observed = _keyboard.Observe((int)info.VirtualKey, down, info.ExtraInfo, info.ScanCode, (info.Flags & 1) != 0);
+                var expansionModifiers = _keyboard.Modifiers;
+                Volatile.Read(ref _textExpansion)?.Buffer((int)info.VirtualKey, down, expansionModifiers.Shift,
+                    (info.Flags & 0x10) != 0 || _gameMode || _sessionBlocked || _actions.IsPaused ||
+                    expansionModifiers.Control || expansionModifiers.Alt || expansionModifiers.Win || Volatile.Read(ref _stopping) != 0);
                 bool boundary = _boundaryHeld.Observe(info.VirtualKey, down);
                 if (boundary || GameModeRules.PassHooks(_gameMode, _paletteWindowsKey))
                     return HotkeyNativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
@@ -793,6 +797,8 @@ public sealed class HotkeyHost : IDisposable
         return swallow ? 1 : HotkeyNativeMethods.CallNextHookEx(_keyboardHook, nCode, wParam, lParam);
     }
 
+    private FlowDesk.Core.Palette.TextExpansionBuffer? _textExpansion;
+    internal void SetTextExpansion(FlowDesk.Core.Palette.TextExpansionBuffer? buffer) => Volatile.Write(ref _textExpansion, buffer);
     private void QueueWheel(WheelGesture gesture, bool up, ShortcutPolicy policy) => Enqueue(() =>
     {
         if (Volatile.Read(ref _gameMode) || !policy.IsCurrent(Volatile.Read(ref _policy)) || !policy.AllowsWheel(gesture, Volatile.Read(ref _desktopBindingsAvailable))) return;

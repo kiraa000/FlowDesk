@@ -9,6 +9,7 @@ internal struct ClipboardInput
 {
     [FieldOffset(0)] public uint Type;
     [FieldOffset(8)] public ushort Key;
+    [FieldOffset(10)] public ushort Scan;
     [FieldOffset(12)] public uint Flags;
     [FieldOffset(24)] public nuint ExtraInfo;
     public static ClipboardInput Keyboard(ushort key, bool up = false) => new()

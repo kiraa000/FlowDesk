@@ -13,7 +13,9 @@ public static class ClipboardImageRules
             BinaryPrimitives.ReadUInt16LittleEndian(bytes[12..]) != 1 || BinaryPrimitives.ReadInt32LittleEndian(bytes[16..]) != 0 ||
             BinaryPrimitives.ReadInt32LittleEndian(bytes[32..]) != 0) return false;
         long stride = ((long)width * bits + 31) / 32 * 4;
-        return 40 + stride * Math.Abs(height) <= bytes.Length;
+        long imageBytes = stride * Math.Abs(height);
+        uint declared = BinaryPrimitives.ReadUInt32LittleEndian(bytes[20..]);
+        return (declared == 0 || declared == imageBytes) && 40 + imageBytes <= bytes.Length;
     }
     public static byte[]? ToBitmap(byte[] dib)
     {

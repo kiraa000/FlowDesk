@@ -25,13 +25,17 @@ internal sealed partial class CommandPaletteWindow
         if (!answer.Streaming || !answer.Visible || !answerWasVisible) { answerRenderTimer.Stop(); RenderAnswer(); }
         else if (!answerRenderTimer.IsEnabled) answerRenderTimer.Start();
     }
-    public Task ShowAnswerAsync(IAiAnswerProvider provider, string question)
+    public async Task ShowAnswerAsync(IAiAnswerProvider provider, string question)
     {
-        if (!IsOpen) return Task.CompletedTask;
+        if (!IsOpen) return;
+        localContentPreview = false;
+        if (contentPreview is not null) ClearContentPreview(notifyClosed: true);
+        // "do …"/"actions …" in AI mode become a reviewed action plan, never a text answer.
+        if (HandleAiSafeRequest is { } handler && await handler(question)) return;
         answerFocusVersion++;
         ClosePreview?.Invoke(); CancelConfirmation(); CloseActions(); query?.Cancel(); generation++;
         _ = LoadAnswerAsync(provider, question);
-        return Task.CompletedTask; // the launcher execution gate must not wait for network I/O
+        // the launcher execution gate must not wait for network I/O
     }
     private async Task LoadAnswerAsync(IAiAnswerProvider provider, string question)
     {
@@ -40,6 +44,7 @@ internal sealed partial class CommandPaletteWindow
     }
     private bool HandleAnswerKey(KeyRoutedEventArgs e, bool ctrl)
     {
+        if (contentPreview is not null) return HandleContentPreviewKey(e, ctrl);
         if (!answer.Visible || panel is not null || (ctrl && e.Key == VirtualKey.K)) return false;
         if (e.Key == VirtualKey.Escape)
         {
@@ -57,6 +62,7 @@ internal sealed partial class CommandPaletteWindow
     private void ReturnFromAnswer()
     {
         answerFocusVersion++;
+        localContentPreview = false;
         answer.Close(); SearchBox.Focus(FocusState.Programmatic); RefreshResults();
     }
     private async Task CopyAnswerAsync()
@@ -83,6 +89,13 @@ internal sealed partial class CommandPaletteWindow
     }
     private PaletteResultRow AnswerActions()
     {
+        if (localContentPreview)
+        {
+            // A local clipboard preview is not an AI answer: only copying the shown text is safe.
+            var copyPreview = new PaletteAction("Copy preview", CopyAnswerAsync, "\uE8C8", "Enter", KeepsPaletteOpen: true);
+            return new(new(new("ai:answer", "Clipboard preview", "", CommandKind.Ai, "\uE8A5", copyPreview.Run,
+                NamedActions: [copyPreview], RecordUsage: false), 1, []));
+        }
         var actions = new PaletteAction[]
         {
             new("Copy answer", CopyAnswerAsync, "\uE8C8", "Enter", KeepsPaletteOpen: true),
@@ -94,6 +107,7 @@ internal sealed partial class CommandPaletteWindow
     }
     private void RenderAnswer()
     {
+        if (RenderContentPreview()) return;
         bool visible = answer.Visible;
         AnswerPane.Visibility = visible && panel is null ? Visibility.Visible : Visibility.Collapsed;
         Results.Visibility = visible && panel is null ? Visibility.Collapsed : Visibility.Visible;

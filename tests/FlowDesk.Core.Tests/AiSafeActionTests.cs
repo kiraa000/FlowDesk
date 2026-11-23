@@ -406,6 +406,38 @@ public sealed class AiSafeActionTests
     }
 
     [Fact]
+    public async Task AThrowingActionDoesNotAbortTheRemainingPlan()
+    {
+        var plan = await PlanAsync(TwoValidActions);
+        var executor = new ThrowingExecutor(AiSafeActionKind.Volume);
+        var outcomes = await plan.ConfirmAsync(executor, () => Catalog, CancellationToken.None);
+        Assert.Equal(2, executor.Count);
+        Assert.Collection(outcomes,
+            first =>
+            {
+                Assert.Equal(AiSafeActionKind.Volume, first.Decision.Action!.Kind);
+                Assert.Equal(AiActionStatus.Failed, first.Status);
+            },
+            second =>
+            {
+                Assert.Equal(AiSafeActionKind.Mute, second.Decision.Action!.Kind);
+                Assert.Equal(AiActionStatus.Succeeded, second.Status);
+            });
+    }
+
+    [Fact]
+    public async Task AnExecutorReportingFailureMarksOnlyThatActionFailedAndContinues()
+    {
+        var plan = await PlanAsync(TwoValidActions);
+        var executor = new ReportingExecutor(AiSafeActionKind.Volume);
+        var outcomes = await plan.ConfirmAsync(executor, () => Catalog, CancellationToken.None);
+        Assert.Equal(2, executor.Count);
+        Assert.Equal(2, outcomes.Count);
+        Assert.Equal(AiActionStatus.Failed, outcomes[0].Status);
+        Assert.Equal(AiActionStatus.Succeeded, outcomes[1].Status);
+    }
+
+    [Fact]
     public void DecisionsAreASnapshotThatMutatingTheOriginalListCannotChange()
     {
         var first = new AiActionDecision(new AiSafeAction(AiSafeActionKind.Volume, "40"), "Volume: 40", null);
@@ -548,22 +580,46 @@ public sealed class AiSafeActionTests
         public int DelayMilliseconds { get; init; }
         public IReadOnlyList<AiSafeAction> Executed { get { lock (gate) return executed.ToArray(); } }
         public int Count { get { lock (gate) return executed.Count; } }
-        public async Task ExecuteAsync(AiSafeAction action, CancellationToken token)
+        public async Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token)
         {
             if (DelayMilliseconds > 0) await Task.Delay(DelayMilliseconds, token);
             else await Task.Yield();
             lock (gate) executed.Add(action);
+            return true;
+        }
+    }
+
+    private sealed class ThrowingExecutor(AiSafeActionKind kind) : IAiActionExecutor
+    {
+        private readonly object gate = new();
+        public int Count { get; private set; }
+        public Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token)
+        {
+            lock (gate) Count++;
+            if (action.Kind == kind) throw new InvalidOperationException("the device failed");
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class ReportingExecutor(AiSafeActionKind kind) : IAiActionExecutor
+    {
+        private readonly object gate = new();
+        public int Count { get; private set; }
+        public Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token)
+        {
+            lock (gate) Count++;
+            return Task.FromResult(action.Kind != kind);
         }
     }
 
     private sealed class CancellingExecutor(CancellationTokenSource cancellation) : IAiActionExecutor
     {
         public int Count;
-        public Task ExecuteAsync(AiSafeAction action, CancellationToken token)
+        public Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token)
         {
             Count++;
             cancellation.Cancel();
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
     }
 
@@ -573,14 +629,14 @@ public sealed class AiSafeActionTests
         private readonly List<AiSafeAction> executed = new();
         public IReadOnlyList<AiSafeAction> Executed { get { lock (gate) return executed.ToArray(); } }
         public int Count { get { lock (gate) return executed.Count; } }
-        public Task ExecuteAsync(AiSafeAction action, CancellationToken token)
+        public Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token)
         {
             lock (gate)
             {
                 executed.Add(action);
                 if (executed.Count == 1) plan.Cancel();
             }
-            return Task.CompletedTask;
+            return Task.FromResult(true);
         }
     }
 }

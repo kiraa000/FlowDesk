@@ -140,7 +140,12 @@ public static class AiSafeActions
     private static string? Scalar(JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.ValueKind switch { JsonValueKind.String => v.GetString(), JsonValueKind.Number => v.GetRawText(), _ => "\0" } : null;
 }
 
-public interface IAiActionExecutor { Task ExecuteAsync(AiSafeAction action, CancellationToken token); }
+public interface IAiActionExecutor { Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token); }
+
+public enum AiActionStatus { Skipped, Succeeded, Failed }
+
+/// <summary>Per-action outcome after a confirmed plan runs; a failure never stops later actions.</summary>
+public sealed record AiActionOutcome(AiActionDecision Decision, AiActionStatus Status, string? Error = null);
 
 /// <summary>A plan is inert data. Only an explicit caller confirmation can execute it, once.</summary>
 public sealed class AiActionPlan(IReadOnlyList<AiActionDecision> decisions)
@@ -148,16 +153,29 @@ public sealed class AiActionPlan(IReadOnlyList<AiActionDecision> decisions)
     private int consumed;
     public IReadOnlyList<AiActionDecision> Decisions { get; } = Array.AsReadOnly(decisions.ToArray());
     public void Cancel() => Interlocked.Exchange(ref consumed, 2);
-    public async Task ConfirmAsync(IAiActionExecutor executor, Func<AiActionCatalog> catalogue, CancellationToken token)
+    public async Task<IReadOnlyList<AiActionOutcome>> ConfirmAsync(IAiActionExecutor executor, Func<AiActionCatalog> catalogue, CancellationToken token)
     {
-        if (Interlocked.CompareExchange(ref consumed, 1, 0) != 0) return;
+        var outcomes = new List<AiActionOutcome>();
+        if (Interlocked.CompareExchange(ref consumed, 1, 0) != 0) return outcomes;
         foreach (var decision in Decisions)
         {
             token.ThrowIfCancellationRequested();
-            if (Volatile.Read(ref consumed) == 2) return;
-            if (decision is { Allowed: true, Action: { } action } && AiSafeActions.IsValid(action, catalogue()))
-                await executor.ExecuteAsync(action, token);
+            if (Volatile.Read(ref consumed) == 2) break;
+            if (decision is not { Allowed: true, Action: { } action } || !AiSafeActions.IsValid(action, catalogue()))
+            {
+                outcomes.Add(new(decision, AiActionStatus.Skipped, decision.Error));
+                continue;
+            }
+            try
+            {
+                bool succeeded = await executor.ExecuteAsync(action, token);
+                outcomes.Add(new(decision, succeeded ? AiActionStatus.Succeeded : AiActionStatus.Failed,
+                    succeeded ? null : "The action could not finish."));
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { outcomes.Add(new(decision, AiActionStatus.Failed, "The action could not finish.")); }
         }
+        return outcomes;
     }
     public static async Task<AiActionPlan> CreateAsync(IAiAnswerProvider provider, string request, AiActionCatalog catalog, CancellationToken token)
     {
