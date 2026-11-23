@@ -59,6 +59,7 @@ internal sealed class SettingsTransferDialogs(FrameworkElement root)
             if (!broken) byId[id] = check;
             if (id == "workspaces" && !broken) workspaces = check;
             if (broken) content.Children.Add(Caution(section.Error!));
+            else if (!string.IsNullOrWhiteSpace(section.Note)) content.Children.Add(Caution(section.Note!));
         }
 
         RadioButtons? mode = null;

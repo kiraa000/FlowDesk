@@ -37,6 +37,7 @@ public sealed class AppServices : ObservableObject, IDisposable
     private CancellationTokenSource? debounce;
     private Task<bool> pending = Task.FromResult(true);
     public bool LastSaveSucceeded { get; private set; } = true;
+    private bool settingsWereSaved = true;
     private string SettingsPath => Path.Combine(Store.Folder, "app-settings.json");
     private bool disposed;
     private bool transferring;
@@ -86,9 +87,14 @@ public sealed class AppServices : ObservableObject, IDisposable
             Windows.GetMonitors(); // Seed shared position-based names before any page builds rows.
             var data = Store.Load(out var recovered);
             AppSettings settings = new();
-            string? warning = recovered is null ? null
-                : "Your data file was damaged; the last good copy was loaded where available. Check your workspaces.";
-            if (!Store.CanSave) warning += " Saving is disabled because the unreadable data file could not be backed up.";
+            string? warning;
+            if (Store.SavedByNewerVersion)
+                warning = JsonStore.NewerVersionMessage; // one notice; the file is kept untouched and reads are read-only
+            else
+                warning = recovered is null ? null
+                    : "Your data file was damaged; the last good copy was loaded where available. Check your workspaces.";
+            if (!Store.CanSave && !Store.SavedByNewerVersion)
+                warning += " Saving is disabled because the unreadable data file could not be backed up.";
             settingsRecovery = new(SettingsPath);
             settings = settingsRecovery.Load(p => AppSettings.FromJson(File.ReadAllText(p)), () => new AppSettings(), out var settingsRecovered);
             if (settingsRecovered is not null)
@@ -99,6 +105,7 @@ public sealed class AppServices : ObservableObject, IDisposable
             return (data, settings, warning);
         });
         Data = loaded.data; Settings = loaded.settings; RecoveryMessage = loaded.warning;
+        settingsWereSaved = settingsRecovery?.CanSave ?? true;
         Hotkeys.SetResizeTouchingWindowsTogether(Settings.ResizeTouchingWindowsTogether);
         Settings.DisabledShortcuts = new FlowDesk.Core.Hotkeys.ShortcutPolicy(Settings.DisabledShortcuts).DisabledIds.ToList();
         Settings.ShortcutOverrides = FlowDesk.Core.Hotkeys.ShortcutRebinding.Normalize(Settings.ShortcutOverrides, message =>
@@ -146,17 +153,14 @@ public sealed class AppServices : ObservableObject, IDisposable
             try
             {
                 token.ThrowIfCancellationRequested();
-                await Task.Run(async () =>
-                {
-                    settingsRecovery?.EnsureCanSave();
-                    await Store.SaveAsync(snapshot);
-                    var tmp = SettingsPath + ".tmp";
-                    await File.WriteAllTextAsync(tmp, settings);
-                    if (File.Exists(SettingsPath)) File.Replace(tmp, SettingsPath, SettingsPath + ".bak", true);
-                    else File.Move(tmp, SettingsPath);
-                });
-                LastSaveSucceeded = true;
-                return true;
+                // Workspace data and settings are independent: a settings file that cannot be written is
+                // skipped and reported by name, without undoing the workspace save.
+                var result = await Task.Run(() => AppStateWriter.SaveAsync(Store, snapshot, SettingsPath, settings, settingsRecovery));
+                LastSaveSucceeded = result.DataSaved;
+                if (!result.SettingsSaved && settingsWereSaved && result.SettingsError is { } settingsError)
+                    SaveFailed?.Invoke(settingsError);
+                settingsWereSaved = result.SettingsSaved;
+                return result.DataSaved;
             }
             finally { writer.Release(); }
         }
