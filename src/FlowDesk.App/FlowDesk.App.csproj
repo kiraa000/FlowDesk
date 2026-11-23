@@ -63,5 +63,8 @@
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\..\third_party\VirtualDesktopAccessor\LICENSE.txt" Link="ThirdPartyLicenses\VirtualDesktopAccessor-LICENSE.txt"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Unicode License V3 for the embedded CLDR/emoji table shipped inside FlowDesk.Core. -->
+    <Content Include="..\..\third_party\Unicode\LICENSE.txt" Link="ThirdPartyLicenses\Unicode-LICENSE.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
