@@ -42,11 +42,11 @@ public sealed class ToolCardViewModel : ObservableObject
     public string IconExeName => Tool.Executable;
     public bool IsInstalling => Installing;
     public bool CanOpen => Installed && owner.Enabled;
-    public bool ShowInstall => !Installed && owner.DetectionCompleted && !NeedsWinget;
-    public bool NeedsWinget => !Installed && owner.DetectionCompleted && !owner.WingetAvailable;
+    public bool ShowInstall => !Installed && owner.DetectionCompleted && !owner.DetectionFailed && !NeedsWinget;
+    public bool NeedsWinget => !Installed && owner.DetectionCompleted && !owner.DetectionFailed && !owner.WingetAvailable;
     public bool CanInstall => owner.Enabled && !owner.InstallBusy && owner.WingetAvailable;
     public string InstallHint => owner.InstallBusy ? "Another installation is pending or running. Wait for it to finish." : "Install from the official winget source";
-    public string Status => Installing ? "Installing…" : Message ?? (Installed ? "Installed" : InstallCompleted ? "Install finished, but the program was not found. Reopen this page to check again." : !owner.DetectionCompleted ? "Checking installation…" : NeedsWinget ? "Install needs App Installer (winget)" : owner.InstallBusy ? "Not installed. Waiting for the other installation." : "Not installed");
+    public string Status => Installing ? "Installing…" : owner.DetectionFailed ? owner.DetectionError : Message ?? (Installed ? "Installed" : InstallCompleted ? "Install finished, but the program was not found. Reopen this page to check again." : !owner.DetectionCompleted ? "Checking installation…" : NeedsWinget ? "Install needs App Installer (winget)" : owner.InstallBusy ? "Not installed. Waiting for the other installation." : "Not installed");
     public IAsyncRelayCommand OpenCommand { get; }
     public IAsyncRelayCommand InstallCommand { get; }
     public IRelayCommand GetWingetCommand { get; }
@@ -71,6 +71,9 @@ public sealed partial class AdvancedViewModel : ObservableObject
     public bool WingetAvailable => wingetPath is not null;
     public bool DetectionCompleted { get; private set; }
     private string? wingetPath;
+    private string? detectionError;
+    public bool DetectionFailed => detectionError is not null;
+    public string DetectionError => detectionError ?? "";
     public bool InstallBusy => installBusy;
     public bool HasActiveInstall => activeInstall is { IsCompleted: false };
     public Func<Task<bool>>? ConfirmEnable { get; set; }
@@ -103,18 +106,22 @@ public sealed partial class AdvancedViewModel : ObservableObject
         {
             var snapshot = await service.DetectAsync();
             if (generation != detectionGeneration) return;
+            detectionError = null;
             wingetPath = snapshot.WingetPath;
             DetectionCompleted = true;
             foreach (var card in Tools) card.ExePath = snapshot.Paths[card.Tool.Id];
+            OnPropertyChanged(nameof(DetectionFailed)); OnPropertyChanged(nameof(DetectionError));
             RefreshCards();
         }
-        catch (Exception ex)
+        catch (Exception)
         {
             if (generation != detectionGeneration) return;
-            foreach (var card in Tools) card.Message = "Could not check installation: " + ex.Message;
+            detectionError = "Could not check installed tools. Try again.";
+            OnPropertyChanged(nameof(DetectionFailed)); OnPropertyChanged(nameof(DetectionError));
             RefreshCards();
         }
     }
+    [RelayCommand] private Task CheckAgainAsync() => RefreshAsync();
     private void RefreshCards() { foreach (var card in Tools) card.Refresh(); }
     internal async Task OpenAsync(ToolCardViewModel card)
     {

@@ -66,18 +66,30 @@ public sealed class AudioOutputService : IAudioOutput
                         token.ThrowIfCancellationRequested();
                         Check(((IPolicyConfig)policy).SetDefaultEndpoint(endpointId, role));
                     }
+                    string?[] readBack = new string?[3];
                     for (int role = 0; role < 3; role++)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (!string.Equals(DefaultId(enumerator, role), endpointId, StringComparison.OrdinalIgnoreCase))
-                            throw new COMException("Audio read-back mismatch", unchecked((int)0x80004005));
+                        readBack[role] = DefaultId(enumerator, role);
                     }
+                    if (!ReadBackSucceeded(endpointId, readBack[0], readBack[1], readBack[2], log))
+                        throw new COMException("Audio console read-back mismatch", unchecked((int)0x80004005));
                     return true;
                 }
                 finally { ContextNativeCall.Release(enumerator); ContextNativeCall.Release(policy); }
             }).ConfigureAwait(false);
         }
         catch (Exception ex) { log(ex); return false; }
+    }
+    // The console role is what the user hears; the other two roles are best effort. A stale read-back
+    // on them is logged once but must not report the whole change as failed.
+    internal static bool ReadBackSucceeded(string endpointId, string? console, string? communications, string? multimedia, Action<Exception> log)
+    {
+        if (!string.Equals(console, endpointId, StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals(communications, endpointId, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(multimedia, endpointId, StringComparison.OrdinalIgnoreCase))
+            log(new COMException("Audio role read-back mismatch; the console default changed.", unchecked((int)0x80004005)));
+        return true;
     }
     private static object Create(string clsid) => Activator.CreateInstance(Type.GetTypeFromCLSID(new(clsid), true)!)!;
     internal async Task<bool?> ReadMuteAsync()

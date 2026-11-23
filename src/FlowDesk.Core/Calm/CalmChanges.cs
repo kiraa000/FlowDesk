@@ -35,7 +35,7 @@ public sealed class CalmChanges(IRegistryAccess registry, ICalmJournalStore stor
         lock (gate)
         {
             if (CalmEvaluator.IsManaged(setting, registry)) throw new InvalidOperationException("Set by a policy on this PC.");
-            if (!calm && searchChoice is null && Journal.Rows.ContainsKey(setting.Id)) { UndoLocked(setting.Id); return; }
+            if (!calm && searchChoice is null && Journal.Rows.TryGetValue(setting.Id, out var originals) && UndoYieldsOn(setting, originals)) { UndoLocked(setting.Id); return; }
             if (setting.SearchChoice && searchChoice is not null && searchChoice is not (0 or 1 or 2)) throw new ArgumentOutOfRangeException(nameof(searchChoice));
             Change(setting.Id, setting.Values.Select(v => (v.Address, RegistryValue.Dword(setting.SearchChoice && searchChoice.HasValue ? searchChoice.Value : calm ? v.Calm : v.On))).ToArray());
         }
@@ -44,7 +44,12 @@ public sealed class CalmChanges(IRegistryAccess registry, ICalmJournalStore stor
     {
         lock (gate)
         {
-            if (enabled && Journal.Rows.ContainsKey(entry.Id)) { UndoLocked(entry.Id); return; }
+            // Undo restores the original exactly (including the timestamp), but only when that original
+            // already is the requested state. Otherwise the user's earlier on/off sequence would turn
+            // the app back off and drop the undo record.
+            if (enabled && Journal.Rows.TryGetValue(entry.Id, out var originals) && originals.Count == 1 &&
+                originals[0].Address == entry.Approval && StartupApprovedCodec.Enabled(originals[0].Previous) == true)
+            { UndoLocked(entry.Id); return; }
             Change(entry.Id, [(entry.Approval, StartupApprovedCodec.Encode(enabled, registry.Read(entry.Approval)))]);
         }
     }
@@ -53,6 +58,12 @@ public sealed class CalmChanges(IRegistryAccess registry, ICalmJournalStore stor
         // Startup apps are deliberately not accepted by this API.
         foreach (var row in readings.Where(r => r.IsFinding)) Apply(row.Setting, true);
     }
+    // A journal row is only a shortcut back to "on" when restoring it really is the on state.
+    // A missing value restores to the Windows default, which is what the evaluator reads.
+    private static bool UndoYieldsOn(CalmSetting setting, List<CalmOriginal> originals) =>
+        originals.Count == setting.Values.Count && setting.Values.All(v =>
+            originals.FirstOrDefault(o => o.Address == v.Address) is { } original &&
+            (original.Previous is null ? v.Default : original.Previous.AsDword()) == v.On);
     private void Change(string id, (RegistryAddress Address, RegistryValue Value)[] writes)
     {
         if (!Journal.Rows.ContainsKey(id))
