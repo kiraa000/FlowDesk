@@ -51,10 +51,13 @@ see the swatch and all three values in the answer pane; a preview copies nothing
 
 ## Emoji and symbols
 
-Search by name, keyword or symbol (e.g. `smile`, `:rocket:`, `→`). The Unicode/CLDR table is embedded and
-loaded lazily on the first search; nothing is fetched at run time. Results are capped at 50. With an empty
-query, pinned/recent items are available subject to the palette's recent-usage ranking (30 recent, 200 pins,
-at most 50 emoji rows).
+Search by name, keyword or symbol (e.g. `smile`, `:rocket:`, `→`). A leading `emoji ` or `:` searches
+emoji and symbols only, with the rest of the text as the query (e.g. `emoji grinning`, `:thumbs`); the Help
+list shows both forms. In a mixed search emoji rows come after app, workspace, setting and FlowDesk rows and
+at most three are shown. Name words match from their start; keywords are whole tags, so `smile` does not
+match the CLDR `Smileys` category. The Unicode/CLDR table is embedded and loaded lazily on the first search;
+nothing is fetched at run time. Results are capped at 50. With an empty query, pinned/recent items are
+available subject to the palette's recent-usage ranking (30 recent, 200 pins, at most 50 emoji rows).
 
 Enter pastes into the window the palette was opened from through the normal clipboard paste path;
 Ctrl+Enter copies. Pin/Unpin keeps the item in the list. Licence: Unicode License V3; the derived table and

@@ -41,6 +41,32 @@ public sealed class EmojiCatalogTests
     }
 
     [Fact]
+    public void SmileSearchMatchesWholeWordsAndKeepsFaceResults()
+    {
+        var results = EmojiCatalog.Shared.Search("smile", 50);
+        Assert.DoesNotContain(results, entry => entry.Name is "ZZZ" or "hole" or "ogre");
+        Assert.Contains(results, entry => entry.Symbol == "😄");
+        Assert.Contains(results, entry => entry.Symbol == "😃");
+        Assert.Contains(results, entry => entry.Symbol == "🙂");
+        Assert.All(results, entry => Assert.True(StartsWord(entry, "smile") || StartsWord(entry, "smiling"), entry.Name));
+    }
+
+    [Fact]
+    public void KeywordsMatchWholeWordsOnly()
+    {
+        // "turn" starts "turnip" and sits inside "saturnine"; neither is a word start.
+        var results = EmojiCatalog.Shared.Search("turn", 50);
+        Assert.DoesNotContain(results, entry => entry.Name is "root vegetable" or "ringed planet");
+    }
+
+    private static bool StartsWord(EmojiEntry entry, string token) =>
+        Words(entry.Name).Any(word => word.StartsWith(token, StringComparison.Ordinal)) ||
+        entry.Keywords.SelectMany(Words).Any(word => word.StartsWith(token, StringComparison.Ordinal));
+
+    private static IEnumerable<string> Words(string value) =>
+        value.Split([' ', '-', '_', ':'], StringSplitOptions.RemoveEmptyEntries).Select(word => word.ToLowerInvariant());
+
+    [Fact]
     public void SearchIsBoundedAndEmptyQueriesDoNotScan()
     {
         var catalog = EmojiCatalog.Shared;

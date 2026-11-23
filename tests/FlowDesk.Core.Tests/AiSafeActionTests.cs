@@ -450,6 +450,30 @@ public sealed class AiSafeActionTests
     }
 
     [Fact]
+    public void ResultSummaryCountsRunsSkipsAndFailures()
+    {
+        var ran = new AiActionOutcome(new AiActionDecision(null, "Volume: 40", null), AiActionStatus.Succeeded);
+        var skipped = new AiActionOutcome(new AiActionDecision(null, "Not allowed", "Unknown action"), AiActionStatus.Skipped);
+        var failed = new AiActionOutcome(new AiActionDecision(null, "Mute: on", null), AiActionStatus.Failed);
+
+        var mixed = AiSafeActions.Summarize([ran, skipped]);
+        Assert.Equal("Safe actions finished: 1 ran, 1 skipped.", mixed.Text);
+        Assert.True(mixed.Warning);
+
+        var success = AiSafeActions.Summarize([ran, ran]);
+        Assert.Equal("Safe actions finished: 2 ran.", success.Text);
+        Assert.False(success.Warning);
+
+        var problem = AiSafeActions.Summarize([ran, failed]);
+        Assert.Equal("Safe actions finished: 1 ran, 1 failed.", problem.Text);
+        Assert.True(problem.Warning);
+
+        var none = AiSafeActions.Summarize([]);
+        Assert.Equal("Safe actions finished.", none.Text);
+        Assert.False(none.Warning);
+    }
+
+    [Fact]
     public void DecisionsAreASnapshotThatMutatingTheOriginalListCannotChange()
     {
         var first = new AiActionDecision(new AiSafeAction(AiSafeActionKind.Volume, "40"), "Volume: 40", null);

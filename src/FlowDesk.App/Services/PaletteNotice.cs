@@ -1,6 +1,8 @@
 namespace FlowDesk.App.Services;
 
-public sealed record PaletteNotice(string Message, bool IsCopied = false)
+public enum NoticeKind { Information, Success, Warning }
+
+public sealed record PaletteNotice(string Message, bool IsCopied = false, NoticeKind Kind = NoticeKind.Warning)
 {
     public TimeSpan? DismissAfter => IsCopied ? TimeSpan.FromSeconds(5) : null;
     public static PaletteNotice Copied(bool pasteFallback) => new(

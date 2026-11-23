@@ -24,7 +24,11 @@ public sealed class OfflineContentSource : ICommandSource
     private const double ToolScore = 20_000;
     private const double ColorScore = 19_000;
     private const double EmojiScore = 3_000;
+    private const double MixedEmojiScore = -1;
     private const double DiscoveryScore = 2_000;
+    private const int MixedEmojiLimit = 3;
+    private const int EmojiOnlyLimit = 20;
+    private const string EmojiPrefix = "emoji ";
 
     private readonly OfflineContentCallbacks callbacks;
     private readonly Func<EmojiCatalog> catalog;
@@ -50,6 +54,16 @@ public sealed class OfflineContentSource : ICommandSource
             yield break;
         }
 
+        // A leading "emoji " or ":" switches the whole palette query to emoji names/keywords only.
+        if (TryEmojiQuery(text, out string emojiText))
+        {
+            var pinnedIds = new HashSet<string>(Snapshot(callbacks.PinnedIds), StringComparer.Ordinal);
+            var only = catalog().Search(emojiText, EmojiOnlyLimit);
+            for (int i = 0; i < only.Count; i++)
+                yield return EmojiRow(only[i], pinnedIds.Contains(only[i].Id), EmojiScore - i);
+            yield break;
+        }
+
         // Tools take the raw query: only the prefix may trim, so the argument keeps the user's trailing whitespace.
         var invocation = DeveloperToolbox.Match(raw);
         if (invocation is not null)
@@ -71,11 +85,29 @@ public sealed class OfflineContentSource : ICommandSource
         foreach (var definition in definitions) yield return DiscoveryRow(definition);
         if (definitions.Count >= 8) yield break;
 
-        var emoji = catalog().Search(text, 20);
+        var emoji = catalog().Search(text, MixedEmojiLimit);
         if (emoji.Count == 0) yield break;
-        var pinnedIds = new HashSet<string>(Snapshot(callbacks.PinnedIds), StringComparer.Ordinal);
+        var emojiPinned = new HashSet<string>(Snapshot(callbacks.PinnedIds), StringComparer.Ordinal);
         for (int i = 0; i < emoji.Count; i++)
-            yield return EmojiRow(emoji[i], pinnedIds.Contains(emoji[i].Id), EmojiScore - i);
+            yield return EmojiRow(emoji[i], emojiPinned.Contains(emoji[i].Id), MixedEmojiScore - i);
+    }
+
+    /// <summary>True for the documented emoji-only query forms; the rest of the text is the search query.</summary>
+    public static bool TryEmojiQuery(string? text, out string query)
+    {
+        string trimmed = (text ?? "").Trim();
+        if (trimmed.StartsWith(EmojiPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            query = trimmed[EmojiPrefix.Length..].Trim();
+            return true;
+        }
+        if (trimmed.Length > 1 && trimmed[0] == ':')
+        {
+            query = trimmed[1..].Trim();
+            return true;
+        }
+        query = trimmed;
+        return false;
     }
 
     private IEnumerable<CommandMatch> HistoryRows(IReadOnlyList<string> pinned, IReadOnlyList<string> recent)

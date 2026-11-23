@@ -73,7 +73,7 @@ internal sealed class PaletteWindowSwitcher(AppServices services, Func<string, T
                 {
                     string? error = await Task.Run(() => PaletteProcessTerminator.End(info.ProcessId, created, Valid));
                     if (error is not null) notify(error);
-                }, "\uE74D", NeedsConfirm: true, ConfirmationPrompt: "End this process? All its windows will close and unsaved work may be lost. Press Enter to confirm.", RequiresEnter: true));
+                }, "\uE74D", NeedsConfirm: true, ConfirmationPrompt: "End this process? Unsaved work may be lost. Press Enter to confirm.", RequiresEnter: true));
             }
             items.Add(new($"window:{hwnd:X}:{owner}", info.Title, subtitle, CommandKind.Window, icon, Switch, Synonyms: name,
                 RecordUsage: false, NamedActions: named));

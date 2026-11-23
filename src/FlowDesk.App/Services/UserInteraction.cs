@@ -4,6 +4,7 @@ using FlowDesk.Core.Capture;
 using FlowDesk.Core.Model;
 using FlowDesk.Core.Restore;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 
@@ -121,8 +122,14 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
             text.Children.Add(Ui.Text(candidate.Item.Name, "BodyStrongTextBlockStyle"));
             string exe = candidate.Window.ExeName + ".exe";
             string desktop = DesktopLabels.For(candidate.Window, currentDesktop);
-            text.Children.Add(Ui.Text(desktop.Length == 0 ? exe : $"{exe} · {desktop}", secondary: true));
-            row.Children.Add(text); list.Items.Add(row);
+            string detail = desktop.Length == 0 ? exe : $"{exe} · {desktop}";
+            text.Children.Add(Ui.Text(detail, secondary: true));
+            row.Children.Add(text);
+            // The ListItem itself needs the name; a child StackPanel leaves the UIA Name empty.
+            var entry = new ListViewItem { Content = row };
+            string label = candidate.Item.Name + ", " + detail;
+            AutomationProperties.SetName(entry, label);
+            list.Items.Add(entry);
         }
         var dialog = Dialog("Pick a running app", list, "Add app");
         dialog.IsPrimaryButtonEnabled = false;

@@ -36,7 +36,8 @@ public sealed class PaletteV2Tests
     {
         PaletteMode entered = PaletteMode.Commands;
         var help = PalettePrefixes.Help(m => m != PaletteMode.Web, m => { entered = m; return Task.CompletedTask; });
-        Assert.Equal(6, help.Count);
+        Assert.Equal(7, help.Count);
+        Assert.Contains(help, row => row.Item.Id == "help:emoji");
         await help[0].Item.Actions[0].Run();
         Assert.Equal(PaletteMode.Windows, entered);
         Assert.Equal(PaletteMode.Windows, PalettePrefixes.Backspace(entered, " "));

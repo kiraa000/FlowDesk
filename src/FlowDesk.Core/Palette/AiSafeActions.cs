@@ -139,6 +139,20 @@ public static class AiSafeActions
     private static string? String(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
     private static bool InvalidMode(JsonElement e) => e.TryGetProperty("mode", out var mode) && mode.ValueKind != JsonValueKind.String;
     private static string? Scalar(JsonElement e, string name) => e.TryGetProperty(name, out var v) ? v.ValueKind switch { JsonValueKind.String => v.GetString(), JsonValueKind.Number => v.GetRawText(), _ => "\0" } : null;
+
+    /// <summary>User-facing result line for a confirmed plan; warning unless every allowed action ran.</summary>
+    public static AiActionSummary Summarize(IReadOnlyList<AiActionOutcome> outcomes)
+    {
+        int ran = outcomes.Count(outcome => outcome.Status == AiActionStatus.Succeeded);
+        int skipped = outcomes.Count(outcome => outcome.Status == AiActionStatus.Skipped);
+        int failed = outcomes.Count(outcome => outcome.Status == AiActionStatus.Failed);
+        var parts = new List<string>(3);
+        if (ran > 0) parts.Add($"{ran} ran");
+        if (skipped > 0) parts.Add($"{skipped} skipped");
+        if (failed > 0) parts.Add($"{failed} failed");
+        string text = parts.Count == 0 ? "Safe actions finished." : "Safe actions finished: " + string.Join(", ", parts) + ".";
+        return new(text, skipped > 0 || failed > 0);
+    }
 }
 
 public interface IAiActionExecutor { Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token); }
@@ -147,6 +161,9 @@ public enum AiActionStatus { Skipped, Succeeded, Failed }
 
 /// <summary>Per-action outcome after a confirmed plan runs; a failure never stops later actions.</summary>
 public sealed record AiActionOutcome(AiActionDecision Decision, AiActionStatus Status, string? Error = null);
+
+/// <summary>Plain result line for a finished plan plus whether the UI should treat it as a warning.</summary>
+public sealed record AiActionSummary(string Text, bool Warning);
 
 /// <summary>A plan is inert data. Only an explicit caller confirmation can execute it, once.</summary>
 public sealed class AiActionPlan(IReadOnlyList<AiActionDecision> decisions)
