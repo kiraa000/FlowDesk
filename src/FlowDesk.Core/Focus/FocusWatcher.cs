@@ -173,7 +173,14 @@ public sealed class FocusWatcher : IDisposable
                 var open = _windows.GetAppWindows();
                 var openHandles = open.Select(w => w.Handle).ToHashSet();
                 foreach (var h in _handled.Keys.Where(h => !openHandles.Contains(h)).ToList()) _handled.Remove(h);
-                foreach (var k in _allowedUntil.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList()) _allowedUntil.Remove(k);
+                foreach (var appKey in _allowedUntil.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList())
+                {
+                    _allowedUntil.Remove(appKey);
+                    // The allowance hid these windows from Act(); forget them so the next check is a fresh
+                    // block that closes and warns again instead of silently minimizing a handled window.
+                    foreach (var h in _handled.Keys.Where(h => open.Any(w => w.Handle == h && w.AppKey == appKey)).ToList())
+                        _handled.Remove(h);
+                }
 
                 foreach (var w in open)
                 {
