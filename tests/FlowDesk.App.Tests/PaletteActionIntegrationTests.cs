@@ -93,9 +93,10 @@ public sealed class PaletteActionIntegrationTests
     {
         string service = Source("Services", "CommandPaletteService.cs");
         string helper = Source("Services", "CommandPaletteService.Personalization.cs");
+        string clipboardSource = Source("Services", "CommandPaletteService.ClipboardV3.cs");
         Assert.Contains("window.ClearClipboard = ClearClipboardHistory;", service);
         Assert.Contains("vm.Settings.ClearClipboardHistory = ClearClipboardHistory;", service);
-        Assert.Contains("ForgetClipboardEntry(e.Id); clipboard.History.Delete(e.Id);", service);
+        Assert.Contains("ForgetClipboardEntry(entry.Id); clipboard.Delete(entry.Id);", clipboardSource);
         Assert.Contains("ForgetClipboardSession();", service);
         Assert.Contains("sessionPins.Clear();", service);
         Assert.Contains("private void ForgetClipboardSession()", helper);
@@ -103,9 +104,17 @@ public sealed class PaletteActionIntegrationTests
         Assert.Contains("sessionPins.RemoveWhere", helper);
         Assert.Contains("private void ForgetClipboardEntry(long id)", helper);
         // History is still snapshotted on the UI thread, never inside the background matcher.
-        int background = service.IndexOf("Task.Run<IReadOnlyList<CommandMatch>>", StringComparison.Ordinal);
-        int before = service.IndexOf("clipboard.History.Snapshot()", StringComparison.Ordinal);
+        int background = clipboardSource.IndexOf("Task.Run<IReadOnlyList<CommandMatch>>", StringComparison.Ordinal);
+        int before = clipboardSource.IndexOf("clipboard.History.Snapshot()", StringComparison.Ordinal);
         Assert.True(before >= 0 && background > before);
+    }
+
+    [Fact]
+    public void ServiceUsesOnlyTheV3ClipboardQuery()
+    {
+        string service = Source("Services", "CommandPaletteService.cs");
+        Assert.DoesNotContain("QueryClipboard(", service);
+        Assert.DoesNotContain("UseClipboardAsync", service);
     }
 
     [Fact]

@@ -14,6 +14,8 @@ internal sealed class PaletteShellIndex : IDisposable
     public CommandIndex Recent { get; } = new();
     public Func<string, Task>? CopyPath { get; set; }
     public Func<PaletteFile, CommandItem>? FileItem { get; set; }
+    public Action<string>? Notify { get; set; }
+    private static readonly CrashLog launchLog = new();
     private readonly BlockingCollection<Action> queue = new(2);
     private readonly List<FileSystemWatcher> watchers = [];
     private readonly Timer timer;
@@ -95,7 +97,7 @@ internal sealed class PaletteShellIndex : IDisposable
                     // Packaged apps need not expose an accessible executable. Do not label the virtual
                     // AppsFolder root as a file location: secondary exists only for real file targets.
                     bool hasPath = !string.IsNullOrWhiteSpace(target) && Path.IsPathFullyQualified(target);
-                    Func<Task> open = () => LaunchAsync(identity), elevate = () => ElevateAsync(hasPath ? target! : identity);
+                    Func<Task> open = () => LaunchAsync(identity, Notify), elevate = () => ElevateAsync(hasPath ? target! : identity);
                     var actions = new List<PaletteAction> { new("Open", open, "\uE8E5", "Enter"), new("Run as administrator", elevate, "\uEA18", "Ctrl+Enter") };
                     if (hasPath)
                     {
@@ -125,14 +127,26 @@ internal sealed class PaletteShellIndex : IDisposable
                 finally { Release(link); }
             }
             return RecentFileCommandSource.Resolve(Directory.EnumerateFiles(folder, "*.lnk").Take(512), Resolve,
-                p => File.Exists(p) || Directory.Exists(p), LaunchAsync, OpenLocationAsync, Log, p => CopyPath?.Invoke(p) ?? Task.CompletedTask)
+                p => File.Exists(p) || Directory.Exists(p), target => LaunchAsync(target, Notify), OpenLocationAsync, Log, p => CopyPath?.Invoke(p) ?? Task.CompletedTask)
                 .Select(i => FileItem?.Invoke(new(i.Synonyms, Directory.Exists(i.Synonyms))) ?? i).ToArray();
         }
         finally { Release(shell); }
     }
-    public static Task LaunchAsync(string target)
+    public static Task LaunchAsync(string target, Action<string>? notify = null)
     {
-        Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }); return Task.CompletedTask;
+        TryStart(() => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }), notify,
+            ex => launchLog.TryWrite(CrashSource.Launch, ex));
+        return Task.CompletedTask;
+    }
+    internal static void TryStart(Func<Process?> start, Action<string>? notify, Action<Win32Exception> log)
+    {
+        try { using var process = start(); }
+        catch (Win32Exception ex)
+        {
+            if (PaletteLaunchRules.FailureMessage(ex.NativeErrorCode) is not { } message) return;
+            log(ex);
+            notify?.Invoke(message);
+        }
     }
     private static Task ElevateAsync(string target)
     {

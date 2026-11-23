@@ -67,7 +67,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         // the fast synchronous batch that the palette publishes first.
         var search = new CommandSearch([
             new WorkspaceCommandSource(() => Volatile.Read(ref workspaces)), new ActionCommandSource(() => Volatile.Read(ref actions)),
-              new AppCommandSource(index.Apps), new SettingsCommandSource(PaletteShellIndex.LaunchAsync),
+              new AppCommandSource(index.Apps), new SettingsCommandSource(target => PaletteShellIndex.LaunchAsync(target, this.notify)),
               new SnapshotCommandSource("Recent files", () => fileSearchEnabled ? index.Recent.Snapshot : []),
               customSource,
               runSource,
@@ -77,7 +77,7 @@ internal sealed partial class CommandPaletteService : IDisposable
              new SnapshotCommandSource("Open windows", () => Volatile.Read(ref openWindows), PaletteMode.Windows),
              new SnapshotCommandSource("System commands", () => Volatile.Read(ref systemCommands)),
              new CalculatorCommandSource(() => calculatorEnabled, CopyAsync),
-             new WebCommandSource(() => Volatile.Read(ref web), PaletteShellIndex.LaunchAsync)
+             new WebCommandSource(() => Volatile.Read(ref web), target => PaletteShellIndex.LaunchAsync(target, this.notify))
         ], usage, (_, ex) => Log(ex), personalization);
         var slowSources = new List<IAsyncCommandSource> { registrySource };
         window = new(new PaletteStreamingSearch(search, slowSources, (_, ex) => Log(ex)), usage, this.notify);
@@ -89,16 +89,17 @@ internal sealed partial class CommandPaletteService : IDisposable
         window.PromoteResults = PromoteResults;
         clipboard = new(window.Handle, ClipboardChanged);
         files = new(usage, CopyAsync, path => clipboard.CopyFile(path), () =>
-        { showMain(); vm.OpenAdvancedFromCalm(); return Task.CompletedTask; }, () => window.Handle, PreviewPathAsync);
+        { showMain(); vm.OpenAdvancedFromCalm(); return Task.CompletedTask; }, () => window.Handle, PreviewPathAsync, notify: this.notify);
         window.ClosePreview = () => services.QuickLook?.ClosePathPreview(window.Handle) == true;
         window.CopyAnswerText = CopyAsync;
         window.AskAgain = AskAiAsync;
-        window.OpenAiChat = () => PaletteShellIndex.LaunchAsync(AiRules.ChatUrl(Volatile.Read(ref ai).Options));
+        window.OpenAiChat = () => PaletteShellIndex.LaunchAsync(AiRules.ChatUrl(Volatile.Read(ref ai).Options), this.notify);
         slowSources.Add(files);
         index.FileItem = files.Item;
         switcher = new(services, CopyAsync, this.notify, window.HidePalette);
-        system = new PaletteWindowsSystem(services);
+        system = new PaletteWindowsSystem(services, this.notify);
         index.CopyPath = CopyAsync;
+        index.Notify = this.notify;
         window.ModeEnabled = ModeEnabled;
         window.ClipboardEnabled = () => clipboard.History.Enabled;
         window.ClipboardQuery = QueryClipboardV3;
@@ -214,42 +215,11 @@ internal sealed partial class CommandPaletteService : IDisposable
         ForgetClipboardSession();
         clipboard.Clear();
     }
-    private Task<IReadOnlyList<CommandMatch>> QueryClipboard(string query, CancellationToken token)
-    {
-        // Snapshot on the UI thread; matching long copied text never blocks typing or capture.
-        var entries = clipboard.History.Enabled ? clipboard.History.Snapshot() : [];
-        return Task.Run<IReadOnlyList<CommandMatch>>(() =>
-        {
-            var matches = new List<CommandMatch>();
-            foreach (var e in entries)
-            {
-                token.ThrowIfCancellationRequested();
-                if (!ClipboardHistory.Matches(e, query)) continue;
-                string title = e.Display.Length > 512 ? e.Display[..512] + "…" : e.Display;
-                var item = new CommandItem("clipboard:" + e.Id, title, e.Subtitle(DateTimeOffset.UtcNow), CommandKind.Clipboard, "\uE8A5",
-                    () => UseClipboardAsync(e, paste: true), () => UseClipboardAsync(e, paste: false), ActionHint: "Paste", RecordUsage: false,
-                    NamedActions: [new("Paste", () => UseClipboardAsync(e, true), "\uE77F", "Enter"),
-                        new("Copy", () => UseClipboardAsync(e, false), "\uE8C8", "Ctrl+Enter"),
-                        new("Delete from history", () => { ForgetClipboardEntry(e.Id); clipboard.History.Delete(e.Id); window.RefreshResults(); return Task.CompletedTask; }, "\uE74D", KeepsPaletteOpen: true)]);
-                matches.Add(new(item, 1, CommandMatcher.Match(item.Title, query, allowFuzzy: false).Highlights));
-            }
-            return matches;
-        }, token);
-    }
     private Task CopyAsync(string text)
     {
         try { clipboard.Copy(text); notifyNotice(PaletteNotice.Copied(pasteFallback: false)); }
         catch { notify("Clipboard is busy. Try again."); }
         return Task.CompletedTask;
-    }
-    private async Task UseClipboardAsync(ClipboardEntry entry, bool paste)
-    {
-        if (disposed || !clipboard.History.Enabled || !clipboard.History.Snapshot().Any(e => e.Id == entry.Id)) return;
-        nint target = capturedTarget; uint process = capturedProcess;
-        try { clipboard.Copy(entry.Text); }
-        catch { notify("Clipboard is busy. Try again."); return; }
-        if (!paste) { notifyNotice(PaletteNotice.Copied(pasteFallback: false)); return; }
-        if (!await ClipboardPaste.TryPasteAsync(target, process, window.Handle)) notifyNotice(PaletteNotice.Copied(pasteFallback: true));
     }
     public void Open() => Toggle(CommandPaletteWindow.Foreground, System.Diagnostics.Stopwatch.GetTimestamp(), onlyOpen: true);
     private void Toggle(nint target, long started, bool onlyOpen = false, PaletteMode mode = PaletteMode.Commands)
@@ -347,7 +317,7 @@ internal sealed partial class CommandPaletteService : IDisposable
             bookmark.Profile.Arguments + " " + CustomCommandRules.Quote(bookmark.Url), false));
         return new(bookmark.Id, bookmark.Title, bookmark.Subtitle, CommandKind.Bookmark, bookmark.Profile.Executable, open,
             Synonyms: bookmark.Url, NamedActions: [new("Open in " + bookmark.Profile.Browser + " · " + bookmark.Profile.Name, open, "\uE774", "Enter"),
-                new("Open in default browser", () => PaletteShellIndex.LaunchAsync(bookmark.Url), "\uE774", "Ctrl+Enter"),
+                new("Open in default browser", () => PaletteShellIndex.LaunchAsync(bookmark.Url, notify), "\uE774", "Ctrl+Enter"),
                 new("Copy URL", () => CopyAsync(bookmark.Url), "\uE8C8")]);
     }
     private async Task PublishAsync(Task<CommandItem[]> load, bool isWindows, long epoch)

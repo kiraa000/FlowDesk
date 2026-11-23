@@ -10,8 +10,10 @@ internal static class CustomCommandExecutor
     {
         try
         {
-            using var process = Process.Start(new ProcessStartInfo(command.Target, command.Arguments)
-            { UseShellExecute = true, Verb = command.RunAsAdmin ? "runas" : "", WindowStyle = ProcessWindowStyle.Normal });
+            var start = new ProcessStartInfo(command.Target, command.Arguments)
+            { UseShellExecute = true, Verb = command.RunAsAdmin ? "runas" : "", WindowStyle = ProcessWindowStyle.Normal };
+            if (!string.IsNullOrEmpty(command.WorkingDirectory)) start.WorkingDirectory = command.WorkingDirectory;
+            using var process = Process.Start(start);
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { }
         return Task.CompletedTask;
