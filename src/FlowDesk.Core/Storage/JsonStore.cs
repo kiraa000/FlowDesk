@@ -34,6 +34,9 @@ public sealed class JsonStore(string? folder = null)
     public string Folder { get; } = folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk");
     public string FilePath => Path.Combine(Folder, "flowdesk.json");
     public bool CanSave => recovery?.CanSave ?? true;
+    public const string NewerVersionMessage = "This data was saved by a newer FlowDesk version. Changes are not saved until you update.";
+    /// <summary>The loaded file came from a newer version; it is kept untouched and saving is disabled.</summary>
+    public bool SavedByNewerVersion => recovery?.LoadedNewerVersion ?? false;
 
     /// <summary>Loads the data; a missing file gives defaults. <paramref name="recoveredFrom"/> is set when the main file was unreadable.</summary>
     public FlowDeskData Load(out string? recoveredFrom)
@@ -46,8 +49,6 @@ public sealed class JsonStore(string? folder = null)
     {
         using var fs = File.OpenRead(path);
         var data = JsonSerializer.Deserialize<FlowDeskData>(fs, Options) ?? throw new InvalidDataException("Empty file");
-        if (data.Version > FlowDeskData.CurrentVersion)
-            throw new InvalidDataException($"File is from a newer FlowDesk (version {data.Version})");
         data.Workspaces ??= [];
         data.Workspaces.RemoveAll(w => w is null);
         data.Focus ??= new();
@@ -59,6 +60,8 @@ public sealed class JsonStore(string? folder = null)
             workspace.Items.RemoveAll(i => i is null);
             foreach (var item in workspace.Items) item.Urls ??= [];
         }
+        // A newer version is not corruption: hand the loaded data back so it can be shown read-only.
+        if (data.Version > FlowDeskData.CurrentVersion) throw new NewerDataVersionException(data);
         return data;
     }
 

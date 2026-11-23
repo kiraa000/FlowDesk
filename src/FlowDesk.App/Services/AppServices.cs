@@ -87,9 +87,14 @@ public sealed class AppServices : ObservableObject, IDisposable
             Windows.GetMonitors(); // Seed shared position-based names before any page builds rows.
             var data = Store.Load(out var recovered);
             AppSettings settings = new();
-            string? warning = recovered is null ? null
-                : "Your data file was damaged; the last good copy was loaded where available. Check your workspaces.";
-            if (!Store.CanSave) warning += " Saving is disabled because the unreadable data file could not be backed up.";
+            string? warning;
+            if (Store.SavedByNewerVersion)
+                warning = JsonStore.NewerVersionMessage; // one notice; the file is kept untouched and reads are read-only
+            else
+                warning = recovered is null ? null
+                    : "Your data file was damaged; the last good copy was loaded where available. Check your workspaces.";
+            if (!Store.CanSave && !Store.SavedByNewerVersion)
+                warning += " Saving is disabled because the unreadable data file could not be backed up.";
             settingsRecovery = new(SettingsPath);
             settings = settingsRecovery.Load(p => AppSettings.FromJson(File.ReadAllText(p)), () => new AppSettings(), out var settingsRecovered);
             if (settingsRecovered is not null)
