@@ -116,7 +116,8 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             // A positive bonus preserves the threshold for a shared single-instance window fallback.
             foreach (var (id, w) in WindowMatcher.Assign(candidates, open, claimed,
                 bonus: (id, w) => (tracker.IsBoundToOtherWorkspace(ws.Id, w) ? 0 : 1000)
-                    + WindowMatcher.DesktopPreference(w, Placement(ws.Items.First(i => i.Id == id)))))
+                    + WindowMatcher.DesktopPreference(w, Placement(ws.Items.First(i => i.Id == id))),
+                tieBreak: (id, w) => WindowMatcher.RectDistance(w, Placement(ws.Items.First(i => i.Id == id)))))
             {
                 matched[id] = w;
                 claimed.Add(w.Handle);
@@ -281,7 +282,12 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         if (opt.Activate && stack.LastOrDefault(i => Placement(i)?.Show != WindowShow.Minimized && CanForeground(matched[i.Id])) is { } top)
             windows.Activate(matched[top.Id].Handle);
 
-        foreach (var (id, w) in matched) tracker.Bind(ws.Id, id, w);
+        foreach (var (id, w) in matched)
+        {
+            // A single-instance window reused from another workspace has one owner: this restore.
+            tracker.UnbindFromOtherWorkspaces(ws.Id, w);
+            tracker.Bind(ws.Id, id, w);
+        }
 
         var ordered = ws.Items.Select(i => results.TryGetValue(i.Id, out var r) ? r : new ItemResult(i.Id, i.Name, ItemOutcome.LaunchedNoWindow)).ToList();
         return new RestoreReport(ordered, DateTime.UtcNow - started);

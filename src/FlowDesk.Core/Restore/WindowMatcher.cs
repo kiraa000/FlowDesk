@@ -119,15 +119,31 @@ public static class WindowMatcher
          .Select(t => t.ToLowerInvariant()).Where(t => t.Length > 1).ToHashSet();
 
     /// <summary>
+    /// "How far is this window from where the item was saved": 0 for the same centre, growing with distance.
+    /// Only meant to break equal scores (same title, same desktop), never to reward a title difference.
+    /// </summary>
+    public static long RectDistance(WindowInfo window, SavedWindow? saved)
+    {
+        if (saved is null) return long.MaxValue;
+        var a = window.NormalRect;
+        var b = saved.Rect;
+        long dx = (long)a.X + a.Width / 2 - ((long)b.X + b.Width / 2);
+        long dy = (long)a.Y + a.Height / 2 - ((long)b.Y + b.Height / 2);
+        return Math.Abs(dx) + Math.Abs(dy);
+    }
+
+    /// <summary>
     /// Assigns windows to items greedily by best score so two items never share a window.
-    /// <paramref name="bonus"/> lets the caller prefer e.g. windows that appeared after a launch.
+    /// <paramref name="bonus"/> lets the caller prefer e.g. windows that appeared after a launch;
+    /// <paramref name="tieBreak"/> (lower wins) only orders pairs whose scores are equal.
     /// </summary>
     public static Dictionary<string, WindowInfo> Assign(
         IReadOnlyList<(string ItemId, MatchSpec Spec)> items,
         IReadOnlyList<WindowInfo> windows,
         ISet<long> claimed,
         Func<string, WindowInfo, int>? bonus = null,
-        Func<string, WindowInfo, bool>? allowed = null)
+        Func<string, WindowInfo, bool>? allowed = null,
+        Func<string, WindowInfo, long>? tieBreak = null)
     {
         var pairs = new List<(int Score, int ItemIdx, WindowInfo W)>();
         for (int i = 0; i < items.Count; i++)
@@ -143,13 +159,17 @@ public static class WindowMatcher
 
         var result = new Dictionary<string, WindowInfo>();
         var used = new HashSet<long>();
-        // Highest score first; ties go to the earlier item, then the frontmost window (list order).
-        foreach (var (_, idx, w) in pairs.OrderByDescending(p => p.Score).ThenBy(p => p.ItemIdx))
+        // Highest score first; ties prefer the window closest to the saved rect, then the earlier item,
+        // then the frontmost window (list order).
+        var ordered = pairs
+            .Select(p => (Pair: p, Tie: tieBreak?.Invoke(items[p.ItemIdx].ItemId, p.W) ?? 0))
+            .OrderByDescending(x => x.Pair.Score).ThenBy(x => x.Tie).ThenBy(x => x.Pair.ItemIdx);
+        foreach (var (pair, _) in ordered)
         {
-            string id = items[idx].ItemId;
-            if (result.ContainsKey(id) || used.Contains(w.Handle)) continue;
-            result[id] = w;
-            used.Add(w.Handle);
+            string id = items[pair.ItemIdx].ItemId;
+            if (result.ContainsKey(id) || used.Contains(pair.W.Handle)) continue;
+            result[id] = pair.W;
+            used.Add(pair.W.Handle);
         }
         return result;
     }

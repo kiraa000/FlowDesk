@@ -327,6 +327,70 @@ public class RestoreTests
         Assert.False(tracker.IsBoundToOtherWorkspace("b", old with { ExePath = @"C:\apps\other.exe" }));
     }
 
+    [Fact]
+    public async Task Same_title_windows_are_kept_by_their_saved_position_not_by_z_order()
+    {
+        const string paint = @"C:\apps\mspaint.exe";
+        const string title = "Untitled - Paint";
+        var capture = new WorkspaceCapture(_sys, _tracker, new NoFolders());
+        var switcher = new WorkspaceSwitcher(_sys, _tracker, capture, _restorer);
+        // B's window is frontmost but sits where B was saved; A's own window is behind it.
+        var bPaint = _sys.Add(paint, title);
+        var aPaint = _sys.Add(paint, title);
+        SetRect(bPaint, new PixelRect(500, 400, 800, 600));
+        SetRect(aPaint, new PixelRect(0, 0, 800, 600));
+        var a = new Workspace { Id = "a", Name = "A", Items = [Build.App(paint, title, new(0, 0, 800, 600))] };
+        var b = new Workspace { Id = "b", Name = "B", Items = [Build.App(paint, title, new(500, 400, 800, 600))] };
+
+        await switcher.SwitchToAsync(a, null);
+
+        Assert.Equal(aPaint.Handle, _tracker.Live(_sys, "a", a.Items[0].Id)!.Handle);
+        Assert.DoesNotContain(bPaint.Handle, _sys.Placed.Select(p => p.Handle));
+
+        await switcher.SwitchToAsync(b, a);
+
+        Assert.Equal(bPaint.Handle, _tracker.Live(_sys, "b", b.Items[0].Id)!.Handle);
+
+        await switcher.SwitchToAsync(a, b);
+
+        Assert.Equal(aPaint.Handle, _tracker.Live(_sys, "a", a.Items[0].Id)!.Handle);
+        Assert.Equal(bPaint.Handle, _tracker.Live(_sys, "b", b.Items[0].Id)!.Handle);
+    }
+
+    [Fact]
+    public async Task A_reused_single_window_moves_ownership_to_the_workspace_that_took_it()
+    {
+        const string paint = @"C:\apps\mspaint.exe";
+        const string title = "Untitled - Paint";
+        var capture = new WorkspaceCapture(_sys, _tracker, new NoFolders());
+        var switcher = new WorkspaceSwitcher(_sys, _tracker, capture, _restorer);
+        var only = _sys.Add(paint, title);
+        var a = new Workspace { Id = "a", Name = "A", Items = [Build.App(paint, title, new(0, 0, 800, 600))] };
+        var b = new Workspace { Id = "b", Name = "B", Items = [Build.App(paint, title, new(500, 400, 800, 600))] };
+
+        await switcher.SwitchToAsync(a, null);
+        Assert.Equal(only.Handle, _tracker.Live(_sys, "a", a.Items[0].Id)!.Handle);
+
+        await switcher.SwitchToAsync(b, a);
+
+        // B had no Paint window of its own, so it reuses A's: only B may own it now.
+        Assert.Equal(only.Handle, _tracker.Live(_sys, "b", b.Items[0].Id)!.Handle);
+        Assert.Null(_tracker.Live(_sys, "a", a.Items[0].Id));
+
+        // A new Paint window appears while B owns the old one; A must take the unowned one.
+        var replacement = _sys.Add(paint, title);
+        await switcher.SwitchToAsync(a, b);
+
+        Assert.Equal(replacement.Handle, _tracker.Live(_sys, "a", a.Items[0].Id)!.Handle);
+        Assert.Equal(only.Handle, _tracker.Live(_sys, "b", b.Items[0].Id)!.Handle);
+    }
+
+    private void SetRect(WindowInfo window, PixelRect rect)
+    {
+        int i = _sys.Windows.FindIndex(w => w.Handle == window.Handle);
+        _sys.Windows[i] = _sys.Windows[i] with { NormalRect = rect };
+    }
+
     private sealed class NoFolders : IFolderPathSource
     {
         public IReadOnlyDictionary<long, string> GetOpenFolders() => new Dictionary<long, string>();
