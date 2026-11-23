@@ -223,6 +223,54 @@ public sealed class OfflineContentSourceTests
     }
 
     [Fact]
+    public void MixedSearchKeepsEmojiBelowCommandsAndShowsAtMostThree()
+    {
+        var callbacks = new Callbacks();
+        var commands = new SnapshotCommandSource("actions", () =>
+        [
+            new("action:focus", "Start Focus", "FlowDesk action", CommandKind.Action, "", () => Task.CompletedTask),
+            new("action:game", "Turn on game mode", "FlowDesk action", CommandKind.Action, "", () => Task.CompletedTask)
+        ]);
+        var search = new CommandSearch([Source(callbacks), commands], new PaletteUsageStore("unused-mixed.json"), (_, _) => { });
+
+        var focus = search.Query("focus");
+        Assert.False(focus[0].Item.Id.StartsWith("emoji:", StringComparison.Ordinal));
+        Assert.Equal("action:focus", focus[0].Item.Id);
+        Assert.InRange(focus.Count(row => row.Item.Id.StartsWith("emoji:", StringComparison.Ordinal)), 0, 3);
+
+        var smile = search.Query("smile");
+        Assert.Equal(3, smile.Count);
+        Assert.All(smile, row => Assert.StartsWith("emoji:", row.Item.Id, StringComparison.Ordinal));
+        callbacks.AssertNoExecution();
+    }
+
+    [Fact]
+    public void EmojiWordAndColonPrefixesSearchEmojiOnly()
+    {
+        var callbacks = new Callbacks();
+        var always = new AlwaysSource();
+        var search = new CommandSearch([Source(callbacks), always], new PaletteUsageStore("unused-prefix.json"), (_, _) => { });
+
+        var grinning = search.Query("emoji grinning");
+        Assert.NotEmpty(grinning);
+        Assert.All(grinning, row => Assert.StartsWith("emoji:", row.Item.Id, StringComparison.Ordinal));
+        Assert.Equal("grinning face", EmojiCatalog.Shared.Find(grinning[0].Item.Id)!.Name);
+
+        var thumbs = search.Query(":thumbs");
+        Assert.NotEmpty(thumbs);
+        Assert.All(thumbs, row => Assert.StartsWith("emoji:", row.Item.Id, StringComparison.Ordinal));
+        Assert.Equal("👍", EmojiCatalog.Shared.Find(thumbs[0].Item.Id)!.Symbol);
+        callbacks.AssertNoExecution();
+    }
+
+    private sealed class AlwaysSource : ICommandSource
+    {
+        public string Name => "always";
+        public IEnumerable<CommandMatch> Query(string query) =>
+            [new(new("app:always", "Always here", "App", CommandKind.App, "", () => Task.CompletedTask), 500, [])];
+    }
+
+    [Fact]
     public void SourceBoundsQueriesAndUsesActionKindEverywhere()
     {
         var callbacks = new Callbacks();

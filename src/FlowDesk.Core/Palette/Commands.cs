@@ -102,6 +102,8 @@ public sealed class CommandSearch(IEnumerable<ICommandSource> sources, PaletteUs
             .ThenBy(r => PaletteResultMerge.Group(r.Match, mode)).ThenByDescending(r => r.Match.Score)
             .ThenBy(r => Priority(r.Match.Item.Kind)).ThenBy(r => r.Match.Item.Title, StringComparer.OrdinalIgnoreCase)
             .Select(r => r.Match).ToArray();
+        if (OfflineContentSource.TryEmojiQuery(trimmed, out _))
+            ranked = ranked.Where(match => match.Item.Id.StartsWith("emoji:", StringComparison.Ordinal)).ToArray();
         return ranked.Length > 80 && (ranked[^1].Score == WebSearch.FallbackScore || ranked[^1].Item.Kind == CommandKind.Ai)
             ? [.. ranked.Take(79), ranked[^1]] : ranked.Take(80).ToArray();
     }

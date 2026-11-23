@@ -155,10 +155,10 @@ public sealed class PaletteActionIntegrationTests
         try
         {
             PalettePrefixes.RegistryAvailable = null;
-            Assert.Equal(6, PalettePrefixes.Help(m => m != PaletteMode.Web, _ => Task.CompletedTask).Count);
+            Assert.Equal(7, PalettePrefixes.Help(m => m != PaletteMode.Web, _ => Task.CompletedTask).Count);
             PalettePrefixes.RegistryAvailable = static () => true;
             var rows = PalettePrefixes.Help(m => m != PaletteMode.Web, _ => Task.CompletedTask);
-            Assert.Equal(7, rows.Count);
+            Assert.Equal(8, rows.Count);
             Assert.Equal("help:registry", rows[^1].Item.Id);
             Assert.Contains("reg HKCU", rows[^1].Item.Subtitle);
         }

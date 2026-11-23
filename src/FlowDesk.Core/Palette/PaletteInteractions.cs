@@ -36,6 +36,9 @@ public static class PalettePrefixes
     {
         var rows = All.Where(p => enabled(p.Mode)).Select(p => new CommandMatch(new("prefix:" + p.Mode, p.Label + " · " + p.Prefix.TrimEnd(),
             p.Description, CommandKind.Help, "\uE897", () => enter(p.Mode), ActionHint: "Enter mode", KeepsPaletteOpen: true, RecordUsage: false), 1, [])).ToList();
+        if (enabled(PaletteMode.Commands))
+            rows.Add(new(new("help:emoji", "Emoji · emoji or :", "Type emoji grin or :grin in Commands to search emoji and symbols",
+                CommandKind.Help, "\uE76E", () => enter(PaletteMode.Commands), ActionHint: "Enter mode", KeepsPaletteOpen: true, RecordUsage: false), 1, []));
         if (enabled(PaletteMode.Commands) && RegistryAvailable?.Invoke() == true)
             rows.Add(new(new("help:registry", "Registry · reg", "Type reg HKCU\\Software\\Microsoft in Commands to find keys (read-only)",
                 CommandKind.Help, "\uE8B7", () => enter(PaletteMode.Commands), ActionHint: "Enter mode", KeepsPaletteOpen: true, RecordUsage: false), 1, []));

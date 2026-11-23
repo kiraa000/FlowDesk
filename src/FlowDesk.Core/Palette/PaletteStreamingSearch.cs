@@ -23,7 +23,7 @@ public sealed class PaletteStreamingSearch(CommandSearch synchronous, IEnumerabl
         {
         var initial = await Task.Run(() => synchronous.Query(query, token, mode), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        yield return PaletteResultMerge.Merge(initial, mode);
+        yield return KeepQueryResults(PaletteResultMerge.Merge(initial, mode));
         var batches = new List<IReadOnlyList<CommandMatch>> { initial };
         var pending = asynchronous.Where(s => s.Supports(mode)).Select(ReadAsync).ToList();
         while (pending.Count > 0)
@@ -33,8 +33,13 @@ public sealed class PaletteStreamingSearch(CommandSearch synchronous, IEnumerabl
             var batch = await completed.ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             batches.Add(batch);
-            yield return PaletteResultMerge.Merge(batches.SelectMany(b => b), mode);
+            yield return KeepQueryResults(PaletteResultMerge.Merge(batches.SelectMany(b => b), mode));
         }
+
+        IReadOnlyList<CommandMatch> KeepQueryResults(IReadOnlyList<CommandMatch> rows) =>
+            OfflineContentSource.TryEmojiQuery(query, out _)
+                ? rows.Where(match => match.Item.Id.StartsWith("emoji:", StringComparison.Ordinal)).ToArray()
+                : rows;
 
         async Task<IReadOnlyList<CommandMatch>> ReadAsync(IAsyncCommandSource source)
         {

@@ -19,7 +19,7 @@ public sealed class EmojiCatalog
     public const int MaxResults = 50;
     private const string ResourceName = "FlowDesk.Core.Palette.UnicodeEmoji.tsv";
 
-    private sealed record Indexed(EmojiEntry Entry, string Name, string Haystack);
+    private sealed record Indexed(EmojiEntry Entry, string Name, string[] NameWords, string[] KeywordWords);
 
     private static readonly Lazy<EmojiCatalog> shared = new(LoadEmbedded, LazyThreadSafetyMode.ExecutionAndPublication);
 
@@ -73,28 +73,32 @@ public sealed class EmojiCatalog
         string folded = Fold(query);
         if (folded.Length == 0) return [];
         string[] tokens = folded.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var matches = new List<(Indexed Item, int Score, int NameLength)>();
-        foreach (var item in entries)
+        var matches = new List<(Indexed Item, int Score, int Order)>();
+        for (int index = 0; index < entries.Length; index++)
         {
+            var item = entries[index];
             int score = 0;
             if (item.Name == folded) score = 9_000;
             else if (item.Name.StartsWith(folded, StringComparison.Ordinal)) score = 8_000;
             else if (item.Name.Contains(folded, StringComparison.Ordinal)) score = 7_000;
             else
             {
-                bool allTokens = true;
+                // Keywords are whole tags; name words may be typed partially. Neither matches inside a word.
+                bool allName = true, all = true;
                 foreach (string token in tokens)
                 {
-                    if (!item.Haystack.Contains(token, StringComparison.Ordinal)) { allTokens = false; break; }
+                    bool inName = item.NameWords.Any(word => word.StartsWith(token, StringComparison.Ordinal));
+                    bool inKeyword = item.KeywordWords.Contains(token, StringComparer.Ordinal);
+                    if (!inName) allName = false;
+                    if (!inName && !inKeyword) { all = false; break; }
                 }
-                if (allTokens) score = 4_000 + Math.Min(900, tokens.Length * 100);
+                if (all) score = (allName ? 6_000 : 4_000) + Math.Min(900, tokens.Length * 100);
             }
-            if (score > 0) matches.Add((item, score, item.Entry.Name.Length));
+            if (score > 0) matches.Add((item, score, index));
             if (matches.Count >= 4_000) break; // hard bound even if the table grows
         }
-        matches.Sort((a, b) => a.Score != b.Score ? b.Score.CompareTo(a.Score) :
-            a.NameLength != b.NameLength ? a.NameLength.CompareTo(b.NameLength) :
-            string.CompareOrdinal(a.Item.Entry.Name, b.Item.Entry.Name));
+        // Equal scores keep the bundled table's order, so "grinning face" stays ahead of "grinning cat".
+        matches.Sort((a, b) => a.Score != b.Score ? b.Score.CompareTo(a.Score) : a.Order.CompareTo(b.Order));
         int take = Math.Min(Math.Min(limit, MaxResults), matches.Count);
         var result = new EmojiEntry[take];
         for (int i = 0; i < take; i++) result[i] = matches[i].Item.Entry;
@@ -137,7 +141,8 @@ public sealed class EmojiCatalog
                     ? parts[2].Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     : [];
                 var entry = new EmojiEntry(symbol, name, keywords);
-                var indexed = new Indexed(entry, Fold(name), Fold(name + " " + string.Join(' ', keywords)));
+                string foldedName = Fold(name);
+                var indexed = new Indexed(entry, foldedName, Words(foldedName), Words(Fold(string.Join(' ', keywords))));
                 next.Add(indexed);
                 ids.TryAdd(entry.Id, entry);
                 symbols.Add(symbol, entry);
@@ -152,6 +157,8 @@ public sealed class EmojiCatalog
     }
 
     private static string WithoutVariation(string symbol) => symbol.Replace("\uFE0F", "").Replace("\uFE0E", "");
+
+    private static string[] Words(string folded) => folded.Split(' ', StringSplitOptions.RemoveEmptyEntries);
 
     private static string Fold(string value)
     {
