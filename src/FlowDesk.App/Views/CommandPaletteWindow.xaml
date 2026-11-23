@@ -1,6 +1,7 @@
 <Window x:Class="FlowDesk.App.Views.CommandPaletteWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:services="using:FlowDesk.App.Services">
     <!-- Size, placement, theme and behaviour live in CommandPaletteWindow.xaml.cs.
          At 640 x 564 this is 44 search + a 24 px prefix-hint row + up to 416 results + a 32 px footer,
          on the 4 px grid. -->
@@ -131,15 +132,17 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <!-- Glyph first so the real app icon, once loaded, covers it. -->
+                                        <!-- The glyph is a labelled fallback; it hides once the real app icon loads. -->
                                         <Grid Grid.Column="0" Width="24" Height="24" VerticalAlignment="Center">
-                                            <FontIcon Glyph="{Binding Glyph}"
-                                                      Visibility="{Binding IconFallbackVisibility}"
+                                            <FontIcon x:Name="ResultIconFallback" Glyph="{Binding Glyph}"
                                                       FontSize="20"
                                                       HorizontalAlignment="Center"
                                                       VerticalAlignment="Center"
                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            <Image Source="{Binding IconSource}"
+                                            <Image services:IconSource.Path="{Binding IconPath}"
+                                                   services:IconSource.ExeName="{Binding IconExeName}"
+                                                   services:IconSource.Aumid="{Binding IconAumid}"
+                                                   services:IconSource.Fallback="{Binding ElementName=ResultIconFallback}"
                                                    Width="24" Height="24"
                                                    Stretch="Uniform"
                                                    HorizontalAlignment="Center"

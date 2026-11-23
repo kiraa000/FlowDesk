@@ -108,6 +108,8 @@ public sealed class CalmStartupRow : ObservableObject
     public StartupEntry Entry { get; private set; }
     public string Name => Entry.Name;
     public string Command => Entry.Command;
+    public string IconPath => IconIdentity(Entry.Command).Path;
+    public string IconExeName => IconIdentity(Entry.Command).Name;
     public string Caption => Entry.Enabled is null ? "Custom startup state — open Windows Settings" : "Takes effect at next sign-in";
     public bool CanChange => Entry.Enabled is not null;
     public bool HasUndo { get; private set; }
@@ -133,10 +135,29 @@ public sealed class CalmStartupRow : ObservableObject
         ChangeCommand = new AsyncRelayCommand(() => change(this, false), AsyncRelayCommandOptions.AllowConcurrentExecutions);
         UndoCommand = new AsyncRelayCommand(() => change(this, true), AsyncRelayCommandOptions.AllowConcurrentExecutions);
     }
+    internal static (string Path, string Name) IconIdentity(string command)
+    {
+        string text = command.Trim(), token;
+        if (text.StartsWith('"'))
+        {
+            int end = text.IndexOf('"', 1);
+            token = end > 1 ? text[1..end] : "";
+        }
+        else
+        {
+            int space = text.IndexOf(' ');
+            token = space < 0 ? text : text[..space];
+        }
+        // Registry commands commonly use %ProgramFiles%; expand before deciding whether a real path exists.
+        string expanded = Environment.ExpandEnvironmentVariables(token);
+        string name = Path.GetFileNameWithoutExtension(expanded);
+        return Path.IsPathFullyQualified(expanded) ? (expanded, name) : ("", name);
+    }
     public void Update(StartupEntry entry, bool undo)
     {
         if (entry.Id != Entry.Id) throw new ArgumentException("Cannot change row identity.", nameof(entry));
         Entry = entry; HasUndo = undo; isOn = entry.Enabled == true;
+        OnPropertyChanged(nameof(IconPath)); OnPropertyChanged(nameof(IconExeName));
         OnPropertyChanged(string.Empty);
     }
 }

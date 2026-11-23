@@ -27,6 +27,8 @@ public partial class LayoutWindow(string name, WindowInfo window) : ObservableOb
     [ObservableProperty] public partial bool IsSelected { get; set; } = true;
     public string Detail => Window.Title;
     public string ExePath => Window.ExePath;
+    public string ExeName => Window.ExeName;
+    public string Aumid => Window.Aumid ?? "";
     public override string ToString() => Name;
 }
 

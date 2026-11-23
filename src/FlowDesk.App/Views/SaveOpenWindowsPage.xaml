@@ -46,10 +46,13 @@
                                         </Grid.ColumnDefinitions>
                                         <Grid Grid.Column="0" Width="24" Height="24"
                                               VerticalAlignment="Center">
-                                            <FontIcon Glyph="{Binding Glyph}" FontSize="16"
+                                            <FontIcon x:Name="WindowIconFallback" Glyph="{Binding Glyph}" FontSize="16"
                                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             <Image services:IconSource.Path="{Binding ExePath}"
+                                                   services:IconSource.ExeName="{Binding ExeName}"
+                                                   services:IconSource.Aumid="{Binding Aumid}"
+                                                   services:IconSource.Fallback="{Binding ElementName=WindowIconFallback}"
                                                    Width="24" Height="24" />
                                         </Grid>
                                         <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">

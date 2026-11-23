@@ -240,10 +240,13 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <Grid Grid.Column="0" Width="32" Height="32">
-                                    <FontIcon Glyph="{Binding Glyph}"
+                                    <FontIcon x:Name="ItemIconFallback" Glyph="{Binding Glyph}"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    <Image services:IconSource.Path="{Binding ExePath}"
+                                    <Image services:IconSource.Path="{Binding IconPath}"
+                                           services:IconSource.ExeName="{Binding ExeName}"
+                                           services:IconSource.Aumid="{Binding Aumid}"
+                                           services:IconSource.Fallback="{Binding ElementName=ItemIconFallback}"
                                            Width="24" Height="24" />
                                 </Grid>
                                 <StackPanel Grid.Column="1" Spacing="4">

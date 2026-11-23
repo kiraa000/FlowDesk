@@ -63,6 +63,7 @@ public partial class AppViewModels : ObservableObject
     [ObservableProperty] public partial StatusKind StatusKind { get; set; }
     [ObservableProperty] public partial bool HasReport { get; set; }
     private RestoreReport? report;
+    private IReadOnlyList<WorkspaceItem> reportItems = [];
     private WorkspaceViewModel? activeWorkspace;
     private string? lastAutoSaveError;
     private AppPage currentPage = AppPage.Workspaces;
@@ -380,6 +381,7 @@ public partial class AppViewModels : ObservableObject
             var afterContext = await contexts.ApplyAsync(target.Context, beforeRestore: false);
             restoreReport = restoreReport with { Context = [.. beforeContext, .. afterContext] };
             report = restoreReport;
+            reportItems = target.Items;
             workspace.Model.LastUsed = target.LastUsed;
             // The core switch succeeded: keep startup identity consistent even if reading the baseline below fails.
             Services.Settings.ActiveWorkspaceId = workspace.Model.Id;
@@ -439,7 +441,7 @@ public partial class AppViewModels : ObservableObject
     [RelayCommand]
     private async Task ShowReportAsync()
     {
-        if (report is not null) await Ui.ShowReportAsync(report);
+        if (report is not null) await Ui.ShowReportAsync(report, reportItems);
     }
     private sealed class UiProgress(IUserInteraction ui, Action<ItemResult> receive) : IProgress<ItemResult>
     {
