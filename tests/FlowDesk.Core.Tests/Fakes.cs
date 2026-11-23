@@ -16,6 +16,8 @@ internal sealed class FakeWindowSystem : IWindowSystem
     public List<long> Minimized { get; } = [];
     public List<long> Fronted { get; } = [];
     public long? Activated { get; private set; }
+    /// <summary>When set, <see cref="GetAppWindows"/> throws it (simulates an interop failure).</summary>
+    public Exception? GetAppWindowsFailure { get; set; }
     public HashSet<long> Denied { get; } = [];
     /// <summary>Windows whose native placement returns <see cref="PlaceOutcome.Failed"/> (not access denied).</summary>
     public HashSet<long> Failed { get; } = [];
@@ -43,7 +45,11 @@ internal sealed class FakeWindowSystem : IWindowSystem
     public IReadOnlyList<WindowInfo> GetAllAppWindows() => Windows.ToList();
 
     /// <summary>Current virtual desktop only, like the real Alt-Tab list.</summary>
-    public IReadOnlyList<WindowInfo> GetAppWindows() => Windows.Where(w => w.IsOnCurrentDesktop != false).ToList();
+    public IReadOnlyList<WindowInfo> GetAppWindows()
+    {
+        if (GetAppWindowsFailure is { } failure) throw failure;
+        return Windows.Where(w => w.IsOnCurrentDesktop != false).ToList();
+    }
     public WindowInfo? Get(long handle) => Windows.FirstOrDefault(w => w.Handle == handle);
     public bool IsAlive(long handle) => Windows.Any(w => w.Handle == handle);
     public IReadOnlyList<MonitorInfo> GetMonitors() => Monitors;
