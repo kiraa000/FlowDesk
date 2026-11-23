@@ -192,6 +192,11 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     internal async Task<bool> TryStartFromHotCornerAsync(Func<bool> stillAllowed)
     {
         if (owner.IsBusy || !stillAllowed()) return false;
+        if (!CanStart)
+        {
+            if (StartDisabledReason.Length > 0) owner.ShowStatus(StartDisabledReason);
+            return false;
+        }
         bool started = false;
         await owner.ExecuteAsync(async () =>
         {

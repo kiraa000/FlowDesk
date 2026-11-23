@@ -7,6 +7,20 @@ public sealed class FocusFixWiringTests
         new[] { AppContext.BaseDirectory, "AppSources" }.Concat(path).ToArray()));
 
     [Fact]
+    public void Hot_corner_start_refuses_an_empty_rule_set_with_the_page_reason()
+    {
+        var vm = Source("ViewModels", "FocusViewModel.cs");
+        var start = vm.IndexOf("internal async Task<bool> TryStartFromHotCornerAsync", StringComparison.Ordinal);
+        Assert.True(start >= 0, "TryStartFromHotCornerAsync not found");
+        var body = vm[start..vm.IndexOf("[RelayCommand] private async Task PauseAsync", start, StringComparison.Ordinal)];
+        int guard = body.IndexOf("if (!CanStart)", StringComparison.Ordinal);
+        Assert.True(guard >= 0, "the hot-corner start does not check CanStart");
+        Assert.Contains("owner.ShowStatus(StartDisabledReason)", body);
+        Assert.True(guard < body.IndexOf("owner.ExecuteAsync", StringComparison.Ordinal),
+            "the CanStart guard must run before the session starts");
+    }
+
+    [Fact]
     public void Focus_timer_errors_use_the_app_log_path()
     {
         var services = Source("Services", "AppServices.cs");
