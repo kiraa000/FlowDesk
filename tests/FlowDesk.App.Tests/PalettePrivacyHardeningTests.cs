@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using FlowDesk.App.Services;
+using FlowDesk.Core.Palette;
 
 namespace FlowDesk.App.Tests;
 
@@ -74,6 +76,18 @@ public sealed class PalettePrivacyHardeningTests
         // A snippet that expands {clipboard} must not read marked clipboard content, even on paste.
         Assert.Contains("ClipboardTextReader.ReadForSnippet()", run);
         Assert.DoesNotContain("ClipboardTextReader.ReadExplicit", run);
+    }
+
+    [Fact]
+    public void ExpansionReadsUseTheSnippetBoundSoClipboardTextIsNotReplacedWithSpaces()
+    {
+        // The AI preview needs an explicit over-limit value at 24,000; {clipboard} expansion is bounded at 32,000.
+        Assert.Equal(AiTextSubmission.MaxCharacters, ClipboardTextReader.MaxCharacters(automatic: false));
+        Assert.Equal(SnippetExpander.MaxExpandedLength, ClipboardTextReader.MaxCharacters(automatic: true));
+
+        string reader = Source("Services", "ClipboardTextReader.cs");
+        Assert.Contains("int limit = MaxCharacters(respectPrivacy);", reader);
+        Assert.Contains("new string(' ', limit + 1)", reader);
     }
 
     [Fact]
