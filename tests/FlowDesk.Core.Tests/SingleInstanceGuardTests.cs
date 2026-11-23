@@ -17,21 +17,36 @@ public sealed class SingleInstanceGuardTests
         => Assert.Equal(@"Local\FlowDesk-S-1-5-21-1-single", SingleInstanceGuard.MutexName("S-1-5-21-1"));
 
     [Fact]
-    public async Task SecondOwnerInTheSameProcessFailsUntilTheFirstReleases()
+    public async Task SecondOwnerOnAnotherThreadFailsUntilTheFirstReleases()
     {
         string name = SingleInstanceGuard.MutexName("test-" + Guid.NewGuid().ToString("N"));
-        using var first = SingleInstanceGuard.TryEnter(name);
-        Assert.NotNull(first);
-        Assert.True(await Task.Run(() =>
+        using var ownerReady = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        SingleInstanceLock? first = null;
+        var owner = new Thread(() =>
         {
-            using var second = SingleInstanceGuard.TryEnter(name);
-            return second is null;
-        }));
-        first!.Dispose();
-        Assert.True(await Task.Run(() =>
+            first = SingleInstanceGuard.TryEnter(name);
+            ownerReady.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+            first?.Dispose(); // a mutex must be released by the thread that owns it
+        }) { IsBackground = true };
+        owner.Start();
+        try
         {
-            using var released = SingleInstanceGuard.TryEnter(name);
-            return released is not null;
-        }));
+            Assert.True(ownerReady.Wait(TimeSpan.FromSeconds(10)));
+            Assert.NotNull(first);
+            Assert.True(await Task.Run(() =>
+            {
+                using var second = SingleInstanceGuard.TryEnter(name);
+                return second is null;
+            }));
+        }
+        finally
+        {
+            release.Set();
+            owner.Join(TimeSpan.FromSeconds(10));
+        }
+        using var released = SingleInstanceGuard.TryEnter(name);
+        Assert.NotNull(released);
     }
 }
