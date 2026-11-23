@@ -43,7 +43,8 @@ public static class SettingsTransfer
         "PaletteEdgeBookmarks", "PaletteChromeBookmarks", "PaletteFirefoxBookmarks", "PaletteCalculatorEnabled", "PaletteSystemEnabled",
         "PaletteWebEnabled", "PaletteWebFallback", "PaletteWebEngine", "PaletteWebTemplate", "HotCornersEnabled", "HotCornerTopLeft",
         "HotCornerTopRight", "HotCornerBottomLeft", "HotCornerBottomRight", "TerminalProgram"];
-    private static readonly string[] AiAllowed = ["Provider", "BaseUrl", "Model", "ShowFallback"];
+    private static readonly string[] AiAllowed = ["Provider", "BaseUrl", "Model", "ShowFallback",
+        "AnthropicModel", "OpenAICompatibleModel", "OpenRouterModel", "DeepSeekModel"];
     private static JsonObject Object<T>(T value) => JsonSerializer.SerializeToNode(value, ExportOptions)!.AsObject();
     private static T Copy<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, JsonStore.Options), JsonStore.Options)!;
     private static JsonObject Filter(JsonObject source)
@@ -152,7 +153,7 @@ public static class SettingsTransfer
                 if (value.Theme is not ("System" or "Light" or "Dark") || value.DisabledShortcuts is null || value.ShortcutOverrides is null || value.Ai is null ||
                     !Enum.IsDefined(value.PaletteWebEngine) || !Enum.IsDefined(value.Ai.Provider) || value.TerminalProgram is null || value.PaletteWebTemplate is null ||
                     !Enum.IsDefined(value.HotCornerTopLeft) || !Enum.IsDefined(value.HotCornerTopRight) || !Enum.IsDefined(value.HotCornerBottomLeft) || !Enum.IsDefined(value.HotCornerBottomRight) ||
-                    AiRules.Validate(value.Ai with { Provider = AiProviderKind.OpenAICompatible }) is not null) throw new JsonException();
+                    AiRules.Validate(value.Ai with { Provider = AiProviderKind.OpenAICompatible, Model = value.Ai.Model }) is not null) throw new JsonException();
                 preview.Settings = safe; int changes = value.ShortcutOverrides.Count + value.DisabledShortcuts.Count; return changes == 0 ? "Settings and shortcuts" : "Settings and " + CountText.Format(changes, "shortcut change");
             });
             Read("customCommands", node =>
@@ -216,7 +217,20 @@ public static class SettingsTransfer
             settings.LastUpdateCheck = local.LastUpdateCheck;
             if (settings.Ai.Provider != local.Ai.Provider || settings.Ai.BaseUrl != local.Ai.BaseUrl)
                 warnings.Add("AI endpoint was not imported; set it in Settings if you want it");
-            settings.Ai = settings.Ai with { Provider = local.Ai.Provider, BaseUrl = local.Ai.BaseUrl };
+            var importedAi = settings.Ai;
+            var aiFields = importedSettings["Ai"] as JsonObject;
+            bool HasModel(string name, AiProviderKind provider) => aiFields?.ContainsKey(name) == true ||
+                (aiFields?.ContainsKey("Model") == true && importedAi.Provider == provider);
+            // Import only fields actually supplied. Legacy Model belongs to the source provider,
+            // never the locally selected one; omitted provider models stay local.
+            settings.Ai = local.Ai with
+            {
+                ShowFallback = aiFields?.ContainsKey("ShowFallback") == true ? importedAi.ShowFallback : local.Ai.ShowFallback,
+                AnthropicModel = HasModel("AnthropicModel", AiProviderKind.Anthropic) ? importedAi.AnthropicModel : local.Ai.AnthropicModel,
+                OpenAICompatibleModel = HasModel("OpenAICompatibleModel", AiProviderKind.OpenAICompatible) ? importedAi.OpenAICompatibleModel : local.Ai.OpenAICompatibleModel,
+                OpenRouterModel = HasModel("OpenRouterModel", AiProviderKind.OpenRouter) ? importedAi.OpenRouterModel : local.Ai.OpenRouterModel,
+                DeepSeekModel = HasModel("DeepSeekModel", AiProviderKind.DeepSeek) ? importedAi.DeepSeekModel : local.Ai.DeepSeekModel
+            };
             settings.LaunchTimeoutSeconds = AppSettings.ClampLaunchTimeout(settings.LaunchTimeoutSeconds);
             settings.DisabledShortcuts = new ShortcutPolicy(settings.DisabledShortcuts).DisabledIds.ToList();
             settings.ShortcutOverrides = ResolveShortcuts(importedSettings["ShortcutOverrides"] as JsonObject ?? Object(settings)["ShortcutOverrides"] as JsonObject, settings, warnings);

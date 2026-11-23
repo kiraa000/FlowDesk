@@ -38,6 +38,57 @@ public sealed class PaletteAiCredentialTests
         Assert.Contains("AnswerBody.Focus(FocusState.Programmatic)", window);
         Assert.DoesNotContain("WebView", markup);
     }
+    [Fact] public void EveryProviderUsesItsOwnCredentialTargetAndNeverMixesKeys()
+    {
+        var backend = new KeyedBackend(); var store = new AiCredentialStore(backend);
+        foreach (var provider in Enum.GetValues<AiProviderKind>())
+        {
+            Assert.Equal("FlowDesk/ai/" + provider, AiCredentialStore.Target(provider));
+            store.Save(provider, "key-" + provider);
+        }
+        Assert.Equal(4, backend.Values.Count);
+        Assert.Contains("FlowDesk/ai/OpenRouter", backend.Values.Keys); Assert.Contains("FlowDesk/ai/DeepSeek", backend.Values.Keys);
+        foreach (var provider in Enum.GetValues<AiProviderKind>()) Assert.Equal("key-" + provider, store.Read(provider));
+        store.Remove(AiProviderKind.OpenRouter);
+        Assert.Null(store.Read(AiProviderKind.OpenRouter)); Assert.Equal("key-DeepSeek", store.Read(AiProviderKind.DeepSeek));
+        Assert.Equal("key-Anthropic", store.Read(AiProviderKind.Anthropic));
+        Assert.Throws<ArgumentException>(() => AiCredentialStore.Target((AiProviderKind)99));
+        Assert.DoesNotContain("key-", store.ToString());
+    }
+
+    [Fact] public void SettingsMigrateLegacyModelPerProviderAndWriteNoKeyFields()
+    {
+        var settings = AppSettings.FromJson("{\"Ai\":{\"Provider\":\"DeepSeek\",\"Model\":\"my-deepseek\"}}");
+        Assert.Equal(AiProviderKind.DeepSeek, settings.Ai.Provider);
+        Assert.Equal("my-deepseek", settings.Ai.DeepSeekModel); Assert.Equal("my-deepseek", settings.Ai.Model);
+        Assert.Equal(new AiOptions().AnthropicModel, settings.Ai.AnthropicModel);
+        Assert.Equal(new AiOptions().OpenRouterModel, settings.Ai.OpenRouterModel);
+        string json = settings.ToJson();
+        Assert.Contains("\"DeepSeekModel\"", json); Assert.Contains("\"OpenRouterModel\"", json);
+        foreach (string name in new[] { "ApiKey", "Key", "Credential", "Secret" }) Assert.DoesNotContain("\"" + name + "\"", json, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact] public void ProviderChoicesMapByTagAndFixedEndpointsStayReadOnly()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "AppSources", "Views");
+        string markup = File.ReadAllText(Path.Combine(root, "AiSettingsPanel.xaml"));
+        foreach (string provider in new[] { "Anthropic", "OpenAICompatible", "OpenRouter", "DeepSeek" })
+            Assert.Contains("Tag=\"" + provider + "\"", markup);
+        Assert.Contains("Each provider keeps its own model.", markup);
+        string source = File.ReadAllText(Path.Combine(root, "AiSettingsPanel.xaml.cs"));
+        Assert.Contains("((item as ComboBoxItem)?.Tag as string) switch", source);
+        Assert.Contains("nameof(AiProviderKind.OpenRouter) => AiProviderKind.OpenRouter", source);
+        Assert.Contains("nameof(AiProviderKind.DeepSeek) => AiProviderKind.DeepSeek", source);
+        Assert.DoesNotContain("(AiProviderKind)ProviderBox.SelectedIndex", source);
+        Assert.DoesNotContain("SelectedIndex =", source);
+        Assert.Contains("draft = draft with { Model = ModelBox.Text.Trim() }", source);
+        Assert.Contains("draft = draft with { Provider = provider }", source);
+        Assert.Contains("EndpointBox.IsReadOnly = draft.Provider != AiProviderKind.OpenAICompatible", source);
+        Assert.Contains("AiRules.BaseUrl(draft)", source);
+        Assert.Contains("KeyBox.Password = \"\"", source);
+        Assert.DoesNotContain("KeyBox.Password = key", source);
+    }
+
     [Fact] public void NativeBlobLimitAndMalformedCredentialsAreRejectedWithoutEchoingData()
     {
         var backend = new FakeBackend(); var store = new AiCredentialStore(backend);
@@ -54,5 +105,12 @@ public sealed class PaletteAiCredentialTests
         public byte[]? Read(string target) { Target = target; return ReadBuffer = stored?.ToArray(); }
         public void Write(string target, byte[] value) { Target = target; WriteBuffer = value; stored = value.ToArray(); }
         public void Delete(string target) { Target = target; stored = null; }
+    }
+    private sealed class KeyedBackend : IAiCredentialBackend
+    {
+        public Dictionary<string, byte[]> Values { get; } = new(StringComparer.Ordinal);
+        public byte[]? Read(string target) => Values.TryGetValue(target, out var value) ? value.ToArray() : null;
+        public void Write(string target, byte[] value) => Values[target] = value.ToArray();
+        public void Delete(string target) => Values.Remove(target);
     }
 }

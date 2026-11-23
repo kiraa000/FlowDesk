@@ -6,15 +6,17 @@
     <StackPanel Spacing="12">
         <ComboBox x:Name="ProviderBox" Header="Provider"
                   AutomationProperties.Name="AI answers provider">
-            <ComboBoxItem Content="Anthropic (Claude)" />
-            <ComboBoxItem Content="OpenAI-compatible" />
+            <ComboBoxItem Content="Anthropic (Claude)" Tag="Anthropic" />
+            <ComboBoxItem Content="OpenAI-compatible" Tag="OpenAICompatible" />
+            <ComboBoxItem Content="OpenRouter" Tag="OpenRouter" />
+            <ComboBoxItem Content="DeepSeek" Tag="DeepSeek" />
         </ComboBox>
         <TextBox x:Name="EndpointBox" Header="Base URL"
                  PlaceholderText="https://api.openai.com/v1"
                  AutomationProperties.Name="AI provider base URL" />
         <TextBox x:Name="ModelBox" Header="Model"
                  AutomationProperties.Name="AI answers model" />
-        <TextBlock Text="Claude default: claude-opus-5-5. For faster, cheaper answers, try claude-haiku-5-5. OpenAI-compatible also supports OpenRouter, DeepSeek and local Ollama."
+        <TextBlock Text="Each provider keeps its own model. Fixed providers show their read-only endpoint; OpenAI-compatible accepts an HTTPS URL, or HTTP for localhost."
                    Style="{StaticResource CaptionTextBlockStyle}"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    TextWrapping="Wrap" />
