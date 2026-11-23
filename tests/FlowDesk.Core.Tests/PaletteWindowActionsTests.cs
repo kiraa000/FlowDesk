@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
 using FlowDesk.Core.Desktops;
 using FlowDesk.Core.Hotkeys;
 using FlowDesk.Core.Model;
@@ -67,6 +69,21 @@ public sealed class PaletteWindowActionsTests
     }
 
     private static int Portion(int extent) => (int)Math.Floor((extent - WindowGeometry.Gap) * 0.5);
+
+    /// <summary>
+    /// The palette must reuse the hotkey window backend, never grow a second copy of the Win32 code.
+    /// Reflection keeps this true even if a future edit adds a local P/Invoke for convenience.
+    /// </summary>
+    [Fact]
+    public void CoreActionsReuseTheWindowAndDesktopInterfacesWithoutPInvoke()
+    {
+        Type type = typeof(PaletteWindowActions);
+        Assert.DoesNotContain(type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly),
+            method => method.GetCustomAttributes(typeof(DllImportAttribute), inherit: false).Length > 0);
+        ParameterInfo[] parameters = Assert.Single(type.GetConstructors()).GetParameters();
+        Assert.Contains(parameters, p => p.ParameterType == typeof(IWindowSystem));
+        Assert.Contains(parameters, p => p.ParameterType == typeof(IVirtualDesktops));
+    }
 
     [Fact]
     public void EveryHalfAndQuarterUsesTheResultWindowAndOddNegativeWorkArea()
