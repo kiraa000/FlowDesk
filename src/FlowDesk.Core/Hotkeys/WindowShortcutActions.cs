@@ -105,6 +105,9 @@ public sealed class WindowShortcutActions(
             if (plan.Lines.Count == 0)
             {
                 if (plan.OuterRects.TryGetValue(handle, out var target)) windows.Move(handle, target);
+                // A failed min/max probe marks the window Fixed and leaves the planner without any
+                // plan; still run the plain centre resize that "resize touching windows together" off uses.
+                else windows.Move(handle, WindowGeometry.Resize(metrics.WorkArea, metrics.Rect, grow));
             }
             else EdgeResizeApplication.Apply(windows, plan, _snap.Clear, metrics.WorkArea);
         }
@@ -117,7 +120,13 @@ public sealed class WindowShortcutActions(
         long h = ActiveWindow();
         if (h == 0 || windows.GetEdgeWindow(h) is not { } active) return;
         var area = windows.GetMetrics(h).WorkArea;
-        EdgeResizeApplication.Apply(windows, EdgeResize.Keyboard(active, area, EdgeCandidates(active), direction, ResizeTouchingWindowsTogether), _snap.Clear, area);
+        var plan = EdgeResize.Keyboard(active, area, EdgeCandidates(active), direction, ResizeTouchingWindowsTogether);
+        if (plan.Frames.Count == 0 && active.Fixed && EdgeResize.KeyboardSingle(active, area, direction) is { } target)
+        {
+            windows.Move(h, target);
+            return;
+        }
+        EdgeResizeApplication.Apply(windows, plan, _snap.Clear, area);
     }
 
     private IReadOnlyList<EdgeWindow> EdgeCandidates(EdgeWindow active) =>
