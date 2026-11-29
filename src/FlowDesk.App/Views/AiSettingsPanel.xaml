@@ -51,5 +51,9 @@
                    Style="{StaticResource CaptionTextBlockStyle}"
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    TextWrapping="Wrap" />
+        <TextBlock Text="Safe actions send the names of your apps, workspaces and settings to the provider so it can plan."
+                   Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   TextWrapping="Wrap" />
     </StackPanel>
 </UserControl>

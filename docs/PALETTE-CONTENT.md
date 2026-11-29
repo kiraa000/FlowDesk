@@ -127,6 +127,8 @@ Esc cancels, and a late plan response is discarded. Each action is revalidated a
 before it runs. Page names come from the curated ms-settings catalogue; app, workspace and layout names
 must match exactly and be unique.
 
+Safe actions send the names of your apps, workspaces and settings to the provider so it can plan.
+
 | Allowed action | Value / range |
 |---|---|
 | `brightness` | `up`, `down`, or 0-100 (laptop panel via WMI only; external monitors unsupported) |

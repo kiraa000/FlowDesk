@@ -27,6 +27,7 @@ public sealed class PaletteAiCredentialTests
         string markup = File.ReadAllText(Path.Combine(root, "AiSettingsPanel.xaml"));
         Assert.Contains("<PasswordBox x:Name=\"KeyBox\"", markup);
         Assert.Contains("Your question is sent to the provider you choose only when you press Enter.", markup);
+        Assert.Contains("Safe actions send the names of your apps, workspaces and settings to the provider so it can plan.", markup);
         string source = File.ReadAllText(Path.Combine(root, "AiSettingsPanel.xaml.cs"));
         Assert.DoesNotContain("KeyBox.Password = key", source); Assert.Contains("KeyBox.Password = \"\"", source);
         Assert.Contains("if (!enter) args.Cancel = true", source);
