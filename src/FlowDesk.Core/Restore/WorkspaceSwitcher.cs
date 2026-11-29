@@ -23,8 +23,10 @@ public sealed class WorkspaceSwitcher(IWindowSystem windows, SessionTracker trac
         WindowInfo[] outgoing = [];
         if (current is not null && current.Id != target.Id)
         {
-            tracker.SetSession(current.Id, capture.SnapshotSession(current));
-            outgoing = tracker.LiveWindows(windows, current).Values.ToArray();
+            var currentLive = capture.LiveWindowsFor(current, bindNewMatches: false);
+            tracker.SetSession(current.Id, capture.SnapshotSession(current, currentLive));
+            // Include unbound matches for a startup-resumed workspace, but never minimize a window bound to a third workspace.
+            outgoing = currentLive.Values.Where(w => !tracker.IsBoundToOtherWorkspace(current.Id, w)).ToArray();
         }
 
         // An existing session describes the last departure, not subsequent live edits. Preserve

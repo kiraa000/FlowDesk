@@ -8,21 +8,27 @@ namespace FlowDesk.Core.Windows;
 /// </summary>
 public static class DisplayMapper
 {
-    /// <summary>Where a saved window should go on the current displays (outer rect, screen pixels).</summary>
-    public static PixelRect Map(SavedWindow saved, IReadOnlyList<MonitorInfo> monitors)
+    /// <summary>Picks the current monitor a saved window belongs to, or null when no monitors are known.</summary>
+    public static MonitorInfo? ResolveTargetMonitor(SavedWindow saved, IReadOnlyList<MonitorInfo> monitors)
     {
-        if (monitors.Count == 0) return saved.Rect;
+        if (monitors.Count == 0) return null;
 
-        // Same monitor, same geometry: the saved rect is exact.
+        // Same monitor, same geometry: prefer stable hardware identity, then exact device+geometry, then device/overlap.
         var stable = string.IsNullOrWhiteSpace(saved.MonitorStableId) ? null : monitors.FirstOrDefault(m =>
             string.Equals(m.StableId, saved.MonitorStableId, StringComparison.OrdinalIgnoreCase));
         var same = monitors.FirstOrDefault(m => string.Equals(m.Device, saved.MonitorDevice, StringComparison.OrdinalIgnoreCase)
             && m.Bounds == saved.MonitorBounds && m.WorkArea == saved.MonitorWorkArea);
 
-        // Otherwise pick a target monitor and scale the rect from the old work area into its work area.
-        var target = stable ?? same ?? monitors.FirstOrDefault(m => string.Equals(m.Device, saved.MonitorDevice, StringComparison.OrdinalIgnoreCase))
-                     ?? BestOverlap(saved.Rect, monitors)
-                      ?? monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
+        return stable ?? same ?? monitors.FirstOrDefault(m => string.Equals(m.Device, saved.MonitorDevice, StringComparison.OrdinalIgnoreCase))
+            ?? BestOverlap(saved.Rect, monitors)
+            ?? monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
+    }
+
+    /// <summary>Where a saved window should go on the current displays (outer rect, screen pixels).</summary>
+    public static PixelRect Map(SavedWindow saved, IReadOnlyList<MonitorInfo> monitors)
+    {
+        var target = ResolveTargetMonitor(saved, monitors);
+        if (target is null) return saved.Rect;
         if (target.Bounds == saved.MonitorBounds && target.WorkArea == saved.MonitorWorkArea)
             return KeepVisible(saved.Rect, target.WorkArea);
         var from = saved.MonitorWorkArea.IsEmpty ? target.WorkArea : saved.MonitorWorkArea;

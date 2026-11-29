@@ -109,17 +109,21 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
                 matched[item.Id] = live;
 
         // 2. Other open windows that fit (not for websites: an existing browser window holds other tabs).
+        var itemsById = ws.Items.ToDictionary(i => i.Id);
+        IReadOnlyList<MonitorInfo>? monitors = null;
         var open = windows.GetAllAppWindows().Where(w => w.ProcessId != windows.OwnProcessId).ToList();
         if (opt.ReuseOpenWindows)
         {
             var candidates = ws.Items.Where(i => !matched.ContainsKey(i.Id) && i.Kind != ItemKind.Website)
                                      .Select(i => (i.Id, specs[i.Id])).ToList();
+            if (candidates.Count > 0) monitors ??= windows.GetMonitors();
             // Prefer an unowned window even over a better title match owned by another workspace.
-            // A positive bonus preserves the threshold for a shared single-instance window fallback.
+            // A positive bonus preserves the threshold for a shared single-instance window fallback;
+            // placement proximity breaks same-desktop same-title ties before z-order.
             foreach (var (id, w) in WindowMatcher.Assign(candidates, open, claimed,
                 bonus: (id, w) => (tracker.IsBoundToOtherWorkspace(ws.Id, w) ? 0 : 1000)
-                    + WindowMatcher.DesktopPreference(w, Placement(ws.Items.First(i => i.Id == id))),
-                tieBreak: (id, w) => WindowMatcher.RectDistance(w, Placement(ws.Items.First(i => i.Id == id)))))
+                    + WindowMatcher.DesktopPreference(w, Placement(itemsById[id])),
+                tieBreaker: (id, w) => WindowMatcher.PlacementPreference(w, Placement(itemsById[id]), monitors)))
             {
                 matched[id] = w;
                 claimed.Add(w.Handle);
@@ -195,12 +199,15 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
                 assigned[item.Id] = w;
                 pollClaimed.Add(w.Handle);
             }
+            var nonSessions = pending.Where(i => !BrowserSession.Applies(i)).Select(i => (i.Id, specs[i.Id])).ToList();
+            if (nonSessions.Count > 0) monitors ??= windows.GetMonitors();
             var others = WindowMatcher.Assign(
-                pending.Where(i => !BrowserSession.Applies(i)).Select(i => (i.Id, specs[i.Id])).ToList(), now, pollClaimed,
+                nonSessions, now, pollClaimed,
                 bonus: (_, w) => before.Contains(w.Handle) ? 0 : 40,
                 // A website's window is one the launch created. An existing browser window holds the user's
                 // other tabs (and may belong to another workspace), so never claim it, even late.
-                allowed: (id, w) => !before.Contains(w.Handle) || (lateFallback && !websiteIds.Contains(id)));
+                allowed: (id, w) => !before.Contains(w.Handle) || (lateFallback && !websiteIds.Contains(id)),
+                tieBreaker: (id, w) => WindowMatcher.PlacementPreference(w, Placement(itemsById[id]), monitors));
             foreach (var (id, w) in others) assigned[id] = w;
             foreach (var (id, w) in assigned)
             {
@@ -230,7 +237,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             for (int pass = 0; pass < (browserIds.Count > 0 ? 2 : 1); pass++)
             {
                 await _delay(opt.SettleDelay, ct).ConfigureAwait(false);
-                var monitors = windows.GetMonitors();
+                monitors = windows.GetMonitors();
                 foreach (var id in pass == 0 ? launchedIds : browserIds)
                 {
                     var item = ws.Items.First(i => i.Id == id);

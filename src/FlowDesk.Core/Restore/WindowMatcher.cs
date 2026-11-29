@@ -119,23 +119,44 @@ public static class WindowMatcher
          .Select(t => t.ToLowerInvariant()).Where(t => t.Length > 1).ToHashSet();
 
     /// <summary>
-    /// "How far is this window from where the item was saved": 0 for the same centre, growing with distance.
-    /// Only meant to break equal scores (same title, same desktop), never to reward a title difference.
+    /// Secondary tie-breaker for same-title windows on the same desktop: prefers the saved/target monitor,
+    /// then closest NormalRect, then matching show state. Higher is better; 0 when no placement is saved.
     /// </summary>
-    public static long RectDistance(WindowInfo window, SavedWindow? saved)
+    public static long PlacementPreference(WindowInfo window, SavedWindow? saved, IReadOnlyList<MonitorInfo>? monitors = null)
     {
-        if (saved is null) return long.MaxValue;
-        var a = window.NormalRect;
-        var b = saved.Rect;
-        long dx = (long)a.X + a.Width / 2 - ((long)b.X + b.Width / 2);
-        long dy = (long)a.Y + a.Height / 2 - ((long)b.Y + b.Height / 2);
-        return Math.Abs(dx) + Math.Abs(dy);
+        if (saved is null) return 0;
+
+        var targetMonitor = monitors is { Count: > 0 } ? DisplayMapper.ResolveTargetMonitor(saved, monitors) : null;
+        string expectedDevice = targetMonitor?.Device ?? saved.MonitorDevice;
+        bool hasMonitor = !string.IsNullOrWhiteSpace(expectedDevice);
+        bool monitorMatch = hasMonitor
+            && string.Equals(window.MonitorDevice, expectedDevice, StringComparison.OrdinalIgnoreCase);
+
+        var targetRect = monitors is { Count: > 0 } ? DisplayMapper.Map(saved, monitors) : saved.Rect;
+        bool hasRect = targetRect.Width > 0 && targetRect.Height > 0
+            && window.NormalRect.Width > 0 && window.NormalRect.Height > 0;
+        if (!hasMonitor && !hasRect) return 0;
+
+        long rectScore = 0;
+        if (hasRect)
+        {
+            long dist = Math.Abs((long)window.NormalRect.X - targetRect.X)
+                + Math.Abs((long)window.NormalRect.Y - targetRect.Y)
+                + Math.Abs((long)window.NormalRect.Width - targetRect.Width)
+                + Math.Abs((long)window.NormalRect.Height - targetRect.Height);
+            rectScore = 100_000_000L - Math.Min(dist, 99_999_999L);
+        }
+
+        // Rect distance outweighs show state: an inactive workspace's window is normally minimized while
+        // keeping its restore rect, whereas another workspace's window is normal at a different position.
+        long showMatch = window.Show == saved.Show ? 1L : 0L;
+        return (monitorMatch ? 1_000_000_000_000L : 0L) + rectScore * 10L + showMatch;
     }
 
     /// <summary>
     /// Assigns windows to items greedily by best score so two items never share a window.
     /// <paramref name="bonus"/> lets the caller prefer e.g. windows that appeared after a launch;
-    /// <paramref name="tieBreak"/> (lower wins) only orders pairs whose scores are equal.
+    /// <paramref name="tieBreaker"/> breaks exact score ties (e.g. by saved placement) before item/z-order.
     /// </summary>
     public static Dictionary<string, WindowInfo> Assign(
         IReadOnlyList<(string ItemId, MatchSpec Spec)> items,
@@ -143,9 +164,9 @@ public static class WindowMatcher
         ISet<long> claimed,
         Func<string, WindowInfo, int>? bonus = null,
         Func<string, WindowInfo, bool>? allowed = null,
-        Func<string, WindowInfo, long>? tieBreak = null)
+        Func<string, WindowInfo, long>? tieBreaker = null)
     {
-        var pairs = new List<(int Score, int ItemIdx, WindowInfo W)>();
+        var pairs = new List<(int Score, long Tie, int ItemIdx, WindowInfo W)>();
         for (int i = 0; i < items.Count; i++)
             foreach (var w in windows)
             {
@@ -154,22 +175,18 @@ public static class WindowMatcher
                 int sc = Score(w, items[i].Spec);
                 if (sc == 0) continue;
                 sc += bonus?.Invoke(items[i].ItemId, w) ?? 0;
-                if (sc >= Threshold) pairs.Add((sc, i, w));
+                if (sc >= Threshold) pairs.Add((sc, tieBreaker?.Invoke(items[i].ItemId, w) ?? 0, i, w));
             }
 
         var result = new Dictionary<string, WindowInfo>();
         var used = new HashSet<long>();
-        // Highest score first; ties prefer the window closest to the saved rect, then the earlier item,
-        // then the frontmost window (list order).
-        var ordered = pairs
-            .Select(p => (Pair: p, Tie: tieBreak?.Invoke(items[p.ItemIdx].ItemId, p.W) ?? 0))
-            .OrderByDescending(x => x.Pair.Score).ThenBy(x => x.Tie).ThenBy(x => x.Pair.ItemIdx);
-        foreach (var (pair, _) in ordered)
+        // Highest score first, then placement tie-breaker; remaining ties go to earlier item, then frontmost window (list order).
+        foreach (var (_, _, idx, w) in pairs.OrderByDescending(p => p.Score).ThenByDescending(p => p.Tie).ThenBy(p => p.ItemIdx))
         {
-            string id = items[pair.ItemIdx].ItemId;
-            if (result.ContainsKey(id) || used.Contains(pair.W.Handle)) continue;
-            result[id] = pair.W;
-            used.Add(pair.W.Handle);
+            string id = items[idx].ItemId;
+            if (result.ContainsKey(id) || used.Contains(w.Handle)) continue;
+            result[id] = w;
+            used.Add(w.Handle);
         }
         return result;
     }
