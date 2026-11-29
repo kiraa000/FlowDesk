@@ -537,7 +537,10 @@ internal sealed partial class CommandPaletteWindow : Window
         try
         {
             PaletteAction? executedAction = null;
-            var outcome = await executor.InvokeAsync(row.Match.Item, index, input, action =>
+            var target = row.Match.Item;
+            // A bare Enter on the empty Recent list must not shut down, restart, sign out, sleep or hibernate.
+            if (Mode == PaletteMode.Commands) target = SystemCommands.GuardEmptyQuery(target, SearchBox.Text);
+            var outcome = await executor.InvokeAsync(target, index, input, action =>
                 {
                     TraceSurface("confirmation-prompt");
                     ConfirmationText.Text = action.ConfirmationPrompt ?? "Press Enter again to confirm";
@@ -563,9 +566,9 @@ internal sealed partial class CommandPaletteWindow : Window
                     else if (panel is not null) CloseActions();
                 });
             if (outcome == PaletteExecution.Invalid) CancelConfirmation();
-            if (outcome == PaletteExecution.Executed && row.Match.Item.RecordUsage && executedAction?.NeedsConfirm == false)
+            if (outcome == PaletteExecution.Executed && target.RecordUsage && executedAction?.NeedsConfirm == false)
             {
-                usage.Record(row.Match.Item.Id, DateTimeOffset.UtcNow);
+                usage.Record(target.Id, DateTimeOffset.UtcNow);
                 try { await Task.Run(usage.SaveAsync); } catch (Exception ex) { Log(ex); }
             }
         }

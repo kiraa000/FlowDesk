@@ -167,6 +167,64 @@ public sealed class PaletteV2Tests
         Assert.Equal(SystemCommand.Restart, fake.Ran);
     }
 
+    [Fact]
+    public void Power_rows_on_the_empty_query_list_need_a_second_enter()
+    {
+        var fake = new FakeSystem();
+        var state = new SystemPaletteState(true, 0, 0, true, false, null);
+        var rows = SystemCommands.Create(fake, state);
+
+        foreach (var id in new[] { "system:Sleep", "system:Hibernate", "system:SignOut", "system:Restart", "system:ShutDown" })
+        {
+            var guarded = SystemCommands.GuardEmptyQuery(rows.Single(r => r.Id == id), "");
+            var action = Assert.Single(guarded.Actions);
+            Assert.True(action.NeedsConfirm);
+            Assert.Contains("Press Enter again", action.ConfirmationPrompt);
+        }
+    }
+
+    [Fact]
+    public void Typed_query_power_rows_keep_todays_behaviour_and_other_rows_are_not_guarded()
+    {
+        var fake = new FakeSystem();
+        var state = new SystemPaletteState(true, 0, 0, true, false, null);
+        var rows = SystemCommands.Create(fake, state);
+
+        var sleep = rows.Single(r => r.Id == "system:Sleep");
+        var hibernate = rows.Single(r => r.Id == "system:Hibernate");
+        var lockRow = rows.Single(r => r.Id == "system:Lock");
+        var darkRow = rows.Single(r => r.Id == "system:Dark");
+
+        Assert.Same(sleep, SystemCommands.GuardEmptyQuery(sleep, "sleep"));
+        Assert.Same(hibernate, SystemCommands.GuardEmptyQuery(hibernate, "hibernate"));
+        Assert.False(Assert.Single(SystemCommands.GuardEmptyQuery(sleep, "sleep").Actions).NeedsConfirm);
+        Assert.Same(lockRow, SystemCommands.GuardEmptyQuery(lockRow, ""));
+        Assert.False(Assert.Single(SystemCommands.GuardEmptyQuery(lockRow, "").Actions).NeedsConfirm);
+        Assert.Same(darkRow, SystemCommands.GuardEmptyQuery(darkRow, ""));
+    }
+
+    [Fact]
+    public async Task Guarded_empty_query_row_prompts_then_runs_on_the_second_enter()
+    {
+        int runs = 0;
+        var fake = new FakeSystem();
+        var state = new SystemPaletteState(true, 0, 0, true, false, null);
+        var sleep = SystemCommands.Create(fake, state).Single(r => r.Id == "system:Sleep");
+        var guarded = SystemCommands.GuardEmptyQuery(sleep, "");
+        var again = SystemCommands.GuardEmptyQuery(sleep, "");
+        Assert.Equal(guarded.Actions[0], again.Actions[0]); // the second Enter must match the pending action
+
+        var clock = TimeSpan.Zero;
+        var executor = new PaletteActionExecutor(() => clock);
+        var target = guarded with { NamedActions = [guarded.Actions[0] with { Run = () => { runs++; return Task.CompletedTask; } }] };
+        var targetAgain = again with { NamedActions = [again.Actions[0] with { Run = target.Actions[0].Run }] };
+
+        Assert.Equal(PaletteExecution.Prompted, await executor.InvokeAsync(target, 0, PaletteInvocation.Enter, _ => { }, _ => { }));
+        Assert.Equal(0, runs);
+        Assert.Equal(PaletteExecution.Executed, await executor.InvokeAsync(targetAgain, 0, PaletteInvocation.Enter, _ => { }, _ => { }));
+        Assert.Equal(1, runs);
+    }
+
     private sealed class FakeSystem : IPaletteSystem
     {
         public SystemCommand? Ran;

@@ -46,4 +46,30 @@ public static class SystemCommands
         Add(SystemCommand.Snipping, "Snipping", "screenshot snipping tool screen capture", "\uE8C6");
         return rows;
     }
+
+    /// <summary>The power/session rows that must never run from one Enter on the empty-query Recent list.</summary>
+    public static bool IsPowerCommand(CommandItem item) => item.Id is "system:Sleep" or "system:Hibernate"
+        or "system:SignOut" or "system:Restart" or "system:ShutDown";
+
+    /// <summary>
+    /// On the empty-query Recent list a single Enter must not shut down, restart, sign out, sleep or hibernate:
+    /// returns the item with its actions made two-step. A typed query keeps today's behaviour unchanged.
+    /// </summary>
+    public static CommandItem GuardEmptyQuery(CommandItem item, string? query)
+    {
+        if (!string.IsNullOrWhiteSpace(query) || !IsPowerCommand(item) || item.NamedActions is not { Count: > 0 })
+            return item;
+        var actions = item.NamedActions;
+        var guarded = new PaletteAction[actions.Count];
+        for (int i = 0; i < actions.Count; i++)
+        {
+            var action = actions[i];
+            guarded[i] = action.NeedsConfirm ? action : action with
+            {
+                NeedsConfirm = true,
+                ConfirmationPrompt = "Press Enter again to " + item.Title.ToLowerInvariant(),
+            };
+        }
+        return item with { NamedActions = guarded };
+    }
 }
