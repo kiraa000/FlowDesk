@@ -31,7 +31,9 @@ public sealed class PaletteExecutionSourceTests
     public void EveryUiInvocationUsesTheSharedExecutorAndPanelRowsCarryNoExecutableDelegate()
     {
         string source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AppSources", "Views", "CommandPaletteWindow.xaml.cs"));
-        Assert.Contains("executor.InvokeAsync(row.Match.Item, index, input", source);
+        Assert.Contains("var target = row.Match.Item;", source);
+        Assert.Contains("if (Mode == PaletteMode.Commands) target = SystemCommands.GuardEmptyQuery(target, SearchBox.Text);", source);
+        Assert.Contains("executor.InvokeAsync(target, index, input", source);
         Assert.DoesNotContain("await action.Run()", source);
         Assert.Contains("if (panel is { } p) _ = RunAsync(p.Target, Results.SelectedIndex, input)", source);
         Assert.Contains("if (panel is { } p) _ = RunAsync(p.Target, Results.Items.IndexOf(row), PaletteInvocation.Pointer)", source);
