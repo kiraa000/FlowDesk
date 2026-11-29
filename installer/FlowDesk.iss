@@ -70,7 +70,7 @@ begin
     if CompareText(ParamStr(I), '/RELAUNCH') = 0 then Result := True;
 end;
 
-{ FlowDesk uses Windows App SDK AppInstance, not a named Win32 mutex. Do not invent AppMutex.
+{ FlowDesk uses a data-folder file lock, not a named Win32 mutex. Do not invent AppMutex.
   The in-app handoff supplies its PID; wait for normal persistence/cleanup before replacing files.
   Restart Manager (CloseApplications=yes) still handles ordinary interactive upgrades. }
 function OpenProcess(Access: LongWord; InheritHandle: Boolean; ProcessId: LongWord): THandle;

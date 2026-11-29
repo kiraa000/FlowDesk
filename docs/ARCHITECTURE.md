@@ -82,7 +82,7 @@ Rules the app must keep:
 
 - Unpackaged: `WindowsPackageType=None`, `WindowsAppSDKSelfContained=true`, `SelfContained=true`,
   RuntimeIdentifier `win-x64`; `app.manifest` with PerMonitorV2. Single instance via
-  `AppInstance.FindOrRegisterForKey("FlowDesk")` (second launch activates the first window).
+  a writer lock in the shared workspace data folder (second launch activates the first window).
 - MVVM with `CommunityToolkit.Mvvm` (`ObservableObject`, `[ObservableProperty]`, `[RelayCommand]`).
   Views in `Views/`, view models in `ViewModels/`, services in `Services/` (AppServices, Notifications, Icons).
 - Shell: `MainWindow` with `MicaBackdrop`, extended title bar (icon + "FlowDesk"), `NavigationView`
