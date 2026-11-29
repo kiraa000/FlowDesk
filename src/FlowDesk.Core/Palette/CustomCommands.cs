@@ -71,19 +71,51 @@ public static class CustomCommandRules
         }
         return text.Append('\\', slashes * 2).Append('"').ToString();
     }
-    // One pass: a quoted placeholder ("{query}") becomes one quoted argument, exactly like the plain
-    // placeholder, so the user's quotes are not doubled and a substituted query is never expanded again.
+    // One pass: a bare placeholder becomes one quoted argument. Inside the user's own quotes the escaped
+    // text is inserted without adding quotes, so "prefix {query}" stays one argument.
     private static string SubstituteQuery(string template, string query)
     {
         string quoted = Quote(query);
         var text = new System.Text.StringBuilder(template.Length + quoted.Length);
+        bool inQuotes = false;
+        int backslashes = 0;
         for (int at = 0; at < template.Length;)
         {
-            if (template.AsSpan(at).StartsWith("\"{query}\"")) { text.Append(quoted); at += 9; continue; }
-            if (template.AsSpan(at).StartsWith("{query}")) { text.Append(quoted); at += 7; continue; }
-            text.Append(template[at]); at++;
+            if (template[at] == '\\') { backslashes++; text.Append(template[at++]); continue; }
+            if (template[at] == '"')
+            {
+                // CommandLineToArgvW: an odd number of backslashes makes this quote literal, not a delimiter.
+                if ((backslashes & 1) == 0) inQuotes = !inQuotes;
+                backslashes = 0;
+                text.Append(template[at++]);
+                continue;
+            }
+            backslashes = 0;
+            if (template.AsSpan(at).StartsWith("{query}"))
+            {
+                // Inside quotes the value is already between the template's quotes; only escape its content.
+                // Backslashes are doubled only when they end up right before a quote character.
+                text.Append(inQuotes ? EscapeInsideQuotes(query, beforeQuote: at + 7 < template.Length && template[at + 7] == '"') : quoted);
+                at += 7;
+                continue;
+            }
+            text.Append(template[at++]);
         }
         return text.ToString();
+    }
+
+    private static string EscapeInsideQuotes(string value, bool beforeQuote)
+    {
+        var text = new System.Text.StringBuilder(value.Length);
+        int slashes = 0;
+        foreach (char c in value)
+        {
+            if (c == '\\') { slashes++; continue; }
+            text.Append('\\', c == '"' ? slashes * 2 + 1 : slashes);
+            text.Append(c);
+            slashes = 0;
+        }
+        return text.Append('\\', beforeQuote ? slashes * 2 : slashes).ToString();
     }
 }
 

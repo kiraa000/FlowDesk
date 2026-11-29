@@ -74,6 +74,19 @@ public sealed class PaletteCustomCommandTests
         string arguments = CustomCommandRules.Build(program, query).Arguments;
         Assert.Equal(new[] { "--name", query }, SplitWindowsArguments(arguments));
     }
+    [Fact] public void QueryInsideLongerQuotedArgumentIsNotQuotedAgain()
+    {
+        var program = Url with { Kind = CustomTargetKind.Program, Target = @"D:\tools\app.exe", Arguments = "--title \"Results for {query}\"" };
+        string arguments = CustomCommandRules.Build(program, "two words").Arguments;
+        Assert.Equal("--title \"Results for two words\"", arguments);
+        Assert.Equal(new[] { "--title", "Results for two words" }, SplitWindowsArguments(arguments));
+    }
+    [Fact] public void QueryWithAQuoteInsideLongerQuotedArgumentRoundTrips()
+    {
+        var program = Url with { Kind = CustomTargetKind.Program, Target = @"D:\tools\app.exe", Arguments = "\"prefix {query} suffix\"" };
+        string arguments = CustomCommandRules.Build(program, "a\"b\\").Arguments;
+        Assert.Equal(new[] { "prefix a\"b\\ suffix" }, SplitWindowsArguments(arguments));
+    }
     [Fact] public void EmptyQueryIsOneEmptyArgumentInQuotedAndPlainTemplates()
     {
         var program = Url with { Kind = CustomTargetKind.Program, Target = @"D:\tools\app.exe" };
