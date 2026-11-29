@@ -89,13 +89,17 @@ public sealed class WorkspaceCapture(IWindowSystem windows, SessionTracker track
     }
 
     /// <summary>Current placements of a workspace's open windows, for the A -> B -> A session snapshot.</summary>
-    public Dictionary<string, SavedWindow> SnapshotSession(Workspace ws)
+    public Dictionary<string, SavedWindow> SnapshotSession(Workspace ws) =>
+        SnapshotSession(ws, LiveWindowsFor(ws, bindNewMatches: false));
+
+    internal Dictionary<string, SavedWindow> SnapshotSession(Workspace ws, IReadOnlyDictionary<string, WindowInfo> live)
     {
         var monitors = windows.GetMonitors();
         var z = windows.GetAllAppWindows().Select((w, i) => (w.Handle, i)).ToDictionary(p => p.Handle, p => p.i);
-        return LiveWindowsFor(ws, bindNewMatches: false)
-            .ToDictionary(kv => kv.Key, kv => ToSaved(kv.Value, z.GetValueOrDefault(kv.Value.Handle, 999), monitors,
-                tracker.GetSession(ws.Id)?.GetValueOrDefault(kv.Key) ?? ws.Items.First(i => i.Id == kv.Key).Window));
+        var itemsById = ws.Items.ToDictionary(i => i.Id);
+        var session = tracker.GetSession(ws.Id);
+        return live.ToDictionary(kv => kv.Key, kv => ToSaved(kv.Value, z.GetValueOrDefault(kv.Value.Handle, 999), monitors,
+            session?.GetValueOrDefault(kv.Key) ?? itemsById[kv.Key].Window));
     }
 
     /// <summary>Bound windows first; unbound items are matched against open windows (and then bound).</summary>
@@ -106,11 +110,16 @@ public sealed class WorkspaceCapture(IWindowSystem windows, SessionTracker track
         if (missing.Count == 0) return live;
         var claimed = live.Values.Select(w => w.Handle).ToHashSet();
         var open = windows.GetAllAppWindows().Where(w => w.ProcessId != windows.OwnProcessId).ToList();
+        var monitors = windows.GetMonitors();
+        var missingById = missing.ToDictionary(i => i.Id);
+        var session = tracker.GetSession(ws.Id);
+        SavedWindow? ExpectedPlacement(string id) => session?.GetValueOrDefault(id) ?? missingById[id].Window;
         // Snapshot/save fallback must use the same ownership preference as restore, or a closed binding
         // can silently adopt another workspace's identical-title window and persist its placement.
         foreach (var (id, w) in WindowMatcher.Assign(missing.Select(i => (i.Id, MatchSpec.For(i))).ToList(), open, claimed,
             bonus: (id, w) => (tracker.IsBoundToOtherWorkspace(ws.Id, w) ? 0 : 1000)
-                + WindowMatcher.DesktopPreference(w, missing.First(i => i.Id == id).Window)))
+                + WindowMatcher.DesktopPreference(w, ExpectedPlacement(id)),
+            tieBreaker: (id, w) => WindowMatcher.PlacementPreference(w, ExpectedPlacement(id), monitors)))
         {
             live[id] = w;
             if (bindNewMatches) tracker.Bind(ws.Id, id, w);
