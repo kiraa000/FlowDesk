@@ -1,15 +1,15 @@
 using Microsoft.UI.Xaml;
-using Microsoft.Windows.AppLifecycle;
+using FlowDesk.Core.Storage;
 using Microsoft.UI.Dispatching;
 using FlowDesk.App.Services;
-using System.Runtime.InteropServices;
 
 namespace FlowDesk.App;
 public partial class App : Application
 {
     public static ViewModels.AppViewModels ViewModels { get; internal set; } = null!;
     private MainWindow? window;
-    private AppInstance? instance;
+    // Retain the lock until process exit, including while the window closes.
+    private SingleInstance? instance;
     private ActivationRouter? activation;
     private readonly CrashLog crashLog = new();
 
@@ -29,33 +29,20 @@ public partial class App : Application
         {
             var dispatcher = DispatcherQueue.GetForCurrentThread();
             activation = new ActivationRouter(action => dispatcher.TryEnqueue(() => action()));
-            instance = AppInstance.GetCurrent();
-            // Subscribe before registering the key: another process can redirect immediately after
-            // FindOrRegister returns, before our MainWindow exists. The router retains that request.
-            instance.Activated += Instance_Activated;
-            var owner = AppInstance.FindOrRegisterForKey("FlowDesk");
-            if (!owner.IsCurrent)
+            string folder = new JsonStore().Folder;
+            instance = SingleInstance.TryOwn(folder, activation.Request);
+            if (instance is null)
             {
-                instance.Activated -= Instance_Activated;
-                activation.Dispose();
-                try
-                {
-                    // The user-started secondary owns foreground permission; transfer it before
-                    // the background primary reveals/restores its (possibly tray-hidden) window.
-                    AllowSetForegroundWindow((uint)owner.ProcessId);
-                    var activationArgs = instance.GetActivatedEventArgs()
-                        ?? throw new InvalidOperationException("Unsupported activation kind");
-                    await owner.RedirectActivationToAsync(activationArgs);
-                }
+                try { SingleInstance.ActivateOwner(folder); }
                 catch (Exception ex) { crashLog.TryWrite(CrashSource.Activation, ex); }
                 finally { Exit(); }
-                return; // never create a duplicate window or initialize app services in a secondary process
+                return;
             }
+
             window = new MainWindow();
             window.Closed += (_, _) =>
             {
                 activation.Dispose();
-                instance.Activated -= Instance_Activated;
                 window = null;
             };
             activation.SetTarget(window.BringForward); // Show + Restore + Activate, including a tray-hidden window
@@ -73,18 +60,8 @@ public partial class App : Application
         {
             crashLog.TryWrite(CrashSource.Launch, ex, terminating: true);
             activation?.Dispose();
-            if (instance is not null) instance.Activated -= Instance_Activated;
+            instance?.Dispose();
             Exit();
         }
     }
-
-    private void Instance_Activated(object? sender, AppActivationArguments args)
-    {
-        try { activation?.Request(); }
-        catch (Exception ex) { crashLog.TryWrite(CrashSource.Activation, ex); }
-    }
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AllowSetForegroundWindow(uint processId);
 }
