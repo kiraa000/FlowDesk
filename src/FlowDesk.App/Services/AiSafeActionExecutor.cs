@@ -81,13 +81,12 @@ internal sealed class AiSafeActionExecutor(
         return true;
     }
 
-    private async Task<bool> OpenSettingsAsync(string title)
+    private Task<bool> OpenSettingsAsync(string title)
     {
         var match = SettingsPageCatalog.All.Where(page => page.Title == title).Take(2).ToArray();
-        if (match.Length != 1) { report("That Settings page is no longer available."); return false; }
+        if (match.Length != 1) { report("That Settings page is no longer available."); return Task.FromResult(false); }
         // The curated URI comes from the catalogue; an AI-provided URI is never accepted.
-        await PaletteShellIndex.LaunchAsync(match[0].Uri, report);
-        return true;
+        return Task.FromResult(PaletteShellIndex.TryLaunch(match[0].Uri, report));
     }
 
     private async Task<bool> OpenWorkspaceAsync(string name)

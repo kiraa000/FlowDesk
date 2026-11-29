@@ -134,18 +134,21 @@ internal sealed class PaletteShellIndex : IDisposable
     }
     public static Task LaunchAsync(string target, Action<string>? notify = null)
     {
-        TryStart(() => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }), notify,
-            ex => launchLog.TryWrite(CrashSource.Launch, ex));
+        TryLaunch(target, notify);
         return Task.CompletedTask;
     }
-    internal static void TryStart(Func<Process?> start, Action<string>? notify, Action<Win32Exception> log)
+    internal static bool TryLaunch(string target, Action<string>? notify = null) =>
+        TryStart(() => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true }), notify,
+            ex => launchLog.TryWrite(CrashSource.Launch, ex));
+    internal static bool TryStart(Func<Process?> start, Action<string>? notify, Action<Win32Exception> log)
     {
-        try { using var process = start(); }
+        try { using var process = start(); return true; }
         catch (Win32Exception ex)
         {
-            if (PaletteLaunchRules.FailureMessage(ex.NativeErrorCode) is not { } message) return;
+            if (PaletteLaunchRules.FailureMessage(ex.NativeErrorCode) is not { } message) return false;
             log(ex);
             notify?.Invoke(message);
+            return false;
         }
     }
     private static Task ElevateAsync(string target)
