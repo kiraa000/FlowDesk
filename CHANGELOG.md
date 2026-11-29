@@ -4,6 +4,30 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-29
+
+### New
+- Palette v3: window actions (switch, snap, move monitor/desktop, end process after confirmation), clipboard history with optional encrypted persistence, snippets and text expansion, colour and emoji tools, offline developer tools, a bounded shell output pane, pins and aliases.
+- AI answer providers: Anthropic, OpenAI-compatible, OpenRouter and DeepSeek, each with its own model, endpoint and Windows Credential Manager key. AI text actions preview what will be sent and send only on a second Enter.
+- AI safe actions plan only from a fixed allow-list, show every step, and run only after a fresh plain Enter. The plan request sends app, workspace and settings names to the provider so it can plan.
+- App icons are resolved once and cached, so the palette and lists show real icons without starting apps.
+
+### Improved
+- Workspace matching prefers the saved monitor and placement for same-title windows, and a reused window has one owner.
+- Workspace restore removes a desktop it created when nothing ended up on it; saved positions replace a stale session snapshot at the next open.
+- Advanced detection and retry failures show on every tool card; import previews describe network custom commands truthfully.
+- Palette confirmations, AI streaming, pins, aliases and settings transfer are bounded and easier to cancel.
+
+### Fixed
+- Same-title windows no longer swap between workspaces (issue #17), and one FlowDesk runs per data folder across exe paths (issue #1). Contributed by JianHua-Deng (#20, #21).
+- A bare Enter on the empty palette list no longer sleeps, hibernates, signs out, restarts or shuts down without a confirmation.
+- A custom command argument like `"prefix {query}"` is no longer quoted a second time inside the quotes.
+- A failed AI `open_settings` action is reported as failed instead of counted as succeeded.
+- Smaller live-test fixes: HSL values print whole numbers, emoji rows stay below mixed results, consecutive AI list items stay in one block, default-browser launch failures are reported instead of crashing, and the end-process prompt is shorter.
+
+### Privacy
+- Safe actions send the names of your apps, workspaces and settings to the chosen AI provider so it can plan. AI text is sent only after the preview is confirmed. Clipboard history stays in memory unless you turn on encrypted persistence.
+
 ## [1.2.1] - 2026-11-22
 
 ### New
@@ -56,5 +80,6 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 - If an unreadable data/settings file cannot be safely set aside, saving is disabled for that run with a warning rather than overwriting it.
 - Imported workspace items with network/UNC or reparse-point paths are skipped with a warning.
 
+[1.3.0]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.3.0
 [1.2.1]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.2.1
 [1.2.0]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.2.0

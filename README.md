@@ -7,8 +7,8 @@ with one click: it relaunches the apps, files, folders and websites, and moves e
 
 Built with C#, .NET 10 and WinUI 3 (Windows App SDK), unpackaged and self-contained.
 
-Current version: **FlowDesk 1.2.1**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
-See [release notes](docs/RELEASE-NOTES-1.2.1.md) for what changed and important behaviour changes.
+Current version: **FlowDesk 1.3.0**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
+See [release notes](docs/RELEASE-NOTES-1.3.0.md) for what changed and important behaviour changes.
 
 ## Features
 
@@ -29,13 +29,25 @@ See [release notes](docs/RELEASE-NOTES-1.2.1.md) for what changed and important 
 - **Quick Look (optional, off by default):** select a file in File Explorer or on the desktop and press **Space** to
   preview it; **Space** or **Esc** closes the preview, **Enter** opens the file, and arrow keys keep moving the
   selection while the preview follows.
-- **Command palette:** search apps, windows, files and bookmarks; calculate, convert units, run commands, search the web or explicitly submit an AI question.
+- **Command palette (Win+Alt+Space):** search apps, windows, files and bookmarks; calculate, convert units, run
+  commands, search the web or explicitly submit an AI question. **Window actions** switch to a window, snap it,
+  move it to another monitor or desktop, or end its process after a confirmation. **Content tools** convert
+  colours, find emoji and symbols, run offline developer tools (Base64, URL, hashes, JSON, case, timestamps) and
+  search registry keys. **Pins and aliases** keep favourite rows on top.
+- **Snippets and text expansion:** save named text snippets, search them in the palette, and expand a keyword into
+  its text in the focused app when you type the keyword and press Space (off by default).
+- **AI answer providers:** Anthropic, OpenAI-compatible, OpenRouter and DeepSeek, each with its own model, endpoint
+  and securely stored key. AI text actions preview what will be sent and send only on a second Enter.
+- **AI safe actions:** ask for things like "lower brightness to 40" or "open Display settings"; FlowDesk plans a
+  fixed allow-list of actions, shows every step, and runs the plan only after you confirm. The plan request sends
+  the names of your apps, workspaces and settings to the provider so it can plan.
 - **Hot corners:** choose actions for screen corners, with a dwell delay and full-screen safeguards.
 - **Hotkeys:** view, enable and rebind shortcuts, with conflict and live availability information.
 - **Calm Windows:** check Windows suggestions and distractions, apply chosen changes and undo them from a local journal.
 - **Advanced:** opt-in tool detection and installation with explicit consent.
 - **Contexts:** attach audio output, Do Not Disturb and Focus preferences to a workspace.
-- **Clipboard history:** opt-in, memory-only text history available through the palette, with guarded paste-back.
+- **Clipboard history (Win+Alt+V):** opt-in, memory-only text history through the palette with guarded paste-back,
+  image and file previews, pins, and optional DPAPI-encrypted persistence across restarts.
 - **Settings transfer:** export and preview imports, choose Add or Replace, and undo an import before the next change.
 - **Game mode:** suspend shortcuts other than the palette, with a Ctrl+Alt+G toggle and on-screen status.
 - **Desktop conveniences:** friendly monitor names, workspace delete undo and item editing, Focus extensions, and tray workspace/Focus actions.
@@ -198,7 +210,8 @@ metadata, passes `/DSourceDir` and `/DOutputDirectory` to ISCC, and expects
 
 ## Known limits
 
-- Browser tabs can't be read. Website items reopen saved links in a new browser window.
+- Browser tabs can't be read, so exact open tabs are not restored (issue #18). Website items reopen saved links in a new browser window.
+- Some Microsoft Store (packaged) apps cannot be captured or restored reliably yet (issue #16).
 - Windows of apps running as administrator can't be moved unless FlowDesk also runs as administrator.
 - Workspaces capture windows on all virtual desktops and return each to its saved desktop when the desktop
   backend can move windows; without it, the read-only Windows fallback can see known other desktops but cannot

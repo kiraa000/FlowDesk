@@ -14,10 +14,15 @@ is. Later you click **Open** and FlowDesk starts what is missing and moves every
 right monitor, maximized or not. It can also arrange windows into **layouts** and run **focus sessions** that
 close distracting apps.
 
+Press **Win+Alt+Space** for the **command palette**: search apps, windows, files and bookmarks; act on a window
+(switch, snap, move, end its process); open clipboard history (**Win+Alt+V**), snippets, colour and emoji tools,
+offline developer tools and AI answers or safe actions. See [docs/PALETTE-CONTENT.md](docs/PALETTE-CONTENT.md)
+for the full list.
+
 ### 1.2 Install
 
 1. Open the [Releases page](https://github.com/kiraa000/FlowDesk/releases) and download
-   `FlowDesk-1.2.1-win-x64-setup.exe` from the newest release.
+   `FlowDesk-1.3.0-win-x64-setup.exe` from the newest release.
 2. Run it. You do **not** need administrator rights.
 3. Windows may show **"Windows protected your PC"** (SmartScreen). This is normal: the app is not code-signed.
    Click **More info**, then **Run anyway**.
