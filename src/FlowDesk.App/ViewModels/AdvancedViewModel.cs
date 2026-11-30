@@ -38,8 +38,16 @@ public sealed class ToolCardViewModel : ObservableObject
     public string Publisher => "Publisher: " + Tool.Publisher;
     public Uri Website => new(Tool.Website);
     public bool Installed => ExePath is not null;
+    public bool StartWithFlowDesk
+    {
+        get => owner.StartsWithFlowDesk(Tool.Id);
+        set => owner.SetStartWithFlowDesk(this, value);
+    }
+    public string StartWithFlowDeskName => "Open " + Name + " with FlowDesk";
+    public string StartWithFlowDeskHint => "Starts " + Name + " with FlowDesk in the background.";
     public string IconPath => ExePath ?? "";
     public string IconExeName => Tool.Executable;
+    public string IconGlyph => Tool.Glyph;
     public bool IsInstalling => Installing;
     public bool CanOpen => Installed && owner.Enabled;
     public bool ShowInstall => !Installed && owner.DetectionCompleted && !owner.DetectionFailed && !NeedsWinget;
@@ -57,13 +65,14 @@ public sealed partial class AdvancedViewModel : ObservableObject
 {
     private readonly AppViewModels owner;
     private readonly AdvancedToolService service;
+    private readonly AdvancedAutoStartHost autoStart;
     private long detectionGeneration;
     private bool installBusy;
     private bool winUtilBusy;
     private Task? activeInstall;
     public AdvancedViewModel(AppViewModels owner)
     {
-        this.owner = owner; service = new(owner.Services.Store.Folder);
+        this.owner = owner; service = new(owner.Services.Store.Folder); autoStart = new(service);
         Tools = AdvancedTools.All.Select(t => new ToolCardViewModel(t, this)).ToArray();
     }
     public IReadOnlyList<ToolCardViewModel> Tools { get; }
@@ -123,6 +132,23 @@ public sealed partial class AdvancedViewModel : ObservableObject
     }
     [RelayCommand] private Task CheckAgainAsync() => RefreshAsync();
     private void RefreshCards() { foreach (var card in Tools) card.Refresh(); }
+
+    /// <summary>Called once after the window is shown or the app is in the tray; runs on the caller's task.</summary>
+    public Task StartOnLaunchAsync(bool advancedEnabled, IReadOnlyCollection<string> enabledIds) =>
+        autoStart.StartOnLaunchAsync(advancedEnabled, enabledIds);
+
+    internal bool StartsWithFlowDesk(string id) => owner.Services.Settings.StartsWithFlowDesk(id);
+
+    internal void SetStartWithFlowDesk(ToolCardViewModel card, bool on)
+    {
+        if (on == StartsWithFlowDesk(card.Tool.Id)) return;
+        owner.Services.Settings.SetStartsWithFlowDesk(card.Tool.Id, on);
+        owner.Services.Changed();
+        card.Refresh();
+        // Turning it on starts the tool once right away when it is installed and not already running.
+        if (on && Enabled && card.Installed) _ = Task.Run(() => autoStart.StartOnToggleAsync(true, card.Tool, card.ExePath));
+    }
+
     internal async Task OpenAsync(ToolCardViewModel card)
     {
         if (!Enabled) return;

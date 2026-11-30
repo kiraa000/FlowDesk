@@ -32,7 +32,7 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     public bool AllowedEmpty => Allowed.Count == 0;
     public int[] Durations { get; } = [25, 50, 90];
     [ObservableProperty] public partial int Duration { get; set; } = 25;
-    [ObservableProperty] public partial int StrictnessIndex { get; set; } = 1;
+    [ObservableProperty] public partial int StrictnessIndex { get; set; }
     [ObservableProperty] public partial bool BlockAll { get; set; }
     [ObservableProperty] public partial bool IsRunning { get; set; }
     [ObservableProperty] public partial bool CanPause { get; set; }
@@ -104,7 +104,7 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
         loading = true; var s = owner.Services.Data.Focus;
         Blocked.Clear(); Allowed.Clear();
         Duration = FocusSettings.DurationChoices.Contains(s.DurationMinutes) ? s.DurationMinutes : 25;
-        StrictnessIndex = Math.Clamp((int)s.Strictness, 0, 2); BlockAll = s.BlockAllExceptAllowed;
+        StrictnessIndex = s.Strictness == FocusStrictness.Strict ? 1 : 0; BlockAll = s.BlockAllExceptAllowed;
         foreach (var r in s.Blocked) Blocked.Add(new(r, owner.Services.Settings.FocusIconPaths.GetValueOrDefault(RuleKey(r), "")));
         foreach (var r in s.Allowed) Allowed.Add(new(r, owner.Services.Settings.FocusIconPaths.GetValueOrDefault(RuleKey(r), "")));
         loading = false; UpdateEmpty();
@@ -122,7 +122,7 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     {
         if (loading) return;
         owner.Services.Data.Focus = new() { DurationMinutes = Duration,
-            Strictness = (FocusStrictness)Math.Clamp(StrictnessIndex, 0, 2), BlockAllExceptAllowed = BlockAll,
+            Strictness = StrictnessIndex == 1 ? FocusStrictness.Strict : FocusStrictness.Normal, BlockAllExceptAllowed = BlockAll,
             Blocked = Blocked.Select(r => r.Rule).ToList(), Allowed = Allowed.Select(r => r.Rule).ToList() };
         owner.Services.Changed();
     }
@@ -149,19 +149,11 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
         }
         catch (Exception) { /* Labelled fallback icons remain usable when Shell access is unavailable. */ }
     }
-    [RelayCommand] private async Task AddRunningAsync(string list) => await owner.ExecuteAsync(async () =>
+    [RelayCommand] private async Task AddAppsAsync(string list) => await owner.ExecuteAsync(async () =>
     {
-        var candidates = await Task.Run(() => owner.Services.Capture.CaptureOpenWindows());
-        var apps = candidates.Where(c => c.Problem is null && c.Item.App is not null).DistinctBy(c => c.Window.AppKey).ToArray();
-        if (apps.Length == 0) { owner.ShowStatus("No running apps are available. Browse for an executable instead."); return; }
-        var selected = await owner.Ui.PickRunningAsync(apps);
-        if (selected is null) return;
-        Add(list, new() { Name = selected.Item.Name, ExeName = selected.Window.ExeName, Aumid = selected.Window.Aumid }, selected.Window.ExePath);
-    });
-    [RelayCommand] private async Task BrowseAsync(string list) => await owner.ExecuteAsync(async () =>
-    {
-        var path = await owner.Ui.PickPathAsync(ItemKind.App);
-        if (path is not null) Add(list, new() { Name = Path.GetFileNameWithoutExtension(path), ExeName = Path.GetFileNameWithoutExtension(path).ToLowerInvariant() }, path);
+        foreach (var item in await owner.Ui.PickAppsAsync(multiple: true))
+            if (item.App is { } app) Add(list, new() { Name = item.Name,
+                ExeName = FlowDesk.Core.Restore.ShellLauncher.WindowExeName(app), Aumid = app.Aumid }, app.ExePath);
     });
     private void Add(string list, FocusAppRule rule, string path)
     {
@@ -269,7 +261,6 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
         EndTimeText = UxDecisions.FocusEndTime(sample.state?.EndsAt.ToLocalTime(), sample.state?.Paused == true,
             System.Globalization.CultureInfo.CurrentCulture);
         SessionDescription = sample.state?.Paused == true ? "Session paused. Apps are not being blocked."
-            : sample.state?.Strictness == FocusStrictness.Gentle ? "Gentle reminders are active. Apps stay open. Closing this window keeps the session running in the tray."
             : "Blocked apps are closed politely. Closing this window keeps the session running in the tray.";
         var seconds = Math.Max(0, (int)Math.Ceiling(sample.remaining.TotalSeconds));
         RemainingText = $"{seconds / 60:00}:{seconds % 60:00}";

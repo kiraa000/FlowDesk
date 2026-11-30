@@ -72,6 +72,40 @@ public sealed class AdvancedToolService(string logFolder)
         using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Arguments = tool.Arguments });
         if (process is null) throw new InvalidOperationException("Windows could not start the program.");
     }
+
+    /// <summary>Starts a curated tool quietly with its documented startup switch. Never a dialog; callers log.</summary>
+    public static void Start(AdvancedTool tool, string path)
+    {
+        _ = AdvancedTools.Get(tool.Id); // Only curated tools; no arbitrary command input.
+        if (!File.Exists(path)) throw new FileNotFoundException("The program is no longer at its detected location.");
+        using var process = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, Arguments = tool.StartArguments });
+        if (process is null) throw new InvalidOperationException("Windows could not start the program.");
+    }
+
+    /// <summary>True when a process with the tool's exe name is already running in this session.</summary>
+    public static bool IsRunning(AdvancedTool tool)
+    {
+        try
+        {
+            foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(tool.Executable)))
+                using (process) return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception or NotSupportedException) { }
+        return false;
+    }
+
+    /// <summary>Best-effort diagnostic; never includes paths or exception messages.</summary>
+    public void LogStartFailure(AdvancedTool? tool, Exception ex)
+    {
+        try
+        {
+            Directory.CreateDirectory(logFolder);
+            File.AppendAllText(Path.Combine(logFolder, "advanced-tools.log"),
+                $"{DateTimeOffset.UtcNow:O} {tool?.Id ?? "auto-start"} failed {ex.GetType().Name} HRESULT=0x{ex.HResult:X8}\n");
+        }
+        catch (Exception) { /* A background start must never fail FlowDesk startup. */ }
+    }
+
     public static void OpenLink(string uri) { using var process = Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); }
     public static void RunWinUtil()
     {

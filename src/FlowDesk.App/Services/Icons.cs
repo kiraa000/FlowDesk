@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using FlowDesk.Core.Icons;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.Streams;
 
@@ -16,6 +17,7 @@ public static class Icons
         public AppIconRequest? Identity;
     }
     private static readonly ConditionalWeakTable<Image, ImageRequest> Requests = new();
+    private static readonly ConditionalWeakTable<IconSourceElement, ImageRequest> IconElementRequests = new();
     private static readonly Lazy<ShellWorker> Worker = new(() => new());
 
     public static async Task LoadAsync(Image image, string? path, string? exeName = null, string? aumid = null)
@@ -55,6 +57,50 @@ public static class Icons
             /* Labelled Fluent fallback remains visible on Shell/decoder failures. */
         }
     }
+
+    // SettingsCard.HeaderIcon takes an IconElement, so the same resolver feeds an IconSourceElement.
+    // The per-tool glyph is shown until a real exe icon resolves, and again if it never does.
+    public static async Task LoadAsync(IconSourceElement element, string? path, string? exeName = null, string? aumid = null, string? glyph = null)
+    {
+        var state = IconElementRequests.GetValue(element, static _ => new ImageRequest());
+        var identity = new AppIconRequest(path, exeName, aumid);
+        bool unchanged = identity == state.Identity;
+        bool hasRealIcon = element.IconSource is ImageIconSource;
+        state.Identity = identity;
+        long request = state.Version.Begin();
+        if (!unchanged || !hasRealIcon) element.IconSource = FallbackIcon(glyph);
+        if (unchanged && hasRealIcon) return;
+        if (string.IsNullOrWhiteSpace(path) && string.IsNullOrWhiteSpace(exeName) && string.IsNullOrWhiteSpace(aumid)) return;
+        try
+        {
+            var bytes = await Worker.Value.Load(identity).WaitAsync(TimeSpan.FromSeconds(10));
+            if (!state.Version.IsCurrent(request)) return;
+            if (bytes is null)
+            { state.Identity = null; element.IconSource = FallbackIcon(glyph); return; }
+            using var stream = new InMemoryRandomAccessStream();
+            using (var writer = new DataWriter(stream.GetOutputStreamAt(0)))
+            {
+                writer.WriteBytes(bytes);
+                await writer.StoreAsync();
+            }
+            stream.Seek(0);
+            var bitmap = new BitmapImage();
+            await bitmap.SetSourceAsync(stream);
+            if (state.Version.IsCurrent(request))
+            { element.IconSource = new ImageIconSource { ImageSource = bitmap }; }
+        }
+        catch (Exception)
+        {
+            if (state.Version.IsCurrent(request)) { state.Identity = null; element.IconSource = FallbackIcon(glyph); }
+        }
+    }
+
+    private static FontIconSource FallbackIcon(string? glyph) => new()
+    {
+        Glyph = glyph ?? "",
+        FontFamily = new FontFamily("Segoe Fluent Icons"),
+        FontSize = 16
+    };
 
     private sealed class ShellWorker
     {

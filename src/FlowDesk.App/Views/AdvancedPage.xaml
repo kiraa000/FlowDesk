@@ -9,7 +9,7 @@
             <StackPanel Spacing="4">
                 <TextBlock Text="Advanced" Style="{StaticResource TitleTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                <TextBlock Text="Trusted third-party tools for system-wide changes. Each install or launch is your action; FlowDesk never runs these silently."
+                <TextBlock Text="Trusted third-party tools for system-wide changes. Each install or launch is your action; FlowDesk only opens the tools you turn on here."
                            Style="{StaticResource BodyTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            TextWrapping="Wrap" />
@@ -19,12 +19,20 @@
                 <TextBlock Text="Toolkit"
                            Style="{StaticResource BodyStrongTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                <controls:SettingsCard IsTabStop="False" Header="Chris Titus WinUtil">
-                    <controls:SettingsCard.HeaderIcon>
-                        <FontIcon Glyph="&#xE7BA;"
-                                  FontFamily="Segoe Fluent Icons"
-                                  Foreground="{ThemeResource SystemFillColorCautionBrush}" />
-                    </controls:SettingsCard.HeaderIcon>
+                <controls:SettingsCard IsTabStop="False">
+                    <controls:SettingsCard.Header>
+                        <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                            <Grid Width="20" Height="20" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE7BA;"
+                                          FontFamily="Segoe Fluent Icons" FontSize="16"
+                                          HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          Foreground="{ThemeResource SystemFillColorCautionBrush}" />
+                            </Grid>
+                            <TextBlock Text="Chris Titus WinUtil" VerticalAlignment="Center"
+                                       Style="{StaticResource BodyTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        </StackPanel>
+                    </controls:SettingsCard.Header>
                     <controls:SettingsCard.Description>
                         <StackPanel Spacing="4">
                             <TextBlock Text="Well-known community toolkit that can remove apps, change services and apply tweaks."
@@ -40,6 +48,7 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextWrapping="Wrap" />
                             <HyperlinkButton NavigateUri="https://christitus.com/windows-tool/"
+                                             Padding="0" Margin="0,-2,0,0"
                                              ToolTipService.ToolTip="Open the WinUtil website"
                                              AutomationProperties.Name="WinUtil official website">
                                 <TextBlock Text="Official website"
@@ -78,19 +87,22 @@
                         <DataTemplate>
                             <controls:SettingsCard IsTabStop="False" AutomationProperties.Name="{Binding Name}">
                                 <controls:SettingsCard.Header>
-                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                                         <Grid Width="20" Height="20" VerticalAlignment="Center">
-                                            <FontIcon x:Name="ToolIconFallback" Glyph="&#xE71D;" FontSize="16"
+                                            <FontIcon x:Name="ToolIconFallback" Glyph="{Binding IconGlyph}"
+                                                      FontFamily="Segoe Fluent Icons" FontSize="16"
                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                             <Image services:IconSource.Path="{Binding IconPath}"
                                                    services:IconSource.ExeName="{Binding IconExeName}"
                                                    services:IconSource.Fallback="{Binding ElementName=ToolIconFallback}"
-                                                   Width="20" Height="20" />
+                                                   Width="20" Height="20" Stretch="Uniform" />
                                         </Grid>
-                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                        <TextBlock Text="{Binding Name}"
                                                    Style="{StaticResource BodyTextBlockStyle}"
-                                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                   VerticalAlignment="Center"
+                                                   TextWrapping="Wrap" />
                                     </StackPanel>
                                 </controls:SettingsCard.Header>
                                 <controls:SettingsCard.Description>
@@ -110,6 +122,7 @@
                                                    AutomationProperties.LiveSetting="Polite" />
                                         <HyperlinkButton x:Name="ToolWebsiteLink"
                                                          NavigateUri="{Binding Website}"
+                                                         Padding="0" Margin="0,-2,0,0"
                                                          ToolTipService.ToolTip="Open the official website"
                                                          AutomationProperties.Name="{Binding WebsiteName}">
                                             <TextBlock Text="Official website"
@@ -138,6 +151,19 @@
                                                   IsActive="{Binding IsInstalling}"
                                                   Visibility="{Binding IsInstalling, Converter={StaticResource BoolVisibility}}"
                                                   AutomationProperties.Name="Installing" />
+                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"
+                                                Visibility="{Binding Installed, Converter={StaticResource BoolVisibility}}">
+                                        <TextBlock Text="Open with FlowDesk"
+                                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   VerticalAlignment="Center" />
+                                        <ToggleSwitch IsOn="{Binding StartWithFlowDesk, Mode=TwoWay}"
+                                                      MinWidth="0"
+                                                      OnContent="" OffContent=""
+                                                      ToolTipService.ToolTip="{Binding StartWithFlowDeskHint}"
+                                                      AutomationProperties.Name="{Binding StartWithFlowDeskName}"
+                                                      AutomationProperties.HelpText="{Binding StartWithFlowDeskHint}" />
+                                    </StackPanel>
                                 </StackPanel>
                             </controls:SettingsCard>
                         </DataTemplate>

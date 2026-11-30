@@ -18,10 +18,8 @@ public sealed class Task037IconWiringTests
         var pages = new (string[] Path, int Images)[]
         {
             (new[] { "Views", "FocusPage.xaml" }, 3),
-            (new[] { "Views", "LayoutsPage.xaml" }, 1),
+            (new[] { "Views", "ArrangeWindowsView.xaml" }, 1),
             (new[] { "Views", "SaveOpenWindowsPage.xaml" }, 1),
-            (new[] { "Views", "WorkspaceDetailsPage.xaml" }, 1),
-            (new[] { "Views", "AdvancedPage.xaml" }, 1),
             (new[] { "Views", "CalmPage.xaml" }, 1),
             (new[] { "Views", "CommandPaletteWindow.xaml" }, 1)
         };
@@ -52,6 +50,9 @@ public sealed class Task037IconWiringTests
         Assert.Contains("private static Grid IconWithFallback(string glyph, Image image)", source);
         var method = source.IndexOf("private static Grid IconWithFallback", StringComparison.Ordinal);
         Assert.Contains("IconSource.SetFallback(image, fallback);", source[method..]);
+        var editor = Source("Views", "WorkspaceEditor.xaml.cs");
+        Assert.Contains("IconSource.SetFallback(image, fallback);", editor);
+        Assert.Contains("IconSource.SetAumid(image, item.App?.Aumid", editor);
     }
 
     [Fact]

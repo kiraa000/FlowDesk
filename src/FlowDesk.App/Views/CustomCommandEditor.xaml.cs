@@ -2,6 +2,7 @@ using FlowDesk.Core.Model;
 using FlowDesk.Core.Palette;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 
 namespace FlowDesk.App.Views;
 
@@ -9,6 +10,16 @@ public sealed partial class CustomCommandEditor : UserControl
 {
     private readonly string id;
     private readonly IReadOnlyList<CustomCommandDefinition> others;
+    public event Action? PickAppRequested;
+    public void SetApp(WorkspaceItem item)
+    {
+        if (item.App is not { } app) return;
+        TargetBox.Text = !string.IsNullOrEmpty(app.Aumid) ? "shell:AppsFolder\\" + app.Aumid : app.ExePath;
+        ArgumentsBox.Text = app.Arguments ?? "";
+        if (!string.IsNullOrEmpty(app.Aumid)) AdminBox.IsChecked = false;
+        if (string.IsNullOrWhiteSpace(CommandNameBox.Text)) CommandNameBox.Text = item.Name;
+        IconBox.Text = !string.IsNullOrEmpty(app.Aumid) ? TargetBox.Text : app.ExePath;
+    }
     public CustomCommandEditor(CustomCommandDefinition? existing, IReadOnlyList<CustomCommandDefinition> others)
     {
         this.others = others; id = existing?.Id ?? Guid.NewGuid().ToString("N");
@@ -30,21 +41,23 @@ public sealed partial class CustomCommandEditor : UserControl
         return ValidationText.Text.Length == 0;
     }
     public void ShowError(string error) => ValidationText.Text = error;
-    private void UpdateBrowseTarget() => BrowseTargetButton.Visibility =
+    private void UpdateBrowseTarget()
+    {
+        BrowseTargetButton.Content = (CustomTargetKind)KindBox.SelectedIndex == CustomTargetKind.Program ? "Choose app…" : "Browse…";
+        AutomationProperties.SetName(BrowseTargetButton,
+            (CustomTargetKind)KindBox.SelectedIndex == CustomTargetKind.Program ? "Choose an app" : "Browse for target");
+        BrowseTargetButton.Visibility =
         (CustomTargetKind)KindBox.SelectedIndex is CustomTargetKind.File or CustomTargetKind.Folder or CustomTargetKind.Program
             ? Visibility.Visible : Visibility.Collapsed;
+    }
     private async void BrowseTarget_Click(object sender, RoutedEventArgs e)
     {
         var kind = (CustomTargetKind)KindBox.SelectedIndex;
         if (kind is not (CustomTargetKind.File or CustomTargetKind.Folder or CustomTargetKind.Program)) return;
+        if (kind == CustomTargetKind.Program) { PickAppRequested?.Invoke(); return; }
         try
         {
-            string? path = await App.ViewModels.Ui.PickPathAsync(kind switch
-            {
-                CustomTargetKind.Folder => ItemKind.Folder,
-                CustomTargetKind.Program => ItemKind.App,
-                _ => ItemKind.File,
-            });
+            string? path = await App.ViewModels.Ui.PickPathAsync(kind == CustomTargetKind.Folder ? ItemKind.Folder : ItemKind.File);
             if (string.IsNullOrEmpty(path)) return;
             TargetBox.Text = path;
             TargetBox.Focus(FocusState.Programmatic);

@@ -24,6 +24,8 @@ internal sealed partial class CommandPaletteWindow
         if (!IsOpen || entry is null) return;
         // A content preview owns the pane and would otherwise hide this local preview.
         if (contentPreview is not null) ClearContentPreview(notifyClosed: true);
+        answer.Close();
+        threadProvider = null;
         localContentPreview = true;
         answerFocusVersion++;
         ClosePreview?.Invoke(); CancelConfirmation(); CloseActions(); query?.Cancel(); generation++;

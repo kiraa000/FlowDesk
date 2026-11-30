@@ -8,6 +8,8 @@ public enum ItemKind { App, Website, File, Folder }
 /// <summary>How a window was shown when it was saved.</summary>
 public enum WindowShow { Normal, Maximized, Minimized }
 
+public enum OneWindowMode { Auto, On, Off }
+
 /// <summary>A rectangle in physical screen pixels (virtual-screen coordinates).</summary>
 public readonly record struct PixelRect(int X, int Y, int Width, int Height)
 {
@@ -83,8 +85,14 @@ public sealed class SavedWindow
     public int? DesktopIndex { get; set; }
     /// <summary>Public Windows desktop identity when available (may change after desktop deletion/logoff).</summary>
     public Guid? DesktopId { get; set; }
+    public ZoneRef? Zone { get; set; }
 
-    public SavedWindow Clone() => (SavedWindow)MemberwiseClone();
+    public SavedWindow Clone()
+    {
+        var copy = (SavedWindow)MemberwiseClone();
+        copy.Zone = Zone is null ? null : Zone with { };
+        return copy;
+    }
 }
 
 /// <summary>One thing a workspace opens.</summary>
@@ -108,6 +116,7 @@ public sealed class WorkspaceItem
     /// Ignored for non-browser items. See Restore.BrowserSession.
     /// </summary>
     public bool ReopenLastTabs { get; set; } = true;
+    public OneWindowMode OneWindowAcrossDesktops { get; set; }
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..12];
 
@@ -115,6 +124,7 @@ public sealed class WorkspaceItem
     {
         Id = Id, Kind = Kind, Name = Name, App = App?.Clone(), Path = Path,
         Urls = [.. Urls], Window = Window?.Clone(), ReopenLastTabs = ReopenLastTabs,
+        OneWindowAcrossDesktops = OneWindowAcrossDesktops,
     };
 }
 
@@ -129,6 +139,7 @@ public sealed class Workspace
     /// <summary>Tag colour key chosen by the user (UI maps it to a brush + label).</summary>
     public string Color { get; set; } = "blue";
     public List<WorkspaceItem> Items { get; set; } = [];
+    public List<DesktopPlan> Desktops { get; set; } = [];
     private WorkspaceContext context = new();
     public WorkspaceContext Context { get => context; set => context = value ?? new(); }
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.Now;
@@ -139,6 +150,7 @@ public sealed class Workspace
     {
         Id = Id, Name = Name, Description = Description, Glyph = Glyph, Color = Color,
         Items = Items.Select(i => i.Clone()).ToList(),
+        Desktops = Desktops.Select(d => d.Clone()).ToList(),
         Context = Context.Clone(),
         CreatedAt = CreatedAt, LastUsed = LastUsed, LayoutSavedAt = LayoutSavedAt,
     };

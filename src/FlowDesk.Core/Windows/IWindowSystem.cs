@@ -50,6 +50,8 @@ public interface IWindowSystem
     IReadOnlyList<MonitorInfo> GetMonitors();
     /// <summary>Moves/resizes the window to <paramref name="normalRect"/> (outer rect) and applies the show state.</summary>
     PlaceOutcome Place(long handle, PixelRect normalRect, WindowShow show);
+    /// <summary>Placement that must never fall back to an activating show command.</summary>
+    PlaceOutcome PlaceNoActivate(long handle, PixelRect normalRect, WindowShow show) => Place(handle, normalRect, show);
     /// <summary>
     /// Difference between the outer rect and the visible frame (invisible resize borders on Windows 10/11),
     /// as (left, top, right, bottom) amounts to ADD to a visible rect to get the outer rect.
@@ -58,6 +60,19 @@ public interface IWindowSystem
     void BringToFront(long handle);
     bool Activate(long handle);
     void Close(long handle);
+    /// <summary>Minimizes without activating the window (SW_SHOWMINNOACTIVE).</summary>
     void Minimize(long handle);
+    /// <summary>
+    /// Undoes a <see cref="Minimize"/> without activating the window. A window that is hidden by now (an app that
+    /// went to the tray) is restored and hidden again, so the app's own "show" later brings back a normal window.
+    /// Does nothing when the window is gone or no longer minimized.
+    /// </summary>
+    void UnMinimize(long handle) { }
+    /// <summary>
+    /// Tray apps (Discord, Slack, ...) keep a running process with a HIDDEN main window; a second launch may only
+    /// signal that process, which does not always show it. Shows (without activating) the largest hidden,
+    /// captioned, unowned top-level window of a process named <paramref name="exeName"/>. True when one was shown.
+    /// </summary>
+    bool ShowHiddenAppWindow(string exeName) => false;
     int OwnProcessId { get; }
 }

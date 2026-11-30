@@ -47,6 +47,8 @@ public sealed class HotkeyHost : IDisposable
     private readonly Action<string>? _notify;
     private readonly WindowShortcutActions _actions;
     private readonly IWindowOps _windows;
+    private readonly ShortcutDiagnosticLog? _diagnostics;
+    private string? _diagnosticBinding; // worker only
     private bool _resizeTogether = true;
     private EdgeResizeDragHook? _resizeDragHook;
     private WindowShortcutActions.DragSnapshot? _resizeDrag; // serialized worker only
@@ -157,12 +159,15 @@ public sealed class HotkeyHost : IDisposable
     public HotkeyHost(IWindowOps windows, IVirtualDesktops? desktops, Action<string>? notify,
         Action? openTerminal = null, Action? reload = null, bool windowShortcuts = true, IQuickLookInput? quickLook = null,
         IHotCornerInput? hotCorners = null, IEnumerable<string>? disabledShortcutIds = null, Action? palette = null, Action? clipboard = null,
-        IReadOnlyDictionary<string, string>? shortcutOverrides = null, Action? toggleGameMode = null, bool gameMode = false)
+        IReadOnlyDictionary<string, string>? shortcutOverrides = null, Action? toggleGameMode = null, bool gameMode = false,
+        ShortcutDiagnosticLog? diagnostics = null)
     {
         _desktops = desktops;
         _windows = windows;
         _notify = notify;
         _actions = new WindowShortcutActions(windows, desktops, new CancellableDelay());
+        _diagnostics = diagnostics;
+        _actions.Diagnostic = result => _diagnostics?.Record(result, binding: _diagnosticBinding);
         _hookProc = MouseHookProc;
         _keyboardProc = KeyboardHookProc;
         _openTerminal = openTerminal;
@@ -393,6 +398,7 @@ public sealed class HotkeyHost : IDisposable
         // Per hook: a dead keyboard hook must not hide behind a live mouse hook (or the other way round).
         var (keyboard, mouse) = HookHealth.Decide(now, lastInput, Volatile.Read(ref _lastKeyboardCallbackTick),
             Volatile.Read(ref _lastMouseCallbackTick), _keyboardHook != 0, _hook != 0);
+        if (keyboard || mouse) _diagnostics?.Record(ShortcutOutcome.HookLossSuspected);
         if (mouse) { ReinstallMouseHook(); Volatile.Write(ref _lastMouseCallbackTick, now); }
         if (keyboard) { ReinstallKeyboardHook(); Volatile.Write(ref _lastKeyboardCallbackTick, now); }
     }
@@ -406,6 +412,7 @@ public sealed class HotkeyHost : IDisposable
         WinWheelHookAvailable = _hook != 0 && _keyboardHook != 0;
         _hotCorners?.SetHookAvailable(!_gameMode && _hook != 0 && _sessionNotificationsRegistered);
         TraceWinInput(_hook != 0 ? "hook-reinstalled hook=mouse" : "hook-reinstall-failed hook=mouse");
+        _diagnostics?.Record(_hook != 0 ? ShortcutOutcome.HookReinstalled : ShortcutOutcome.HookUnavailable, binding: "mouse");
     }
 
     private void ReinstallKeyboardHook()
@@ -414,6 +421,7 @@ public sealed class HotkeyHost : IDisposable
         _keyboardHook = HotkeyNativeMethods.SetWindowsHookExW(WH_KEYBOARD_LL, _keyboardProc, HotkeyNativeMethods.GetModuleHandleW(null), 0);
         WinWheelHookAvailable = _hook != 0 && _keyboardHook != 0;
         TraceWinInput(_keyboardHook != 0 ? "hook-reinstalled hook=keyboard" : "hook-reinstall-failed hook=keyboard");
+        _diagnostics?.Record(_keyboardHook != 0 ? ShortcutOutcome.HookReinstalled : ShortcutOutcome.HookUnavailable, binding: "keyboard");
     }
 
     // GetLastInputInfo reports the 32-bit tick; rebase it onto the 64-bit clock without a wrap problem.
@@ -503,6 +511,8 @@ public sealed class HotkeyHost : IDisposable
             var requirements = InputHookRequirements.For(_windowShortcuts, _quickLook is not null, _hotCorners is not null, paletteInput, _paletteWindowsKey);
             if (requirements.Mouse) _hook = HotkeyNativeMethods.SetWindowsHookExW(WH_MOUSE_LL, _hookProc, HotkeyNativeMethods.GetModuleHandleW(null), 0);
             if (requirements.Keyboard) _keyboardHook = HotkeyNativeMethods.SetWindowsHookExW(WH_KEYBOARD_LL, _keyboardProc, HotkeyNativeMethods.GetModuleHandleW(null), 0);
+            _diagnostics?.Record(_keyboardHook != 0 ? ShortcutOutcome.HookInstalled : ShortcutOutcome.HookUnavailable, binding: "keyboard");
+            _diagnostics?.Record(_hook != 0 ? ShortcutOutcome.HookInstalled : ShortcutOutcome.HookUnavailable, binding: "mouse");
             if (requirements.Keyboard && _keyboardHook == 0) LogHookUnavailable("Keyboard hook (release protection off)");
             if (requirements.Mouse && _hook == 0) LogHookUnavailable("Mouse hook");
             _windowsMouseFailed = _paletteWindowsKey && _hook == 0;
@@ -534,6 +544,7 @@ public sealed class HotkeyHost : IDisposable
         finally
         {
             _resizeDragHook?.Dispose(); _resizeDragHook = null;
+            _diagnostics?.Record(ShortcutOutcome.HookStopped);
             Interlocked.Increment(ref _resizeDragVersion);
             _hotCorners?.SetHookAvailable(false);
             lock (_hotCornerGate)
@@ -611,11 +622,13 @@ public sealed class HotkeyHost : IDisposable
     private void OnHotkey(int id)
     {
         if (!_registered.TryGet(id, out var binding)) return;
+        var skip = ShortcutSkip.Host(_sessionBlocked, _gameMode && !GameModeRules.Retained(binding.Id), Volatile.Read(ref _policy).Enabled(binding.Id));
+        if (skip != ShortcutOutcome.None) { _diagnostics?.Record(skip, binding: binding.Id); return; }
         if (_keyboardHook != 0 && _boundaryHeld.Contains(binding.VirtualKey)) return; // no auto-repeat may cross a mode boundary
         var policy = Volatile.Read(ref _policy);
         if (!policy.Enabled(binding.Id)) return;
         if (_gameMode && !GameModeRules.Retained(binding.Id)) return;
-        if (SoftwareRepeat && !_repeatGate.Accept(binding)) return;
+        if (SoftwareRepeat && !_repeatGate.Accept(binding)) { _diagnostics?.Record(ShortcutOutcome.RepeatSuppressed, binding: binding.Id); return; }
         // Native WM_HOTKEY grants foreground permission. Never replace it with a posted private message.
         TraceWinInput($"native-hotkey id={binding.Id}");
         if (binding.Id == HotkeyCatalog.PaletteId) { _palette?.Invoke(); return; }
@@ -626,15 +639,24 @@ public sealed class HotkeyHost : IDisposable
     }
 
     internal bool IsPaused => _actions.IsPaused;
+    private void RecordForeground(string binding)
+    {
+        if (_diagnostics?.Enabled != true) return;
+        var context = ShortcutForegroundDiagnostic.Read((nint)_windows.GetForeground());
+        _diagnostics.Record(context.Elevated == true ? ShortcutOutcome.ElevatedForeground : ShortcutOutcome.None,
+            binding: binding, executable: context.Executable, windowClass: context.Class);
+    }
     public void TogglePause() => Enqueue(() => { if (!_windowShortcuts) return; _actions.SetPaused(!_actions.IsPaused); _multiPress.Reset(); });
 
     internal void HandleBinding(HotkeyBinding binding) => HandleBinding(binding, Volatile.Read(ref _policy));
     private void HandleBinding(HotkeyBinding binding, ShortcutPolicy policy)
     {
-        if (!_windowShortcuts || Volatile.Read(ref _gameMode)) return;
+        _diagnosticBinding = binding.Id;
+        var skip = ShortcutSkip.Host(_sessionBlocked, Volatile.Read(ref _gameMode), _windowShortcuts);
+        if (skip != ShortcutOutcome.None) { _diagnostics?.Record(skip, binding: binding.Id); return; }
         lock (_policyGate)
         {
-            if (!policy.CanExecute(Volatile.Read(ref _policy), binding.Id)) return;
+            if (!policy.CanExecute(Volatile.Read(ref _policy), binding.Id)) { _diagnostics?.Record(ShortcutOutcome.Disabled, binding: binding.Id); return; }
             if (HotkeyCatalog.TryGetFocusDirection(binding, out var direction))
             {
                 if (!_actions.IsPaused) _multiPress.Press(direction, policy);
@@ -652,13 +674,20 @@ public sealed class HotkeyHost : IDisposable
             return;
         }
         _actions.ResizeTouchingWindowsTogether = Volatile.Read(ref _resizeTogether);
+        RecordForeground(binding.Id);
         _actions.Execute(binding, _cts.Token);
+        _diagnostics?.Record(ShortcutOutcome.Dispatched, binding: binding.Id);
     }
 
     private void OnMultiPressFired(WindowDirection direction, int steps, object? context) =>
         Enqueue(() =>
         {
-            if (!Volatile.Read(ref _gameMode) && context is ShortcutPolicy policy && policy.IsCurrent(Volatile.Read(ref _policy)) && !_actions.IsPaused) _actions.Focus(direction, steps, _cts.Token);
+            if (!_sessionBlocked && !Volatile.Read(ref _gameMode) && context is ShortcutPolicy policy && policy.IsCurrent(Volatile.Read(ref _policy)) && !_actions.IsPaused)
+            {
+                _diagnosticBinding = "directional-focus";
+                _actions.Focus(direction, steps, _cts.Token);
+                _diagnostics?.Record(ShortcutOutcome.Dispatched, binding: _diagnosticBinding);
+            }
         });
 
     private void Enqueue(Action action)
@@ -673,7 +702,7 @@ public sealed class HotkeyHost : IDisposable
         foreach (var action in _queue.GetConsumingEnumerable())
         {
             if (Volatile.Read(ref _stopping) != 0) continue;
-            try { action(); } catch (Exception) { /* an action failure must not stop the worker */ }
+            try { action(); } catch (Exception) { _diagnostics?.Record(ShortcutOutcome.Failed, binding: _diagnosticBinding); }
         }
     }
 
@@ -765,6 +794,19 @@ public sealed class HotkeyHost : IDisposable
                 _repeatGate.Observe(info.VirtualKey, down);
                 var observed = _keyboard.Observe((int)info.VirtualKey, down, info.ExtraInfo, info.ScanCode, (info.Flags & 1) != 0);
                 var expansionModifiers = _keyboard.Modifiers;
+                // Record shortcut chords only, never ordinary typing, scan codes or translated text.
+                if (down && !observed.OwnInput && !KeyChord.IsModifier(info.VirtualKey) && _diagnostics?.Enabled == true)
+                {
+                    uint diagnosticMods = (expansionModifiers.Win ? 8u : 0) | (expansionModifiers.Alt ? 1u : 0) |
+                        (expansionModifiers.Control ? 2u : 0) | (expansionModifiers.Shift ? 4u : 0);
+                    var candidate = _bindings.FirstOrDefault(b => b.VirtualKey == info.VirtualKey && b.Modifiers == diagnosticMods);
+                    if (ShortcutSkip.RecordKey(info.VirtualKey, diagnosticMods, candidate is not null))
+                    {
+                        var reason = ShortcutSkip.Host(_sessionBlocked, _gameMode && (candidate is null || !GameModeRules.Retained(candidate.Id)),
+                            candidate is null || Volatile.Read(ref _policy).Enabled(candidate.Id));
+                        _diagnostics.Record(reason, info.VirtualKey, diagnosticMods, candidate?.Id ?? "no-match");
+                    }
+                }
                 Volatile.Read(ref _textExpansion)?.Buffer((int)info.VirtualKey, down, expansionModifiers.Shift,
                     (info.Flags & 0x10) != 0 || _gameMode || _sessionBlocked || _actions.IsPaused ||
                     expansionModifiers.Control || expansionModifiers.Alt || expansionModifiers.Win || Volatile.Read(ref _stopping) != 0);
@@ -857,7 +899,7 @@ public sealed class HotkeyHost : IDisposable
     internal void SetTextExpansion(FlowDesk.Core.Palette.TextExpansionBuffer? buffer) => Volatile.Write(ref _textExpansion, buffer);
     private void QueueWheel(WheelGesture gesture, bool up, ShortcutPolicy policy) => Enqueue(() =>
     {
-        if (Volatile.Read(ref _gameMode) || !policy.IsCurrent(Volatile.Read(ref _policy)) || !policy.AllowsWheel(gesture, Volatile.Read(ref _desktopBindingsAvailable))) return;
+        if (_sessionBlocked || Volatile.Read(ref _gameMode) || !policy.IsCurrent(Volatile.Read(ref _policy)) || !policy.AllowsWheel(gesture, Volatile.Read(ref _desktopBindingsAvailable))) return;
         switch (gesture)
         {
             case WheelGesture.Resize:

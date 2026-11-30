@@ -78,5 +78,45 @@ public static class SettingsPageCatalog
             "recovery, reset, restore, advanced startup"),
         new("about", "About", "ms-settings:about",
             "about, system info, specs, version, device name"),
+        new("typing", "Typing", "ms-settings:typing", "typing, spelling, autocorrect, suggestions"),
+        new("touchpad", "Touchpad", "ms-settings:devices-touchpad", "touchpad, gestures, taps, sensitivity"),
+        new("mouse-pointer", "Mouse pointer and touch", "ms-settings:easeofaccess-mousepointer", "pointer, size, colour, cursor"),
+        new("text-cursor", "Text cursor", "ms-settings:easeofaccess-cursor", "text cursor, indicator, thickness"),
+        new("visual-effects", "Visual effects", "ms-settings:easeofaccess-visualeffects", "animation, transparency, effects"),
+        new("personalization-background", "Background", "ms-settings:personalization-background", "wallpaper, picture, slideshow, solid colour"),
+        new("personalization-colors", "Colours", "ms-settings:personalization-colors", "accent, colour, color, light, dark"),
+        new("personalization-themes", "Themes", "ms-settings:themes", "theme, appearance, sounds, pointers"),
+        new("personalization-start", "Start", "ms-settings:personalization-start", "start menu, pins, recommendations"),
+        new("personalization-lockscreen", "Lock screen", "ms-settings:lockscreen", "lock screen, spotlight, background"),
+        new("network-status", "Network and internet", "ms-settings:network-status", "network, internet, connection, status"),
+        new("network-advanced", "Advanced network settings", "ms-settings:network-advancedsettings", "network, adapter, reset"),
+        new("network-vpn", "VPN", "ms-settings:network-vpn", "vpn, private network, connection"),
+        new("network-proxy", "Proxy", "ms-settings:network-proxy", "proxy, network, connection"),
+        new("network-hotspot", "Mobile hotspot", "ms-settings:network-mobilehotspot", "hotspot, tether, share internet"),
+        new("network-known", "Known Wi-Fi networks", "ms-settings:network-wifisettings", "wifi, known, saved networks"),
+        new("privacy-documents", "Documents access", "ms-settings:privacy-documents", "privacy, permissions, documents"),
+        new("privacy-downloads", "Downloads access", "ms-settings:privacy-downloadsfolder", "privacy, permissions, downloads"),
+        new("privacy-filesystem", "File system access", "ms-settings:privacy-broadfilesystemaccess", "privacy, permissions, file system"),
+        new("privacy-contacts", "Contacts access", "ms-settings:privacy-contacts", "privacy, permissions, contacts"),
+        new("privacy-notifications", "Notification access", "ms-settings:privacy-notifications", "privacy, permissions, notifications"),
+        new("privacy-diagnostics", "Diagnostics and feedback", "ms-settings:privacy-feedback", "privacy, diagnostics, feedback"),
+        new("windows-update-history", "Update history", "ms-settings:windowsupdate-history", "update, history, installed updates"),
+        new("windows-update-options", "Update options", "ms-settings:windowsupdate-options", "update, options, restart"),
     ];
+
+    // Applet names are code-owned leaf names, never provided by a model or persisted guide.
+    public static IReadOnlyList<SettingsPageTarget> Classic { get; } = Array.AsReadOnly<SettingsPageTarget>([
+        new("control-mouse", "Mouse properties", null, "main.cpl"),
+        new("control-display", "Display properties", null, "desk.cpl"),
+        new("control-system", "System properties", null, "sysdm.cpl"),
+        new("control-sound", "Sound properties", null, "mmsys.cpl"),
+        new("control-power", "Power options", null, "powercfg.cpl"),
+        new("control-network", "Network connections", null, "ncpa.cpl"),
+        new("control-programs", "Programs and features", null, "appwiz.cpl")
+    ]);
+    public static IReadOnlyList<SettingsPageTarget> Targets { get; } = Array.AsReadOnly(All
+        .Select(p => new SettingsPageTarget(p.Id, p.Title, p.Uri)).Concat(Classic).ToArray());
+    public static SettingsPageTarget? Find(string? id) => Targets.FirstOrDefault(p => p.Id == id);
 }
+
+public sealed record SettingsPageTarget(string Id, string Title, string? Uri, string? Applet = null);

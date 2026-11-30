@@ -9,9 +9,10 @@ public sealed record AiOptions
     [System.Text.Json.Serialization.JsonConstructor]
     public AiOptions(AiProviderKind provider = AiProviderKind.Anthropic, string? baseUrl = "https://api.openai.com/v1",
         string? model = null, bool showFallback = true, string? anthropicModel = null,
-        string? openAICompatibleModel = null, string? openRouterModel = null, string? deepSeekModel = null)
+        string? openAICompatibleModel = null, string? openRouterModel = null, string? deepSeekModel = null, bool sharePcInfo = true)
     {
         Provider = provider; BaseUrl = baseUrl ?? "https://api.openai.com/v1"; ShowFallback = showFallback;
+        SharePcInfo = sharePcInfo;
         if (model is not null) Model = model;
         if (anthropicModel is not null) AnthropicModel = anthropicModel;
         if (openAICompatibleModel is not null) OpenAICompatibleModel = openAICompatibleModel;
@@ -45,6 +46,7 @@ public sealed record AiOptions
         }
     }
     public bool ShowFallback { get; init; } = true;
+    public bool SharePcInfo { get; init; } = true;
 }
 public interface IAiCredentialStore
 {
@@ -105,27 +107,68 @@ public static class AiRules
         };
     }
 }
+/// <summary>Decides which key an action uses. A typed key wins over the saved one; only an empty key on a local
+/// endpoint is usable without either. ToString never prints the key.</summary>
+public sealed class AiKeyChoice(string key, bool fromTypedKey, string? message)
+{
+    public string Key { get; } = key;
+    public bool FromTypedKey { get; } = fromTypedKey;
+    public string? Message { get; } = message;
+    public bool IsUsable => Message is null;
+    public override string ToString() => $"AiKeyChoice {{ FromTypedKey = {FromTypedKey}, IsUsable = {IsUsable} }}";
+}
+public static class AiKeyRules
+{
+    public const string MissingKeyMessage = "Enter an API key, then try again.";
+    public const string InvalidKeyMessage = "Enter a valid API key (at most 1280 characters).";
+    public const int MaxKeyLength = 1280;
+    public const string OpenCodeSessionHeader = "x-opencode-session";
+    public static string? TypedKey(string? typed)
+    {
+        string value = typed?.Trim() ?? "";
+        return value.Length == 0 ? null : value;
+    }
+    public static string? KeyError(string key) =>
+        string.IsNullOrWhiteSpace(key) || key.Length > MaxKeyLength || key.Any(char.IsControl) ? InvalidKeyMessage : null;
+    public static AiKeyChoice Choose(string? typed, string? saved, AiOptions options)
+    {
+        if (TypedKey(typed) is { } entered)
+            return KeyError(entered) is { } invalid ? new("", true, invalid) : new(entered, true, null);
+        if (!string.IsNullOrWhiteSpace(saved)) return new(saved, false, null);
+        return AiRules.AllowsEmptyKey(options) ? new("", false, null) : new("", false, MissingKeyMessage);
+    }
+    // OpenCode Go requires this header; no other host may receive it.
+    public static bool UsesOpenCodeSession(string? baseUrl) => Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) &&
+        (uri.Host.Equals("opencode.ai", StringComparison.OrdinalIgnoreCase) ||
+         uri.Host.EndsWith(".opencode.ai", StringComparison.OrdinalIgnoreCase));
+}
 public sealed class AiAnswerException(string message) : Exception(message);
 public sealed record AiChunk(string Text);
 public interface IAiAnswerProvider
 {
     IAsyncEnumerable<AiChunk> StreamAsync(string question, CancellationToken token);
+    IAsyncEnumerable<AiChunk> StreamAsync(string question, IReadOnlyList<AiTurn> history, CancellationToken token)
+        => StreamAsync(question, token);
 }
+
+public sealed record AiTurn(string Question, string Answer, string Status = "");
 
 public sealed class AiCommandSource(Func<AiAvailability> available, Func<string, Task> ask) : IModeCommandSource
 {
     public const double FallbackScore = -20000;
+    public const double SafeActionScore = 100000;
     public string Name => "AI answers";
     public PaletteMode Mode => PaletteMode.Ai;
     public IEnumerable<CommandMatch> Query(string query) => Query(query, PaletteMode.Commands);
     public IEnumerable<CommandMatch> Query(string query, PaletteMode mode)
     {
         if (mode is not (PaletteMode.Commands or PaletteMode.Ai)) yield break;
+        bool safeAction = AiSafeActions.SafeActionRequest(query) is not null;
         var configuration = available();
-        if (!configuration.Configured || (mode == PaletteMode.Commands && !configuration.Options.ShowFallback) || string.IsNullOrWhiteSpace(query)) yield break;
+        if (!configuration.Configured || (mode == PaletteMode.Commands && !safeAction && !configuration.Options.ShowFallback) || string.IsNullOrWhiteSpace(query)) yield break;
         string question = query.Trim();
         yield return new(new("ai:ask", "Ask AI: " + question, configuration.Options.Model + " · Sent only on Enter", CommandKind.Ai, "\uE945",
-            () => ask(question), KeepsPaletteOpen: true, RecordUsage: false, ActionHint: "Ask AI"), mode == PaletteMode.Ai ? 1 : FallbackScore, []);
+            () => ask(question), KeepsPaletteOpen: true, RecordUsage: false, ActionHint: "Ask AI"), safeAction ? SafeActionScore : mode == PaletteMode.Ai ? 1 : FallbackScore, []);
     }
 }
 
@@ -135,6 +178,8 @@ public sealed class AiAnswerSession(TimeSpan? timeout = null)
 {
     private CancellationTokenSource? request;
     private long generation;
+    private readonly List<AiTurn> turns = [];
+    public IReadOnlyList<AiTurn> Turns => turns;
     public event Action? Changed;
     public string Question { get; private set; } = "";
     public string Answer { get; private set; } = "";
@@ -144,12 +189,15 @@ public sealed class AiAnswerSession(TimeSpan? timeout = null)
     public async Task AskAsync(IAiAnswerProvider provider, string question)
     {
         Cancel();
+        if (Visible && Question.Length > 0) turns.Add(new(Question, Answer, Status));
+        while (turns.Count > 10) turns.RemoveAt(0);
+        var history = turns.Where(t => t.Status.Length == 0 && t.Answer.Length > 0).ToArray();
         long expected = ++generation;
         using var cancellation = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(60));
         request = cancellation; Question = question; Answer = ""; Status = "Answering…"; Visible = true; Streaming = true; Changed?.Invoke();
         try
         {
-            await foreach (var chunk in provider.StreamAsync(question, cancellation.Token))
+            await foreach (var chunk in provider.StreamAsync(question, history, cancellation.Token))
             {
                 if (generation != expected) return;
                 cancellation.Token.ThrowIfCancellationRequested();
@@ -173,7 +221,7 @@ public sealed class AiAnswerSession(TimeSpan? timeout = null)
         if (!Streaming) return;
         ++generation; request?.Cancel(); request = null; Streaming = false; Status = "Cancelled"; Changed?.Invoke();
     }
-    public void Close() { Cancel(); Visible = false; Changed?.Invoke(); }
+    public void Close() { Cancel(); ++generation; turns.Clear(); Question = ""; Answer = ""; Status = ""; Visible = false; Changed?.Invoke(); }
 }
 
 /// <summary>Incremental SSE framing, bounded against malformed endpoints; accepts arbitrary read boundaries.</summary>

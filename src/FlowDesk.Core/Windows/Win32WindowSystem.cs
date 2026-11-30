@@ -209,6 +209,9 @@ public sealed class Win32WindowSystem(IVirtualDesktops? desktops = null) : IWind
         return WindowPlacer.Place(new NativePlacementApi((nint)handle, canActivate), target, show);
     }
 
+    public PlaceOutcome PlaceNoActivate(long handle, PixelRect target, WindowShow show) =>
+        WindowPlacer.Place(new NativePlacementApi((nint)handle, false), target, show);
+
     private sealed class NativePlacementApi(nint h, bool canActivate) : IWindowPlacementApi
     {
         public bool IsWindow => NativeIsWindow(h);
@@ -271,6 +274,54 @@ public sealed class Win32WindowSystem(IVirtualDesktops? desktops = null) : IWind
     public void Close(long handle) => PostMessageW((nint)handle, WM_CLOSE, 0, 0);
 
     public void Minimize(long handle) => ShowWindowAsync((nint)handle, SW_SHOWMINNOACTIVE);
+
+    public void UnMinimize(long handle)
+    {
+        nint h = (nint)handle;
+        if (!IsWindow(h) || !IsIconic(h)) return;
+        bool visible = IsWindowVisible(h);
+        // Both calls are queued on the window's own thread in order, so a hidden window is restored and hidden again.
+        ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+        if (!visible) ShowWindowAsync(h, SW_HIDE);
+    }
+
+    private const long WS_CAPTION = 0x00C00000;
+    private static readonly HashSet<string> SystemShellExes = new(StringComparer.OrdinalIgnoreCase)
+        { "explorer", "applicationframehost", "searchhost", "startmenuexperiencehost", "shellexperiencehost", "sihost" };
+
+    public bool ShowHiddenAppWindow(string exeName)
+    {
+        if (string.IsNullOrWhiteSpace(exeName)) return false;
+        string want = AppKeys.ExeName(exeName);
+        if (SystemShellExes.Contains(want)) return false; // never surface the shell's own hidden windows
+        nint best = 0;
+        long bestArea = 0;
+        var names = new Dictionary<uint, bool>();
+        EnumWindows((h, _) =>
+        {
+            if (IsWindowVisible(h) || GetWindow(h, GW_OWNER) != 0) return true;
+            long style = GetWindowLongPtr(h, GWL_STYLE), ex = GetWindowLongPtr(h, GWL_EXSTYLE);
+            if ((style & WS_CAPTION) != WS_CAPTION || (style & WS_CHILD) != 0 || (ex & WS_EX_TOOLWINDOW) != 0) return true;
+            if (GetWindowTextLengthW(h) == 0) return true;
+            GetWindowThreadProcessId(h, out uint pid);
+            if (pid == 0 || pid == OwnProcessId) return true;
+            if (!names.TryGetValue(pid, out bool match))
+                names[pid] = match = string.Equals(AppKeys.ExeName(_processes.Resolve((int)pid).ExePath), want, StringComparison.OrdinalIgnoreCase);
+            if (!match) return true;
+            var place = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+            if (!GetWindowPlacement(h, ref place)) return true;
+            var r = place.rcNormalPosition;
+            long area = (long)Math.Max(0, r.Right - r.Left) * Math.Max(0, r.Bottom - r.Top);
+            // Tiny hidden captioned windows are helpers (tray menus, updaters), not the app's main window.
+            if (r.Right - r.Left < 200 || r.Bottom - r.Top < 150 || area <= bestArea) return true;
+            best = h;
+            bestArea = area;
+            return true;
+        }, 0);
+        if (best == 0) return false;
+        ShowWindowAsync(best, SW_SHOWNOACTIVATE); // restores a minimized one too, without stealing focus
+        return true;
+    }
 
     private static MONITORINFOEX? MonitorOf(nint h)
     {

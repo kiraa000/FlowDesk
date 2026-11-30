@@ -95,6 +95,13 @@ public sealed class UxDecisionTests
     public void FocusRequiresAnEffectiveRuleAndNoRunningSession(bool running, bool all, int count, bool expected) =>
         Assert.Equal(expected, UxDecisions.CanStartFocus(running, all, count));
 
+    [Theory]
+    [InlineData(0, "No apps yet. Choose a layout, then select a zone to add an app.")]
+    [InlineData(1, "All apps are placed. Add another app to put more than one window in a zone.")]
+    [InlineData(4, "All apps are placed. Add another app to put more than one window in a zone.")]
+    public void EmptyWorkspaceGetsAFirstStepHintNotAllAppsPlaced(int total, string expected) =>
+        Assert.Equal(expected, UxDecisions.TrayHint(total));
+
     private static WindowInfo Window => new()
     {
         Handle = 12, ProcessId = 22, ExePath = "test.exe", Title = "Test", ClassName = "Test",

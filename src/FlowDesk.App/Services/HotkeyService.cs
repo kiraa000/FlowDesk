@@ -38,6 +38,12 @@ public sealed class HotkeyService(string dataDirectory, VirtualDesktopService? s
         Volatile.Read(ref _host)?.SetTextExpansion(buffer);
     }
     private bool _resizeTogether = true;
+    public long MainWindowHandle;
+    public bool MainWindowDialogOpen;
+    private readonly ShortcutDiagnosticLog diagnostics = new(Path.Combine(dataDirectory, "logs"));
+    public string DiagnosticFolder => diagnostics.Folder;
+    public void SetDiagnostics(bool enabled) => diagnostics.SetEnabled(enabled);
+    internal void RecordRoaming(FlowDesk.Core.Restore.RoamingDiagnostic record) => diagnostics.RecordRoaming(record);
     public void SetResizeTouchingWindowsTogether(bool enabled)
     {
         Volatile.Write(ref _resizeTogether, enabled);
@@ -304,10 +310,10 @@ public sealed class HotkeyService(string dataDirectory, VirtualDesktopService? s
         if (_host is not null) await StopCoreAsync().ConfigureAwait(false);
         if (_desktops is null) await Task.Run(EnsureBackend).ConfigureAwait(false);
         HotkeyHost? host = null;
-        host = new HotkeyHost(new Win32WindowOps(), _desktops, Notify,
+        host = new HotkeyHost(new Win32WindowOps(() => Volatile.Read(ref MainWindowDialogOpen) ? 0 : Interlocked.Read(ref MainWindowHandle)), _desktops, Notify,
             () => _terminal.Open(TerminalProgram?.Invoke(), Notify),
             () => RequestReload(host!), _shortcutsRequested, _quickLook, _hotCorners, EffectiveDisabled(), _palette, _clipboard, _overrides,
-            () => ToggleGameModeRequested?.Invoke(), GameMode);
+            () => ToggleGameModeRequested?.Invoke(), GameMode, diagnostics);
         host.SetPaletteWindowsKey(_paletteWindowsKey);
         host.SetTextExpansion(Volatile.Read(ref _textExpansion));
         host.SetResizeTouchingWindowsTogether(Volatile.Read(ref _resizeTogether));
@@ -368,6 +374,7 @@ public sealed class HotkeyService(string dataDirectory, VirtualDesktopService? s
             if (_disposed) return;
             _disposed = true;
             try { StopCoreAsync().GetAwaiter().GetResult(); } catch (Exception) { }
+            diagnostics.Dispose();
             // Never dispose or clear the shared backend: the window owns it and capture/restore still use it.
             if (_ownsDesktops)
             {

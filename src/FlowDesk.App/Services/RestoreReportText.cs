@@ -13,10 +13,13 @@ public static class RestoreReportText
 
         string message = $"{workspaceName}: {report.Placed} of {CountText.Format(report.Items.Count, "window")} in place.";
         if (failures.Count > 0)
-            message += " " + string.Join(" ", failures.Select(i => $"{i.Name}: {i.Detail ?? Outcome(i.Outcome)}"));
+            message += " " + string.Join(" ", failures.Select(i => $"{i.Name}: {i.Detail ?? Outcome(i.Outcome)}").Distinct());
         if (skipped.Count > 0)
-            message += " Skipped: " + string.Join(" ", skipped.Select(i => $"{i.Name}: {i.Detail ?? "left as it was"}"));
+            message += " Skipped: " + string.Join(" ", skipped.Select(i => $"{i.Name}: {i.Detail ?? "left as it was"}").Distinct());
         if (report.Context.Count > 0) message += " · " + string.Join(" · ", report.Context.Select(n => n.Text));
+        var alreadyShown = failures.Concat(skipped).Select(i => i.Detail).ToHashSet();
+        var notes = report.PlacementNotes.Where(n => !alreadyShown.Contains(n)).Distinct().ToList();
+        if (notes.Count > 0) message += " · " + string.Join(" · ", notes);
         return (message, failures.Count > 0 || report.Context.Any(n => n.IsFailure));
     }
 

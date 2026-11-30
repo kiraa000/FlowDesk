@@ -10,6 +10,10 @@ internal sealed class FakeWindowOps : IWindowOps
 
     public long Foreground { get; set; }
     public HashSet<long> ShellHandles { get; } = [];
+    public HashSet<long> OwnHandles { get; } = [];
+    public long MainWindow { get; set; }
+    public bool IsOwnWindow(long handle) => OwnHandles.Contains(handle);
+    public bool IsMainWindow(long handle) => handle != 0 && handle == MainWindow;
     public Dictionary<long, WindowMetrics> Metrics { get; } = [];
     public Dictionary<long, PixelRect> RestoredRects { get; } = [];
     public List<FocusWindow> Windows { get; } = [];

@@ -11,16 +11,32 @@ namespace FlowDesk.Core.Palette;
 public static class AiRequestBuilder
 {
     // Credentials never enter request parameters/bodies, settings, error strings or their ToString().
-    public static MessageCreateParams Anthropic(AiOptions options, string question) => new()
+    public static IReadOnlyList<AiTurn> History(string question, IReadOnlyList<AiTurn>? history)
+    {
+        var kept = new List<AiTurn>();
+        int length = question.Length;
+        foreach (var turn in (history ?? []).Reverse().Take(10))
+        {
+            if (turn.Status.Length > 0 || turn.Answer.Length == 0) continue;
+            if ((long)length + turn.Question.Length + turn.Answer.Length > 12000) break;
+            kept.Add(turn); length += turn.Question.Length + turn.Answer.Length;
+        }
+        kept.Reverse(); return kept;
+    }
+    public static MessageCreateParams Anthropic(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null) => new()
     {
         Model = options.Model, MaxTokens = 2048, System = AiRules.SystemPrompt,
         OutputConfig = new OutputConfig { Effort = Effort.Low },
-        Messages = [new UserMessageParam { Content = question }]
+        Messages = History(question, history).SelectMany(t => new MessageParam[]
+        { new UserMessageParam { Content = t.Question }, new AssistantMessageParam { Content = t.Answer } })
+            .Append(new UserMessageParam { Content = question }).ToArray()
     };
-    public static string OpenAI(AiOptions options, string question) => JsonSerializer.Serialize(new
+    public static string OpenAI(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null) => JsonSerializer.Serialize(new
     {
         model = options.Model, stream = true, max_tokens = 2048,
-        messages = new[] { new { role = "system", content = AiRules.SystemPrompt }, new { role = "user", content = question } }
+        messages = new[] { new { role = "system", content = AiRules.SystemPrompt } }
+            .Concat(History(question, history).SelectMany(t => new[] { new { role = "user", content = t.Question }, new { role = "assistant", content = t.Answer } }))
+            .Append(new { role = "user", content = question })
     });
     public static IReadOnlyList<AiChunk> ParseOpenAI(string data)
     {
@@ -67,21 +83,30 @@ public static class AiRequestBuilder
     });
 }
 
-public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null) : IAiAnswerProvider
+public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null, string? apiKeyOverride = null, Func<string>? machineContext = null) : IAiAnswerProvider
 {
     private static readonly HttpClient SharedHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
-    public async IAsyncEnumerable<AiChunk> StreamAsync(string question, [EnumeratorCancellation] CancellationToken token)
+    // One stable id per app run. Never derived from the key or any user data.
+    private static readonly string OpenCodeSession = Guid.NewGuid().ToString("D");
+    public IAsyncEnumerable<AiChunk> StreamAsync(string question, CancellationToken token) => StreamAsync(question, [], token);
+    public async IAsyncEnumerable<AiChunk> StreamAsync(string question, IReadOnlyList<AiTurn> history, [EnumeratorCancellation] CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(60)); token = timeout.Token;
         if (AiRules.Validate(options) is { } error) throw new AiAnswerException(error);
+        if (options.SharePcInfo && machineContext is not null)
+            question += await Task.Run(machineContext, token).ConfigureAwait(false);
         string key;
-        try { key = credentials.Read(options.Provider) ?? ""; }
-        catch (Exception) { throw new AiAnswerException("Your saved key could not be read. Save it again in AI settings."); }
+        if (apiKeyOverride is not null) key = apiKeyOverride;
+        else
+        {
+            try { key = credentials.Read(options.Provider) ?? ""; }
+            catch (Exception) { throw new AiAnswerException("Your saved key could not be read. Save it again in AI settings."); }
+        }
         if (key.Length == 0 && !AiRules.AllowsEmptyKey(options)) throw new AiAnswerException("Save an API key in AI settings first.");
         // Catch transport failures at MoveNext, so no SDK exception (which might contain headers)
         // can escape to a caller, logger or crash reporter. Never retain an inner exception.
-        var source = options.Provider == AiProviderKind.Anthropic ? AnthropicStream(question, key, token) : OpenAIStream(question, key, token);
+        var source = options.Provider == AiProviderKind.Anthropic ? AnthropicStream(question, history, key, token) : OpenAIStream(question, history, key, token);
         await using var iterator = source.GetAsyncEnumerator(token);
         while (true)
         {
@@ -94,11 +119,11 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
             yield return iterator.Current;
         }
     }
-    private async IAsyncEnumerable<AiChunk> AnthropicStream(string question, string key, [EnumeratorCancellation] CancellationToken token)
+    private async IAsyncEnumerable<AiChunk> AnthropicStream(string question, IReadOnlyList<AiTurn> history, string key, [EnumeratorCancellation] CancellationToken token)
     {
         using var sdkHttp = new HttpClient(new ForwardHttp(http ?? SharedHttp)) { Timeout = Timeout.InfiniteTimeSpan };
         using var client = new AnthropicClient { ApiKey = key, MaxRetries = 0, BaseUrl = "https://api.anthropic.com", HttpClient = sdkHttp, Timeout = TimeSpan.FromSeconds(60), OpenTelemetry = false };
-        await foreach (var item in client.Messages.CreateStreaming(AiRequestBuilder.Anthropic(options, question), cancellationToken: token))
+        await foreach (var item in client.Messages.CreateStreaming(AiRequestBuilder.Anthropic(options, question, history), cancellationToken: token))
         {
             if (item.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var text)) yield return new(text.Text);
             if (item.TryPickDelta(out var messageDelta))
@@ -108,11 +133,12 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
             }
         }
     }
-    private async IAsyncEnumerable<AiChunk> OpenAIStream(string question, string key, [EnumeratorCancellation] CancellationToken token)
+    private async IAsyncEnumerable<AiChunk> OpenAIStream(string question, IReadOnlyList<AiTurn> history, string key, [EnumeratorCancellation] CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AiRules.BaseUrl(options).TrimEnd('/') + "/chat/completions");
-        request.Content = new StringContent(AiRequestBuilder.OpenAI(options, question), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(AiRequestBuilder.OpenAI(options, question, history), Encoding.UTF8, "application/json");
         if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        if (AiKeyRules.UsesOpenCodeSession(AiRules.BaseUrl(options))) request.Headers.TryAddWithoutValidation(AiKeyRules.OpenCodeSessionHeader, OpenCodeSession);
         using var response = await (http ?? SharedHttp).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode || string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
             throw await ReadErrorAsync(response, token).ConfigureAwait(false);

@@ -3,12 +3,10 @@ namespace FlowDesk.Core.Model;
 /// <summary>How hard Focus Mode pushes back when a blocked app shows a window.</summary>
 public enum FocusStrictness
 {
-    /// <summary>Warn once per window; the app keeps running.</summary>
-    Gentle,
     /// <summary>Close the window; the user may allow the app for 5 minutes.</summary>
-    Normal,
+    Normal = 1,
     /// <summary>Close the window every time, no exceptions until the session ends.</summary>
-    Strict,
+    Strict = 2,
 }
 
 /// <summary>An app rule in a focus profile, matched by exe name or AUMID.</summary>

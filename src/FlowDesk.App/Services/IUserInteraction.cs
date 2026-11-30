@@ -8,11 +8,12 @@ public interface IUserInteraction
 {
     void Enqueue(Action action);
     bool TryEnqueue(Action action);
+    bool HasOpenDialog { get; }
     Task<bool> ConfirmAsync(string title, string message, string primary);
     Task<string?> PickPathAsync(ItemKind kind);
+    Task<IReadOnlyList<WorkspaceItem>> PickAppsAsync(bool multiple = false);
     Task<string?> PickFileAsync(string extension);
     Task<WorkspaceItem?> NewWebsiteAsync();
     Task<WorkspaceItem?> EditItemAsync(WorkspaceItem item);
-    Task<CaptureCandidate?> PickRunningAsync(IReadOnlyList<CaptureCandidate> candidates);
     Task ShowReportAsync(RestoreReport report, IReadOnlyList<WorkspaceItem> items);
 }

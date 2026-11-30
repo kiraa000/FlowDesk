@@ -70,7 +70,7 @@ public sealed class WorkspaceSwitcher(IWindowSystem windows, SessionTracker trac
     }
 
     /// <summary>Forgets the active workspace (deleted or no longer stored). Leaves sessions and windows untouched.</summary>
-    public void ClearActive() => ActiveWorkspaceId = null;
+    public void ClearActive() { restorer.StopRoaming(); ActiveWorkspaceId = null; }
 
     /// <summary>Forget the session snapshot so the next open uses the saved layout ("Reset to saved layout").</summary>
     public void ResetSession(string workspaceId) => tracker.ClearSession(workspaceId);

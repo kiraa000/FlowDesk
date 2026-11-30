@@ -98,8 +98,14 @@ public sealed class WorkspaceCapture(IWindowSystem windows, SessionTracker track
         var z = windows.GetAllAppWindows().Select((w, i) => (w.Handle, i)).ToDictionary(p => p.Handle, p => p.i);
         var itemsById = ws.Items.ToDictionary(i => i.Id);
         var session = tracker.GetSession(ws.Id);
-        return live.ToDictionary(kv => kv.Key, kv => ToSaved(kv.Value, z.GetValueOrDefault(kv.Value.Handle, 999), monitors,
-            session?.GetValueOrDefault(kv.Key) ?? itemsById[kv.Key].Window));
+        return live.ToDictionary(kv => kv.Key, kv =>
+        {
+            var saved = ToSaved(kv.Value, z.GetValueOrDefault(kv.Value.Handle, 999), monitors,
+                session?.GetValueOrDefault(kv.Key) ?? itemsById[kv.Key].Window);
+            // A session snapshot means the actual current position, not an edit to the saved plan.
+            saved.Zone = null;
+            return saved;
+        });
     }
 
     /// <summary>Bound windows first; unbound items are matched against open windows (and then bound).</summary>
@@ -140,6 +146,7 @@ public sealed class WorkspaceCapture(IWindowSystem windows, SessionTracker track
             MonitorBounds = m?.Bounds ?? default, MonitorWorkArea = m?.WorkArea ?? default,
             Title = w.Title, ClassName = w.ClassName, ZOrder = zOrder,
             DesktopIndex = w.DesktopIndex ?? previous?.DesktopIndex, DesktopId = w.DesktopId ?? previous?.DesktopId,
+            Zone = previous?.Zone is { } zone ? zone with { } : null,
         };
     }
 

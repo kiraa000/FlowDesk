@@ -52,15 +52,25 @@ Tips:
 - Browsers: FlowDesk cannot read your tabs. A browser item reopens the browser; turn on the browser's own
   "Continue where you left off" setting to get your tabs back. Website items open their saved links.
 
-### 1.4 Layouts
+### 1.4 Place apps in a workspace
 
-**Layouts** arranges the windows of a workspace on one monitor: two columns, primary + sidebar, grid or cascade.
-Pick the monitor, pick a layout, then **Save positions** if you want the workspace to remember it.
+Open a workspace's editor. Each desktop shows all monitors. **Choose a layout** on each monitor first:
+Full, Halves, Thirds, Main + side or Grid. **Add app** offers installed apps and open windows; each addition is a
+separate window. Drag an app into a zone, or select a zone and choose an app. Several windows can share a zone.
+Tab moves through controls; Enter opens a zone; Ctrl+Left/Right changes desktops; Delete removes a placed app
+with Undo. A zone's flyout has links or folder details, **Start minimized**, and extra launch options under **More**.
+
+Old workspaces keep their original positions and show **Custom position** until you explicitly choose a layout.
+Zones adapt to the connected monitor's work area. If a monitor is missing, its apps move to connected monitors;
+the restore report explains the move. Extra monitors are left alone. Missing desktops are created in order;
+if creation fails, affected apps go to the last available desktop and the report says so.
+
+To arrange windows without editing a workspace, use **Arrange open windows** on Workspaces or in the palette.
+Choose a monitor and one of the same five presets. Windows beyond the zone count share zones in order.
 
 ### 1.5 Focus sessions
 
 **Focus** runs a 25, 50 or 90 minute session. Add apps to **Blocked** (or use **Allowed** only). Modes:
-- **Gentle:** a reminder when you open a blocked app.
 - **Normal:** the blocked app's window is closed; the notification offers "Allow 5 minutes".
 - **Strict:** the blocked app is closed every time until the session ends.
 

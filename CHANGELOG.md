@@ -4,6 +4,38 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-30
+
+### New
+- Visual workspace editor: page through desktops, choose Full, Halves, Thirds, Main + side or Grid per monitor, then place app windows in zones with drag and drop or the keyboard. Add several windows of the same app independently.
+- One app picker everywhere you choose an app: installed apps with their icons (including Microsoft Store apps) and a list of windows that are open now, with search. **Browse for a program** stays as a fallback.
+- One window across desktops: an app that keeps a single window (for example Discord) can sit in a different zone on each desktop of a workspace. FlowDesk moves the window to that desktop's zone when you switch, and minimizes it on desktops without a zone. A pin to all desktops that you set yourself is used and never removed.
+- AI safe actions can change 22 per-user Windows settings (mouse, keyboard, theme and accent, taskbar and File Explorer). You see each change as old → new value before anything runs, and **Undo** restores the previous values, also after a restart.
+- AI guides: for settings FlowDesk does not change itself (for example Night light), the AI opens the right Settings page and lists the steps.
+- Optional PC summary for the AI: `machine.md` in FlowDesk's data folder holds Windows version, displays, CPU, RAM, GPU, default browser and installed Advanced tools (no names, accounts or file paths), plus your own notes. Turn it off in AI settings.
+- Advanced page: Windhawk card, and **Open with FlowDesk** for each installed tool, which starts it quietly with FlowDesk when it is not running.
+- Workspace zones adapt to display resolution. Missing monitors fold their apps onto connected monitors, with a note in the restore report. Missing desktops are created in order when Windows supports it.
+- The palette AI keeps a short conversation: ask a follow-up after an answer. **New question** (Ctrl+N) starts over; closing the palette ends the conversation. Questions are still sent only when you press Enter.
+- AI answers show headings, bullet and numbered lists, quotes, tables, links (http and https only) and dividers.
+- Window shortcuts (snap, move, centre) also work on FlowDesk's own main window.
+- Optional shortcut diagnostics (Shortcuts page, off by default): a small local log of missed shortcuts that you can attach to a bug report. It never records typed text or window titles.
+- OpenCode Go works as an OpenAI-compatible provider (FlowDesk sends the session header it needs).
+
+### Changed
+- Layouts now live inside Workspaces. **Arrange open windows** is available on Workspaces and in the palette; the separate Layouts page and the Cascade preset are gone. Existing pixel-position workspaces are not migrated until you choose a layout.
+- Focus Mode has two levels: Normal and Strict. Gentle is gone; sessions, workspaces and imports saved with Gentle now use Normal.
+- AI settings: **Save AI settings** also saves a key you typed, and **Test** uses the typed key. The separate key Save button is gone.
+- Discord, Slack and other self-updating apps start through their own launcher, like their Start menu shortcut.
+
+### Fixed
+- After Focus closed a blocked app such as Discord, pausing or ending the session left its window hidden and minimized, so the app seemed not to open. FlowDesk now restores the windows it minimized.
+- Opening a workspace with a tray app that is already running (Discord) now brings its window back and places it, instead of "Opened, but its window was not found in time".
+- Advanced page tool cards line up their text and links, and a tool that is not installed shows its own icon.
+- The selected tile on the Layouts page keeps its caption in place.
+- Changelog links for releases before 1.3.1 point to the FlowDesk-legacy repository.
+- A palette request that starts with `do:` always goes to the AI and never opens a web search by mistake.
+- Opening a second dialog while one is open no longer closes FlowDesk.
+
 ## [1.3.1] - 2026-11-29
 
 ### Security
@@ -98,7 +130,8 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 - If an unreadable data/settings file cannot be safely set aside, saving is disabled for that run with a warning rather than overwriting it.
 - Imported workspace items with network/UNC or reparse-point paths are skipped with a warning.
 
+[1.4.0]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.4.0
 [1.3.1]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.3.1
-[1.3.0]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.3.0
-[1.2.1]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.2.1
-[1.2.0]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.2.0
+[1.3.0]: https://github.com/kiraa000/FlowDesk-legacy/releases/tag/v1.3.0
+[1.2.1]: https://github.com/kiraa000/FlowDesk-legacy/releases/tag/v1.2.1
+[1.2.0]: https://github.com/kiraa000/FlowDesk-legacy/releases/tag/v1.2.0

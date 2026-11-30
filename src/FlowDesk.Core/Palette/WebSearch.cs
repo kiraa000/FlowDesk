@@ -63,6 +63,9 @@ public sealed class WebCommandSource(Func<WebOptions> settings, Func<string, Tas
         var options = settings();
         query = query.Trim();
         if (!options.Enabled || query.Length == 0) yield break;
+        // An explicit desktop-action request must never become an accidental web submission,
+        // including when AI is unconfigured. Explicit Web mode still lets the user search it.
+        if (mode != Mode && AiSafeActions.SafeActionRequest(query) is not null) yield break;
         if (WebSearch.Address(query, webMode: mode == Mode) is { } address)
         {
             yield return Row("web:open", "Open " + query, "Open in default browser", address, mode == Mode ? 9_000 : 450);

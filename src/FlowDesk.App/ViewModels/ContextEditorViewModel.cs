@@ -44,7 +44,7 @@ public sealed class ContextEditorViewModel : ObservableObject
     }
     public int FocusIndex { get => (int)workspace.Context.Focus; set { if (value is < 0 or > 2 || value == FocusIndex) return; workspace.Context.Focus = (ContextFocus)value; Edited(); } }
     public int FocusMinutes { get => workspace.Context.FocusMinutes; set { if (!DurationChoices.Contains(value) || value == FocusMinutes) return; workspace.Context.FocusMinutes = value; Edited(); } }
-    public int StrictnessIndex { get => (int)workspace.Context.FocusStrictness; set { if (value is < 0 or > 2 || value == StrictnessIndex) return; workspace.Context.FocusStrictness = (FocusStrictness)value; Edited(); } }
+    public int StrictnessIndex { get => workspace.Context.FocusStrictness == FocusStrictness.Strict ? 1 : 0; set { if (value is < 0 or > 1 || value == StrictnessIndex) return; workspace.Context.FocusStrictness = value == 1 ? FocusStrictness.Strict : FocusStrictness.Normal; Edited(); } }
     public int DndIndex { get => (int)workspace.Context.DoNotDisturb; set { if (value is < 0 or > 2 || value == DndIndex) return; workspace.Context.DoNotDisturb = (ContextToggle)value; Edited(); } }
     public bool FocusStartVisible => workspace.Context.Focus == ContextFocus.Start;
     public bool DndAvailable { get; private set; } = true;
@@ -71,9 +71,7 @@ public sealed class ContextEditorViewModel : ObservableObject
         if (workspace.Context.Focus != ContextFocus.Start) return "";
         var names = workspace.Items.Where(i => i.App is { } app &&
             FocusWatcher.WouldBlockApp(app.ExePath, app.Aumid, settings, out _)).Select(i => i.Name).Distinct();
-        return string.Join("\n", names.Select(n => workspace.Context.FocusStrictness == FocusStrictness.Gentle
-            ? $"{n} is blocked during focus; Gentle mode will show a reminder."
-            : $"{n} is blocked during focus and will be closed."));
+        return string.Join("\n", names.Select(n => $"{n} is blocked during focus and will be closed."));
     }
     private void Edited()
     {

@@ -24,7 +24,7 @@ public sealed class JsonStore(string? folder = null)
     public static readonly JsonSerializerOptions Options = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter() },
+        Converters = { new FocusStrictnessJsonConverter(), new JsonStringEnumConverter() },
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
@@ -59,6 +59,7 @@ public sealed class JsonStore(string? folder = null)
             workspace.Items ??= [];
             workspace.Items.RemoveAll(i => i is null);
             foreach (var item in workspace.Items) item.Urls ??= [];
+            WorkspaceLimits.Sanitize(workspace);
         }
         // A newer version is not corruption: hand the loaded data back so it can be shown read-only.
         if (data.Version > FlowDeskData.CurrentVersion) throw new NewerDataVersionException(data);

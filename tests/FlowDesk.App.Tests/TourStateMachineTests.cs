@@ -12,9 +12,9 @@ public sealed class TourStateMachineTests
         Assert.Equal(8, steps.Count);
         Assert.Equal(["welcome", "new-workspace", "open-workspace", "layouts", "focus", "palette", "quick-look-calm", "settings"],
             steps.Select(s => s.Id));
-        Assert.Equal([null, TourPage.Workspaces, TourPage.Workspaces, TourPage.Layouts, TourPage.Focus,
+        Assert.Equal([null, TourPage.Workspaces, TourPage.Workspaces, TourPage.Workspaces, TourPage.Focus,
             TourPage.Settings, TourPage.Settings, TourPage.Settings], steps.Select(s => s.Page));
-        Assert.Equal([null, "NewWorkspace", "OpenWorkspace", "LayoutsNav", "FocusNav", "PaletteOptions", "CalmNav", null],
+        Assert.Equal([null, "NewWorkspace", "OpenWorkspace", "ArrangeWindows", "FocusNav", "PaletteOptions", "CalmNav", null],
             steps.Select(s => s.TargetId));
         Assert.All(steps, step =>
         {

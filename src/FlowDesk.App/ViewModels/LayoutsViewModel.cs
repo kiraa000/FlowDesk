@@ -34,8 +34,8 @@ public partial class LayoutWindow(string name, WindowInfo window) : ObservableOb
 
 public partial class LayoutsViewModel(AppViewModels owner) : ObservableObject
 {
-    public LayoutChoice[] Presets { get; } = [new("Two columns", LayoutPreset.TwoColumns),
-        new("Primary + sidebar", LayoutPreset.PrimarySidebar), new("Grid", LayoutPreset.Grid), new("Cascade", LayoutPreset.Cascade)];
+    public LayoutChoice[] Presets { get; } = [new("Full", LayoutPreset.Full), new("Halves", LayoutPreset.TwoColumns),
+        new("Thirds", LayoutPreset.Thirds), new("Main + side", LayoutPreset.PrimarySidebar), new("Grid", LayoutPreset.Grid)];
     [ObservableProperty] public partial MonitorChoice[] Monitors { get; set; } = [];
     public ObservableCollection<LayoutWindow> Windows { get; } = [];
     [ObservableProperty] public partial LayoutChoice? SelectedPreset { get; set; }

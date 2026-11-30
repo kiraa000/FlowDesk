@@ -314,6 +314,51 @@ public sealed class PaletteAiProvidersTests
         Assert.Contains("credits", error.Message); Assert.DoesNotContain("secret-test-key", error.ToString());
     }
 
+    [Theory]
+    [InlineData("https://opencode.ai/inference/go/openai/v1", true)]
+    [InlineData("https://api.opencode.ai/v1", true)]
+    [InlineData("https://api.openai.com/v1", false)]
+    [InlineData("https://notopencode.ai/v1", false)]
+    [InlineData("https://opencode.ai.evil.test/v1", false)]
+    [InlineData("http://localhost:11434/v1", false)]
+    public async Task OpenCodeSessionHeaderOnlyGoesToOpencodeAiHostsAndCarriesNoKey(string url, bool expected)
+    {
+        var options = Set(new AiOptions { Provider = AiProviderKind.OpenAICompatible, BaseUrl = url }, AiProviderKind.OpenAICompatible, "opencode-go-test");
+        HttpRequestMessage? sent = null;
+        using var http = new HttpClient(new FakeHandler((request, _) =>
+        {
+            sent = request;
+            return Task.FromResult(Sse("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"));
+        }));
+        var chunks = new List<AiChunk>();
+        await foreach (var chunk in new PaletteAiProvider(options, new ProviderKeys(), http).StreamAsync("q", CancellationToken.None)) chunks.Add(chunk);
+        Assert.Equal("ok", Assert.Single(chunks).Text);
+        Assert.Equal(expected, sent!.Headers.Contains(AiKeyRules.OpenCodeSessionHeader));
+        if (!expected) return;
+        string session = Assert.Single(sent.Headers.GetValues(AiKeyRules.OpenCodeSessionHeader));
+        Assert.True(Guid.TryParse(session, out _));
+        Assert.DoesNotContain("key-", session, StringComparison.Ordinal);
+        Assert.Equal("key-" + AiProviderKind.OpenAICompatible, sent.Headers.Authorization?.Parameter);
+    }
+
+    [Fact]
+    public async Task OpenCodeSessionIdStaysTheSameForEveryRequestInTheRun()
+    {
+        var seen = new List<string>();
+        using var http = new HttpClient(new FakeHandler((request, _) =>
+        {
+            seen.Add(Assert.Single(request.Headers.GetValues(AiKeyRules.OpenCodeSessionHeader)));
+            return Task.FromResult(Sse("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n"));
+        }));
+        var options = Set(new AiOptions { Provider = AiProviderKind.OpenAICompatible, BaseUrl = "https://opencode.ai/inference/go/openai/v1" }, AiProviderKind.OpenAICompatible, "opencode-go-test");
+        for (int i = 0; i < 2; i++)
+            await foreach (var _ in new PaletteAiProvider(options, new ProviderKeys(), http).StreamAsync("q", CancellationToken.None)) { }
+        Assert.Equal(2, seen.Count);
+        Assert.Equal(seen[0], seen[1]);
+        Assert.True(Guid.TryParse(seen[0], out _));
+        Assert.DoesNotContain("key-", seen[0], StringComparison.Ordinal);
+    }
+
     private static AiOptions DeepSeek() => Set(new AiOptions { Provider = AiProviderKind.DeepSeek }, AiProviderKind.DeepSeek, "deepseek-test");
     private static AiOptions Set(AiOptions options, AiProviderKind provider, string model) => (options with { Provider = provider }) with { Model = model };
     private static HttpResponseMessage Sse(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "text/event-stream") };

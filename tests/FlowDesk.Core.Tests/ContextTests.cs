@@ -113,4 +113,17 @@ public class ContextTests
         Assert.True(context.IsEmpty); Assert.Equal(FocusStrictness.Normal, context.FocusStrictness);
         Assert.Empty(ContextPlanner.Plan(context, State()));
     }
+    [Fact] public void Legacy_gentle_focus_and_context_strictness_load_as_normal()
+    {
+        // 1.3.2 removed Gentle. Saved files from 1.3.1 must still load, as Normal, and never fail.
+        var settings = JsonSerializer.Deserialize<FocusSettings>("{\"Strictness\":\"Gentle\"}", JsonStore.Options)!;
+        Assert.Equal(FocusStrictness.Normal, settings.Strictness);
+        var data = JsonSerializer.Deserialize<FlowDeskData>("{\"Focus\":{\"Strictness\":\"Gentle\"}}", JsonStore.Options)!;
+        Assert.Equal(FocusStrictness.Normal, data.Focus.Strictness);
+        var oldNumber = JsonSerializer.Deserialize<FocusSettings>("{\"Strictness\":0}", JsonStore.Options)!;
+        Assert.Equal(FocusStrictness.Normal, oldNumber.Strictness);
+        var workspace = JsonSerializer.Deserialize<Workspace>("{\"Context\":{\"Focus\":\"Start\",\"FocusStrictness\":\"Gentle\"}}", JsonStore.Options)!;
+        Assert.Equal(FocusStrictness.Normal, workspace.Context.FocusStrictness);
+        Assert.Equal(1, (int)FocusStrictness.Normal); Assert.Equal(2, (int)FocusStrictness.Strict);
+    }
 }

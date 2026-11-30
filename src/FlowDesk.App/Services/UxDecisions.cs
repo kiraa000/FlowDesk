@@ -47,10 +47,15 @@ public static class UxDecisions
     }
     public static string TrayFocusStartText(bool canStart, int minutes, int strictnessIndex) => !canStart
         ? "Start focus — add a blocked app first"
-        : $"Start focus ({minutes} min{(strictnessIndex == 0 ? ", Gentle" : strictnessIndex == 2 ? ", Strict" : "")})";
+        : $"Start focus ({minutes} min{(strictnessIndex == 1 ? ", Strict" : "")})";
 
     public static string FocusEndTime(DateTimeOffset? endsAt, bool paused, CultureInfo culture) =>
         endsAt is null ? "" : paused ? "Paused" : "Ends at " + endsAt.Value.ToString("t", culture);
+
+    /// <summary>Tray hint: a new workspace needs a first step; a full tray of placed apps is not "empty".</summary>
+    public static string TrayHint(int totalItems) => totalItems == 0
+        ? "No apps yet. Choose a layout, then select a zone to add an app."
+        : "All apps are placed. Add another app to put more than one window in a zone.";
 
     // Inputs are local wall-clock values supplied by the caller (tests inject both now and culture).
     public static string CalmLastChecked(DateTimeOffset checkedAt, DateTimeOffset now, CultureInfo culture)

@@ -48,7 +48,7 @@ public sealed class FocusNotifications : IDisposable
     public void ClearSession() => allowances.Clear();
     public void Blocked(AppBlockedEvent e)
     {
-        string message = e.Action == BlockAction.Warned ? $"{e.AppName} is on your blocked list" : $"{e.AppName} was closed for this focus session";
+        string message = $"{e.AppName} was closed for this focus session";
         string actions = "";
         if (e.CanAllowTemporarily)
         {

@@ -136,7 +136,7 @@ Safe actions send the names of your apps, workspaces and settings to the provide
 | `mute`, `do_not_disturb`, `game_mode` | `on` or `off` |
 | `theme` | `light` or `dark` |
 | `open_app`, `open_settings`, `open_workspace`, `switch_workspace`, `apply_layout` | exact catalogue name |
-| `start_focus` | 1-240 minutes, mode `gentle` or `normal` |
+| `start_focus` | 1-240 minutes, mode `normal` |
 | `stop_focus`, `show_desktop` | no value |
 
 At most 8 actions. The provider may answer with strict JSON or a complete Anthropic/OpenAI tool-call

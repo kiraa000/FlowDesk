@@ -11,6 +11,8 @@ namespace FlowDesk.App.ViewModels;
 
 public partial class WorkspacesViewModel(AppViewModels owner) : ObservableObject
 {
+    internal Func<Task>? ArrangeWindows { get; set; }
+    [RelayCommand] private Task ArrangeWindowsAsync() => ArrangeWindows?.Invoke() ?? Task.CompletedTask;
     public ObservableCollection<WorkspaceViewModel> Workspaces => owner.WorkspacesCollection;
     public bool IsEmpty => Workspaces.Count == 0;
     public bool HasWorkspaces => !IsEmpty;
@@ -53,6 +55,7 @@ public partial class WorkspacesViewModel(AppViewModels owner) : ObservableObject
 
 public partial class WorkspaceDetailsViewModel(AppViewModels owner) : ObservableObject
 {
+    internal AppViewModels Owner => owner;
     [ObservableProperty] public partial WorkspaceViewModel? Workspace { get; set; }
     public string[] Breadcrumbs => ["Workspaces", Workspace?.Name ?? "Workspace"];
     public ColorOption[] ColorOptions { get; } =
@@ -75,7 +78,12 @@ public partial class WorkspaceDetailsViewModel(AppViewModels owner) : Observable
         if (args.PropertyName == nameof(WorkspaceViewModel.Name)) OnPropertyChanged(nameof(Breadcrumbs));
     }
     [RelayCommand] private void Back() { Workspace?.CommitName(); owner.Navigate(AppPage.Workspaces); }
-    [RelayCommand] private Task AddAppAsync() => AddPathAsync(ItemKind.App);
+    [RelayCommand] private async Task AddAppAsync() => await owner.ExecuteAsync(async () =>
+    {
+        if (Workspace is not { } workspace) return;
+        foreach (var item in await owner.Ui.PickAppsAsync()) workspace.Model.Items.Add(item);
+        workspace.ReloadItems(); owner.Services.Changed(); owner.RefreshBrowserNotice(workspace);
+    });
     [RelayCommand] private Task AddFileAsync() => AddPathAsync(ItemKind.File);
     [RelayCommand] private Task AddFolderAsync() => AddPathAsync(ItemKind.Folder);
     private async Task AddPathAsync(ItemKind kind) => await owner.ExecuteAsync(async () =>
@@ -84,7 +92,7 @@ public partial class WorkspaceDetailsViewModel(AppViewModels owner) : Observable
         var path = await owner.Ui.PickPathAsync(kind);
         if (path is null) return;
         var item = new WorkspaceItem { Kind = kind, Name = Path.GetFileName(path.TrimEnd('\\')) };
-        if (kind == ItemKind.App) item.App = new AppRef { ExePath = path }; else item.Path = path;
+        item.Path = path;
         workspace.Model.Items.Add(item); workspace.ReloadItems(); owner.Services.Changed();
         owner.RefreshBrowserNotice(workspace);
     });
@@ -98,20 +106,7 @@ public partial class WorkspaceDetailsViewModel(AppViewModels owner) : Observable
         owner.RefreshBrowserNotice(workspace);
     });
     [RelayCommand]
-    private async Task AddRunningAsync() => await owner.ExecuteAsync(async () =>
-    {
-        if (Workspace is not { } workspace) return;
-        var candidates = await Task.Run(() => owner.Services.Capture.CaptureOpenWindows());
-        var available = candidates.Where(c => c.Problem is null && c.Item.App is not null).ToArray();
-        if (available.Length == 0)
-        {
-            owner.ShowStatus("No running apps can be added. Browse for an executable instead."); return;
-        }
-        var selected = await owner.Ui.PickRunningAsync(available);
-        if (selected is null) return;
-        workspace.Model.Items.Add(selected.Item.Clone()); workspace.ReloadItems(); owner.Services.Changed();
-        owner.RefreshBrowserNotice(workspace);
-    });
+    private Task AddRunningAsync() => AddAppAsync();
 }
 
 public sealed record GlyphOption(string Label, string Glyph);
@@ -190,7 +185,11 @@ public partial class SaveOpenWindowsViewModel(AppViewModels owner) : ObservableO
             }
             items.Add(item); saved.Add((item, candidate.Source.Window));
         }
-        var workspace = owner.Add(new Workspace { Name = Name.Trim(), Items = items });
+        var model = new Workspace { Name = Name.Trim(), Items = items };
+        FlowDesk.Core.Layout.WorkspacePlanEditor.FitCaptured(model, Candidates.Select(c => c.Source.Item.Window)
+            .Where(w => w is not null).Select(w => new MonitorInfo(w!.MonitorDevice, w.MonitorBounds,
+                w.MonitorWorkArea, false, 96, w.MonitorName, w.MonitorStableId)).DistinctBy(m => m.Device).ToList());
+        var workspace = owner.Add(model);
         // The workspace now owns these exact windows: the first Open reuses them instead of matching
         // identical titles against windows that belong to another workspace.
         SaveOpenWindowsBinding.Bind(owner.Services.Tracker, workspace.Model, saved);

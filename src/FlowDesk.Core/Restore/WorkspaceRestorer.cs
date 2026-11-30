@@ -2,6 +2,7 @@ using FlowDesk.Core.Model;
 using FlowDesk.Core.Windows;
 using FlowDesk.Core.Desktops;
 using System.Diagnostics;
+using FlowDesk.Core.Layout;
 
 namespace FlowDesk.Core.Restore;
 
@@ -28,6 +29,7 @@ public sealed record ItemResult(string ItemId, string Name, ItemOutcome Outcome,
 public sealed record RestoreReport(IReadOnlyList<ItemResult> Items, TimeSpan Elapsed)
 {
     public IReadOnlyList<FlowDesk.Core.Contexts.ContextNote> Context { get; init; } = [];
+    public IReadOnlyList<string> PlacementNotes { get; init; } = [];
     public int Placed => Items.Count(i => i.Outcome is ItemOutcome.Reused or ItemOutcome.Launched);
     public bool AllPlaced => Placed == Items.Count;
 }
@@ -53,14 +55,25 @@ public sealed class RestoreOptions
 /// </summary>
 public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launcher, SessionTracker tracker,
     Func<TimeSpan, CancellationToken, Task>? delay = null, Func<string?>? defaultBrowser = null,
-    IVirtualDesktops? desktops = null)
+    IVirtualDesktops? desktops = null, RoamingWindows? roaming = null)
 {
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? Task.Delay;
     private readonly Func<string?> _defaultBrowser = defaultBrowser ?? ShellLauncher.DefaultBrowserExe;
+    public void StopRoaming() => roaming?.Stop();
 
     public async Task<RestoreReport> RestoreAsync(Workspace ws, RestoreOptions? options = null,
         IProgress<ItemResult>? progress = null, CancellationToken ct = default)
     {
+        roaming?.Stop();
+        var createdDesktops = new List<int>();
+        try { return await RestoreCoreAsync(ws, options, progress, ct, createdDesktops).ConfigureAwait(false); }
+        catch { roaming?.Stop(); RemoveEmptyCreatedDesktops(createdDesktops); throw; }
+    }
+
+    private async Task<RestoreReport> RestoreCoreAsync(Workspace ws, RestoreOptions? options,
+        IProgress<ItemResult>? progress, CancellationToken ct, List<int> createdDesktops)
+    {
+        ct.ThrowIfCancellationRequested();
         var opt = options ?? new RestoreOptions();
         var started = DateTime.UtcNow;
         var results = new Dictionary<string, ItemResult>();
@@ -70,8 +83,61 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         var websiteIds = ws.Items.Where(i => i.Kind == ItemKind.Website).Select(i => i.Id).ToHashSet();
         var deferredBrowserReports = new HashSet<string>();
         bool desktopCreationAttempted = false; // one side-effect budget shared by every item/settle pass in this restore
-        int? createdDesktopIndex = null; // the single desktop this restore created, if any
         string? browser = null;
+        var placementNotes = new List<string>();
+        var groups = roaming is null ? [] : RoamingWindows.Groups(ws);
+        if (groups.Count > 0 && roaming?.Available != true)
+            placementNotes.Add("One window across desktops is unavailable: this desktop DLL is missing pinning functions. Use a newer VirtualDesktopAccessor.dll.");
+        var activeGroups = groups.Where(g => roaming!.Available && roaming.ShouldUseOne(g)).ToList();
+        var roamingIds = activeGroups.SelectMany(g => g).Select(i => i.Id).ToHashSet();
+        var followers = activeGroups.SelectMany(g => g.Skip(1)).Select(i => i.Id).ToHashSet();
+        var restoreItems = ws.Items.Where(i => !followers.Contains(i.Id)).ToList();
+        var successfulLaunches = new HashSet<string>();
+        var observed = new Dictionary<string, HashSet<long>>();
+        var zonePlacements = new Dictionary<string, SavedWindow>();
+        // Only new zone workspaces opt into multi-desktop creation. Legacy restores retain their
+        // one-adjacent-desktop budget and identity behavior, including session overrides.
+        var zoneItems = ws.Items.Where(i => i.Window?.Zone is not null
+            && (roamingIds.Contains(i.Id) || opt.Overrides is null || !opt.Overrides.ContainsKey(i.Id))).ToList();
+        if (zoneItems.Count > 0)
+        {
+            var liveMonitors = windows.GetMonitors();
+            var fold = MonitorFold.Map(ws.Desktops, liveMonitors, zoneItems.Select(i => i.Window!.Zone!).ToList());
+            placementNotes.AddRange(fold.Notes);
+            int maxDesktop = Math.Clamp(zoneItems.Max(i => i.Window!.Zone!.DesktopIndex), 0, WorkspaceLimits.MaxDesktopIndex);
+            int? available = desktops?.IsAvailable == true ? desktops.GetCount() : null;
+            // Persisted input is untrusted: create only the missing desktops up to the highest zone,
+            // never more than this open may need and never more than the small workspace limit.
+            if (available is > 0 && maxDesktop >= available)
+            {
+                var timer = Stopwatch.StartNew();
+                int remaining = Math.Min(maxDesktop + 1 - available.Value, WorkspaceLimits.MaxDesktopIndex);
+                while (remaining > 0 && timer.Elapsed < opt.LaunchTimeout)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    int beforeCount = available.Value;
+                    if (desktops!.Create() is not { } next || next != beforeCount + 1
+                        || desktops.GetCount() != next) break;
+                    available = next;
+                    createdDesktops.Add(next - 1);
+                    remaining--;
+                }
+            }
+            foreach (var item in zoneItems)
+            {
+                var zone = item.Window!.Zone!;
+                var target = fold.Zones.FirstOrDefault(z => z.Source == zone);
+                if (target is null) continue;
+                var saved = FromZone(item, target);
+                if (available is > 0 && saved.DesktopIndex >= available)
+                {
+                    saved.DesktopIndex = available - 1;
+                    string note = $"Desktop {zone.DesktopIndex + 1} could not be created: {item.Name} moved to Desktop {available}.";
+                    if (!placementNotes.Contains(note)) placementNotes.Add(note);
+                }
+                zonePlacements[item.Id] = saved;
+            }
+        }
 
         void Report(WorkspaceItem item, ItemOutcome o, string? detail = null)
         {
@@ -89,9 +155,16 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         }
 
         SavedWindow? Placement(WorkspaceItem item) =>
-            opt.Overrides is not null && opt.Overrides.TryGetValue(item.Id, out var s) ? s : item.Window;
+            roamingIds.Contains(item.Id) && zonePlacements.TryGetValue(item.Id, out var roamingZone) ? roamingZone
+            : opt.Overrides is not null && opt.Overrides.TryGetValue(item.Id, out var s) ? s
+            : zonePlacements.TryGetValue(item.Id, out var z) ? z : item.Window;
         string? DesktopFailure(WindowInfo w, SavedWindow saved) => RestoreDesktop(w, saved, opt.LaunchTimeout, ct,
-            ref desktopCreationAttempted, ref createdDesktopIndex);
+            ref desktopCreationAttempted, createdDesktops);
+        void PlaceItem(WorkspaceItem item, WindowInfo w, bool launched)
+        {
+            if (roamingIds.Contains(item.Id)) Report(item, launched ? ItemOutcome.Launched : ItemOutcome.Reused, "One window across desktops");
+            else PlaceOne(item, w, Placement, Report, launched, DesktopFailure);
+        }
 
         bool IsBrowserItem(WorkspaceItem item) => item.Kind is ItemKind.App or ItemKind.Website
             && ShellLauncher.IsBrowser(item.App?.ExePath is { Length: > 0 } exe ? exe
@@ -104,7 +177,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         }
 
         // 1. Windows this workspace already owns in this session.
-        foreach (var item in ws.Items)
+        foreach (var item in restoreItems)
             if (tracker.Live(windows, ws.Id, item.Id) is { } live && claimed.Add(live.Handle))
                 matched[item.Id] = live;
 
@@ -112,9 +185,20 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         var itemsById = ws.Items.ToDictionary(i => i.Id);
         IReadOnlyList<MonitorInfo>? monitors = null;
         var open = windows.GetAllAppWindows().Where(w => w.ProcessId != windows.OwnProcessId).ToList();
+        void Observe(IEnumerable<WindowInfo> list)
+        {
+            foreach (var g in groups)
+            {
+                string key = RoamingWindows.Identity(g[0])!;
+                if (!observed.TryGetValue(key, out var handles)) observed[key] = handles = [];
+                var spec = MatchSpec.For(g[0]) with { Title = null };
+                handles.UnionWith(list.Where(w => WindowMatcher.Score(w, spec) >= WindowMatcher.Threshold).Select(w => w.Handle));
+            }
+        }
+        Observe(open);
         if (opt.ReuseOpenWindows)
         {
-            var candidates = ws.Items.Where(i => !matched.ContainsKey(i.Id) && i.Kind != ItemKind.Website)
+            var candidates = restoreItems.Where(i => !matched.ContainsKey(i.Id) && i.Kind != ItemKind.Website)
                                      .Select(i => (i.Id, specs[i.Id])).ToList();
             if (candidates.Count > 0) monitors ??= windows.GetMonitors();
             // Prefer an unowned window even over a better title match owned by another workspace.
@@ -138,7 +222,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         // Browser session restore: ONE launch per browser profile brings back all its windows; the other items of
         // that profile just wait for its NEW windows. Title matches take priority over ordered fallback.
         var launchedSessions = new Dictionary<string, string?>(); // launch key -> launch error (null = started)
-        foreach (var item in ws.Items.Where(i => !matched.ContainsKey(i.Id)))
+        foreach (var item in restoreItems.Where(i => !matched.ContainsKey(i.Id)))
         {
             ct.ThrowIfCancellationRequested();
             if (IsBrowserItem(item)) deferredBrowserReports.Add(item.Id);
@@ -164,6 +248,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             var lr = launcher.Launch(item);
             if (sessionKey is not null) launchedSessions[sessionKey] = lr.Ok ? null : lr.Error ?? "Could not start the browser";
             if (!lr.Ok) { Report(item, ItemOutcome.LaunchFailed, lr.Error); continue; }
+            successfulLaunches.Add(item.Id);
             if (item.Kind == ItemKind.File && lr.HostExe is { } host && specs[item.Id].ExeName is null or "")
                 specs[item.Id] = specs[item.Id] with { ExeName = AppKeys.ExeName(host) };
             pending.Add(item);
@@ -177,6 +262,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         {
             await _delay(opt.PollInterval, ct).ConfigureAwait(false);
             var now = windows.GetAllAppWindows().Where(w => w.ProcessId != windows.OwnProcessId).ToList();
+            Observe(now);
             // First half of the wait: only brand-new windows count. Later, an existing unclaimed window may do
             // (single-instance apps that only bring their old window forward).
             bool lateFallback = poll > maxPolls / 2;
@@ -218,14 +304,58 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             pending.RemoveAll(i => matched.ContainsKey(i.Id));
             // Place as they arrive, so the user sees progress.
             foreach (var (id, w) in assigned)
-                PlaceOne(ws.Items.First(i => i.Id == id), w, Placement, Report, launched: true, DesktopFailure);
+                PlaceItem(ws.Items.First(i => i.Id == id), w, launched: true);
+            // Half way: a tray app (Discord, Slack) that was already running may only have been signalled by the
+            // launch and kept its main window hidden. Show that window once, so the late fallback can place it.
+            if (poll == maxPolls / 2)
+                foreach (var item in pending.Where(i => i.Kind == ItemKind.App && !IsBrowserItem(i)))
+                    if (specs[item.Id].ExeName is { Length: > 0 } exe) windows.ShowHiddenAppWindow(exe);
+        }
+        // Only a successful additional launch, one observed matching HWND, and a still-live
+        // first window can prove reuse. Never infer single-window from a failed launch or timeout alone.
+        foreach (var group in groups.Where(g => roaming!.Available && !activeGroups.Contains(g)))
+        {
+            var bound = group.Where(i => matched.ContainsKey(i.Id)).ToList();
+            var waiting = group.Where(i => pending.Contains(i)).ToList();
+            string key = RoamingWindows.Identity(group[0])!;
+            if (bound.Count != 1 || waiting.Count != group.Count - 1 || waiting.Any(i => !successfulLaunches.Contains(i.Id))
+                || observed[key].Count != 1 || windows.Get(matched[bound[0].Id].Handle) is not { } reused
+                || !RoamingWindows.Same(matched[bound[0].Id], reused) || roaming!.IsBlocked(reused)) continue;
+            roaming.Memory.Observe(key, matched[bound[0].Id], reused, true, false);
+            activeGroups.Add(group);
+            // Learning can occur while opening a session snapshot. A snapshot of the one HWND
+            // cannot describe different desktop zones, so resolve those zones now, not its duplicate rectangles.
+            var missingZones = group.Where(i => !zonePlacements.ContainsKey(i.Id)).ToList();
+            if (missingZones.Count > 0)
+            {
+                var fold = MonitorFold.Map(ws.Desktops, windows.GetMonitors(), missingZones.Select(i => i.Window!.Zone!).ToList());
+                placementNotes.AddRange(fold.Notes);
+                int? count = desktops?.GetCount();
+                foreach (var item in missingZones)
+                    if (fold.Zones.FirstOrDefault(z => z.Source == item.Window!.Zone) is { } target)
+                    {
+                        var saved = FromZone(item, target);
+                        if (count is > 0 && saved.DesktopIndex >= count) saved.DesktopIndex = count - 1;
+                        zonePlacements[item.Id] = saved;
+                    }
+            }
+            foreach (var item in group)
+            {
+                roamingIds.Add(item.Id); matched[item.Id] = reused;
+                pending.Remove(item);
+                if (!results.TryGetValue(item.Id, out var previous) || previous.Outcome == ItemOutcome.Pending)
+                    Report(item, ItemOutcome.Reused, "The extra launch reused this app's one window");
+            }
         }
         foreach (var item in pending)
             Report(item, ItemOutcome.LaunchedNoWindow, "Opened, but its window was not found in time");
 
         // 4. Place reused windows.
-        foreach (var item in ws.Items.Where(i => matched.ContainsKey(i.Id) && !launchedIds.Contains(i.Id)))
-            PlaceOne(item, matched[item.Id], Placement, Report, launched: false, DesktopFailure);
+        foreach (var item in restoreItems.Where(i => matched.ContainsKey(i.Id) && !launchedIds.Contains(i.Id) && !roamingIds.Contains(i.Id)))
+            PlaceItem(item, matched[item.Id], launched: false);
+        foreach (var item in restoreItems.Where(i => matched.ContainsKey(i.Id) && !launchedIds.Contains(i.Id) && roamingIds.Contains(i.Id)))
+            if (!results.TryGetValue(item.Id, out var existing) || existing.Outcome == ItemOutcome.Pending)
+                Report(item, ItemOutcome.Reused, "One window across desktops");
 
         // 5. Settle: apps that restore their own size after showing get put back once more.
         // Browsers can resize again after their initial content/profile initialization: give only
@@ -240,6 +370,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
                 monitors = windows.GetMonitors();
                 foreach (var id in pass == 0 ? launchedIds : browserIds)
                 {
+                    if (roamingIds.Contains(id)) continue;
                     var item = ws.Items.First(i => i.Id == id);
                     // Validate the launched identity again: a closed/recycled handle must not be moved.
                     if (Placement(item) is not { } saved || windows.Get(matched[id].Handle) is not { } cur
@@ -286,12 +417,44 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             if (results.TryGetValue(id, out var final)) progress?.Report(final);
 
         // 6. Stack in saved order (bottom first) and focus the top one.
-        var stack = ws.Items.Where(i => matched.ContainsKey(i.Id) && results[i.Id].Outcome is ItemOutcome.Reused or ItemOutcome.Launched)
+        var stack = ws.Items.Where(i => !roamingIds.Contains(i.Id) && matched.ContainsKey(i.Id) && results[i.Id].Outcome is ItemOutcome.Reused or ItemOutcome.Launched)
                             .OrderByDescending(i => Placement(i)?.ZOrder ?? int.MaxValue).ToList();
         foreach (var item in stack)
             if (Placement(item)?.Show != WindowShow.Minimized && CanForeground(matched[item.Id])) windows.BringToFront(matched[item.Id].Handle);
         if (opt.Activate && stack.LastOrDefault(i => Placement(i)?.Show != WindowShow.Minimized && CanForeground(matched[i.Id])) is { } top)
             windows.Activate(matched[top.Id].Handle);
+
+        foreach (var group in activeGroups)
+        {
+            if (ct.IsCancellationRequested) { roaming?.Stop(); ct.ThrowIfCancellationRequested(); }
+            var first = group.FirstOrDefault(i => matched.ContainsKey(i.Id));
+            if (first is null)
+            {
+                foreach (var item in group.Where(i => !results.ContainsKey(i.Id)))
+                    Report(item, ItemOutcome.LaunchedNoWindow, "The shared app window could not be opened");
+                continue;
+            }
+            var w = matched[first.Id];
+            var placements = group.Where(i => Placement(i) is not null).GroupBy(i => Placement(i)!.DesktopIndex ?? i.Window!.Zone!.DesktopIndex)
+                .ToDictionary(g => g.Key, g => Placement(g.First())!);
+            var start = roaming!.Start(w, placements);
+            string? note = start.Detail;
+            ItemOutcome outcome = start.Outcome == RoamingStart.Started ? ItemOutcome.Reused : ItemOutcome.PlaceDenied;
+            if (start.Outcome == RoamingStart.PinUnknown)
+                (outcome, note) = roaming.PlaceCurrent(w, placements);
+            if (note is not null) placementNotes.Add(note);
+            foreach (var item in group)
+            {
+                matched[item.Id] = w;
+                // Existing completions have already been published; only publish followers once.
+                var r = new ItemResult(item.Id, item.Name, outcome,
+                    note ?? "One window follows this workspace across desktops");
+                if (!results.ContainsKey(item.Id)) progress?.Report(r);
+                results[item.Id] = r;
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+        roaming?.StartWatching();
 
         foreach (var (id, w) in matched)
         {
@@ -300,20 +463,29 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             tracker.Bind(ws.Id, id, w);
         }
 
-        // Undo a desktop this restore created when nothing ended up on it (e.g. its move failed).
-        if (createdDesktopIndex is { } created && desktops is not null)
+        // Undo desktops this restore created when nothing ended up on them (e.g. their moves failed).
+        RemoveEmptyCreatedDesktops(createdDesktops);
+
+        var ordered = ws.Items.Select(i => results.TryGetValue(i.Id, out var r) ? r : new ItemResult(i.Id, i.Name, ItemOutcome.LaunchedNoWindow)).ToList();
+        return new RestoreReport(ordered, DateTime.UtcNow - started) { PlacementNotes = placementNotes };
+    }
+
+    /// <summary>Removes trailing desktops this open created that no window ended up on; best effort.</summary>
+    private void RemoveEmptyCreatedDesktops(List<int> createdDesktops)
+    {
+        if (desktops is null || createdDesktops.Count == 0) return;
+        try
         {
-            bool empty = !windows.GetAllAppWindows().Any(w =>
-                (desktops.GetWindowDesktopNumber(w.Handle) ?? w.DesktopIndex) == created);
-            if (empty)
+            var allWindows = windows.GetAllAppWindows();
+            for (int i = createdDesktops.Count - 1; i >= 0; i--)
             {
+                int created = createdDesktops[i];
+                if (allWindows.Any(w => (desktops.GetWindowDesktopNumber(w.Handle) ?? w.DesktopIndex) == created)) break;
                 int fallback = desktops.GetCurrent() is { } current && current != created ? current : 0;
                 desktops.Remove(created, fallback);
             }
         }
-
-        var ordered = ws.Items.Select(i => results.TryGetValue(i.Id, out var r) ? r : new ItemResult(i.Id, i.Name, ItemOutcome.LaunchedNoWindow)).ToList();
-        return new RestoreReport(ordered, DateTime.UtcNow - started);
+        catch (Exception ex) when (ex is not OutOfMemoryException) { /* A failed open must not fail harder. */ }
     }
 
     private void PlaceOne(WorkspaceItem item, WindowInfo w, Func<WorkspaceItem, SavedWindow?> placement,
@@ -333,6 +505,21 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             case PlaceOutcome.Failed: report(item, ItemOutcome.PlaceDenied, "The app did not accept the requested window placement"); break;
             default: report(item, ok, "Could not move the window"); break;
         }
+    }
+
+    private static SavedWindow FromZone(WorkspaceItem item, FoldedZone target)
+    {
+        var saved = item.Window!.Clone();
+        saved.Rect = ZoneGeometry.Rect(target.Preset, target.ZoneIndex, target.Monitor.WorkArea);
+        saved.MonitorDevice = target.Monitor.Device;
+        saved.MonitorStableId = target.Monitor.StableId;
+        saved.MonitorBounds = target.Monitor.Bounds;
+        saved.MonitorWorkArea = target.Monitor.WorkArea;
+        saved.DesktopId = null;
+        saved.DesktopIndex = Math.Clamp(saved.Zone!.DesktopIndex, 0, WorkspaceLimits.MaxDesktopIndex);
+        // Zones are normal windows unless the user explicitly chose minimized.
+        if (saved.Show == WindowShow.Maximized) saved.Show = WindowShow.Normal;
+        return saved;
     }
 
     private bool CanForeground(WindowInfo w)
@@ -437,7 +624,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
     }
 
     private string? RestoreDesktop(WindowInfo original, SavedWindow saved, TimeSpan createTimeout, CancellationToken ct,
-        ref bool creationAttempted, ref int? createdDesktopIndex)
+        ref bool creationAttempted, List<int> createdDesktops)
     {
         if (saved.DesktopIndex is null && (saved.DesktopId is null || saved.DesktopId == Guid.Empty)) return null;
         const string prefix = "The window was placed, but its saved desktop could not be restored: ";
@@ -467,7 +654,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             creationAttempted = true;
             int? next = desktops.Create();
             if (next is null || next <= count) return prefix + "Windows could not create a missing desktop.";
-            createdDesktopIndex = target;
+            createdDesktops.Add(target);
             if (timer.Elapsed >= createTimeout) return prefix + "creating the missing desktop timed out.";
         }
         ct.ThrowIfCancellationRequested();

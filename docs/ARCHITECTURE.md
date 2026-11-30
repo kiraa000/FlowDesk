@@ -38,7 +38,7 @@ var store    = new JsonStore();                      // %LOCALAPPDATA%\FlowDesk\
 | Save current positions | `capture.SaveLayout(ws)` -> ids updated | Then persist. Items whose window is closed keep their old position. |
 | Reset to saved layout | `switcher.ResetSession(ws.Id)` | Next open uses the saved layout instead of "as you left it". |
 | Apply a layout | `layouts.Apply(preset, orderedWindows, monitorDevice)` | Windows from `capture.LiveWindowsFor(ws)`; first = primary. Monitors: `windows.GetMonitors()`. |
-| Focus session | `focus.Start(settings)`, `Pause/Resume/Stop(force)`, `AllowTemporarily(window)`, `Remaining`, `State` | Events `AppBlocked` (Warned/Closed + `CanAllowTemporarily`) and `SessionEnded` fire on a thread-pool thread. Strict: `Stop()` returns false; ask the user, then `Stop(force: true)`. |
+| Focus session | `focus.Start(settings)`, `Pause/Resume/Stop(force)`, `AllowTemporarily(window)`, `Remaining`, `State` | Events `AppBlocked` (Closed + `CanAllowTemporarily`) and `SessionEnded` fire on a thread-pool thread. Strict: `Stop()` returns false; ask the user, then `Stop(force: true)`. |
 | Persist | `store.Load(out recovered)`, `await store.SaveAsync(data)` | `recovered != null` -> show an InfoBar "Your data file was damaged; restored the last good copy". |
 
 Model types: `Workspace`, `WorkspaceItem` (`Kind` App/Website/File/Folder, `App`, `Path`, `Urls`, `Window`),
@@ -108,18 +108,18 @@ state ("Monitor 2 · Maximized"). Browsers: expandable row with a links box ("Ad
 per line") and a hint that tabs can't be read. Disabled rows show their `Problem`. Primary "Save
 workspace".
 
-**Workspace details** (`BreadcrumbBar` Workspaces > Name). Editable name, description, colour/glyph
-picker. Items list (icon, name, detail = path/URLs/program, position summary, remove). "Add" `MenuFlyout`:
-App (browse .exe or pick a running app), Website (links), File, Folder (pickers). Buttons: "Save current
-positions", accent "Open".
+**Workspace details** (`BreadcrumbBar` Workspaces > Name). Desktop pager, monitor arrangement canvas and an
+unplaced-app tray. `WorkspacePlanEditor` performs explicit layout-first placement and preset fitting; `ZoneGeometry`
+computes fixed zones. `Workspace.Desktops` and nullable `SavedWindow.Zone` are additive. Legacy items keep their
+pixel restore path until a preset is explicitly chosen. Workspace metadata and context options are collapsed.
 
-**Layouts.** Monitor selector (`SegmentedControl`/`RadioButtons` when >1 monitor, showing name +
-resolution). Preset tiles drawn as small schematic rectangles (Two columns, Primary + sidebar, Grid,
-Cascade). Window list: the active workspace's open windows in order (drag to reorder; first = primary).
-Accent "Apply layout"; "Save as workspace positions" afterwards.
+**Arrange open windows.** A Workspaces dialog (also reachable from the palette), not a navigation page.
+Monitor selector, Full/Halves/Thirds/Main + side/Grid presets and a reorderable local-window list.
+`MonitorFold` retains stable monitor identities and folds missing monitors by available zones, reporting the move.
+Zone restores create missing desktops sequentially; legacy desktop restoration keeps its original bounded behavior.
 
 **Focus.** Idle: duration `RadioButtons` 25/50/90 min; strictness `RadioButtons` with one-line explanations
-(Gentle - remind me; Normal - close blocked apps, allow 5 minutes on request; Strict - close them until
+(Normal - close blocked apps, allow 5 minutes on request; Strict - close them until
 the session ends); Blocked apps list and Allowed apps list (add from running apps or browse); toggle
 "Block every app that isn't allowed"; accent "Start focus". Running: large remaining time
 (Display/TitleLarge, tabular digits), progress ring/bar, Pause (hidden in Strict), "End session" (Strict:

@@ -3,7 +3,7 @@
 namespace FlowDesk.App.Tour;
 
 /// <summary>The page a tour step needs before its target exists.</summary>
-public enum TourPage { Workspaces, Layouts, Focus, Settings }
+public enum TourPage { Workspaces, Focus, Settings }
 
 /// <summary>
 /// One teaching tip step. A null <see cref="TargetId"/> means a centred tip;
@@ -30,8 +30,8 @@ public sealed class TourStateMachine
             "Switch between workspaces as often as you like.", TourPage.Workspaces, "OpenWorkspace",
             "No workspace exists yet. Save the windows you have open here; Open will bring them back later."),
         new("layouts", "Arrange windows",
-            "Layouts arranges the open windows on the selected monitor: two columns, a primary window with a sidebar, a grid or a cascade.",
-            TourPage.Layouts, "LayoutsNav"),
+            "Choose a layout for each monitor inside a workspace. Arrange open windows applies Full, Halves, Thirds, Main + side or Grid to windows that are open now.",
+            TourPage.Workspaces, "ArrangeWindows"),
         new("focus", "Focus sessions",
             "Focus closes distracting apps for 25, 50 or 90 minutes while keeping your allowed apps open.",
             TourPage.Focus, "FocusNav"),

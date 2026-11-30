@@ -38,4 +38,19 @@ public sealed class RestoreReportTextTests
         Assert.Contains("Program not found", message);
         Assert.Equal("Could not open", RestoreReportText.Outcome(ItemOutcome.LaunchFailed));
     }
+
+    [Theory]
+    [InlineData(ItemOutcome.Reused)]
+    [InlineData(ItemOutcome.PlaceDenied)]
+    [InlineData(ItemOutcome.Skipped)]
+    public void Shared_window_note_is_not_repeated_for_each_item_or_placement_note(ItemOutcome outcome)
+    {
+        const string note = "Pin state unavailable; placed on this desktop only.";
+        var report = new RestoreReport([new("one", "Discord", outcome, note), new("two", "Discord", outcome, note)], TimeSpan.Zero)
+        { PlacementNotes = [note, note] };
+        var (message, failed) = RestoreReportText.Summary("LT141", report);
+        Assert.Equal(1, message.Split(note).Length - 1);
+        Assert.Equal(outcome == ItemOutcome.PlaceDenied, failed);
+        if (outcome == ItemOutcome.Reused) Assert.Contains("2 of 2 windows in place", message);
+    }
 }

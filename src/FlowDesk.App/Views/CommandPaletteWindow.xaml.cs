@@ -123,7 +123,8 @@ internal sealed partial class CommandPaletteWindow : Window
             DispatcherQueue.TryEnqueue(() => TraceSurface("activation-settled"));
 #endif
             if (e.WindowActivationState == WindowActivationState.Deactivated &&
-                PaletteFocusRules.ShouldHideOnDeactivation(IsOpen, opening, activationPending, foregroundAcquired)) HidePalette();
+                PaletteFocusRules.ShouldHideOnDeactivation(IsOpen, opening, activationPending, foregroundAcquired,
+                    contentPreview?.KeepVisibleOnDeactivation == true)) HidePalette();
         };
         Root.Loaded += (_, _) => TraceSurface("root-loaded");
         SearchBox.Loaded += (_, _) =>
@@ -180,6 +181,8 @@ internal sealed partial class CommandPaletteWindow : Window
         CloseOutput();
         CloseAliasEditor(focusSearch: false);
         answer.Close();
+        threadProvider = null;
+        ClearAnswerThread();
         CancelConfirmation(); CloseActions(restore: false);
         acrylic.Update(false, Root.ActualTheme);
         AppWindow.Hide();
@@ -239,6 +242,7 @@ internal sealed partial class CommandPaletteWindow : Window
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (!IsOpen || opening || changingMode || aliasEditorOpen) return;
+        if (answer.Visible && !localContentPreview && contentPreview is null) return; // draft only; Enter sends
         ClosePreview?.Invoke();
         CancelConfirmation();
         CloseOutput();
@@ -445,7 +449,7 @@ internal sealed partial class CommandPaletteWindow : Window
         if (answer.Visible && panel is null)
         {
             if (StatusText.Text != "AI answer") SetStatus("AI answer");
-            KeyboardHint.Text = answer.Streaming ? "Esc · Cancel" : answer.Answer.Length > 0 ? "Enter · Copy answer   Esc · Results" : "Esc · Results";
+            KeyboardHint.Text = answer.Streaming ? "Esc · Cancel" : localContentPreview ? "Enter · Copy   Esc · Results" : "Enter · Send   Ctrl+N · New   Esc · Results";
             ActionsButton.IsEnabled = true; HelpButton.Visibility = Visibility.Collapsed; return;
         }
         var row = Results.SelectedItem as PaletteResultRow;

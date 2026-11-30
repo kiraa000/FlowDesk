@@ -49,6 +49,40 @@ public sealed class PaletteAiTests
         var results = new CommandSearch([apps, source], new("not-written.json"), (_, _) => { }).Query("why");
         Assert.Equal(80, results.Count); Assert.Equal(CommandKind.Ai, results[^1].Item.Kind);
     }
+    [Theory]
+    [InlineData("do: make my mouse faster")]
+    [InlineData(" ACTIONS switch to light mode")]
+    [InlineData("safe actions turn on accent colours")]
+    public async Task Explicit_safe_requests_rank_first_and_cannot_fall_through_to_web(string query)
+    {
+        string? asked = null;
+        var available = new AiAvailability(new() { ShowFallback = false }, true);
+        var ai = new AiCommandSource(() => available, q => { asked = q; return Task.CompletedTask; });
+        var web = new WebCommandSource(() => new(true, true, WebEngine.Google, ""), _ => throw new Exception("No web submission"));
+        var apps = new SnapshotCommandSource("apps", () => [new("app", query, "", CommandKind.App, "", () => Task.CompletedTask)]);
+        var search = new CommandSearch([web, apps, ai], new("not-written.json"), (_, _) => { });
+        var rows = search.Query(query);
+        Assert.Equal("ai:ask", rows[0].Item.Id);
+        Assert.Equal("ai:ask", PaletteResultMerge.Merge(rows.Reverse(), PaletteMode.Commands)[0].Item.Id);
+        Assert.DoesNotContain(rows, r => r.Item.Kind == CommandKind.Web);
+        Assert.Null(asked);
+        await rows[0].Item.Primary();
+        Assert.Equal(query.Trim(), asked);
+        available = available with { HasKey = false };
+        Assert.Empty(ai.Query(query));
+        Assert.Empty(web.Query(query));
+        Assert.Single(web.Query(query, PaletteMode.Web));
+    }
+
+    [Fact]
+    public void Ordinary_do_questions_keep_normal_web_and_ai_fallback_order()
+    {
+        const string query = "Do I need a VPN?";
+        var ai = new AiCommandSource(() => new(new(), true), _ => Task.CompletedTask);
+        var web = new WebCommandSource(() => new(true, true, WebEngine.Google, ""), _ => Task.CompletedTask);
+        Assert.True(Assert.Single(web.Query(query)).Score > Assert.Single(ai.Query(query)).Score);
+    }
+
     [Fact] public void SseParserAcceptsEveryPossibleMidLineBoundaryAndDone()
     {
         const string text = ": ping\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"héllo\"}}]}\r\n\r\ndata: [DONE]\n\n";
@@ -105,13 +139,14 @@ public sealed class PaletteAiTests
         for (int i = 0; i < 2; i++)
         {
             var chunks = new List<AiChunk>();
-            await foreach (var chunk in new PaletteAiProvider(new(), new FakeKeys("secret-test-key"), http).StreamAsync("q", CancellationToken.None)) chunks.Add(chunk);
+            await foreach (var chunk in new PaletteAiProvider(new(), new FakeKeys("secret-test-key"), http).StreamAsync("q", [new("prior", "reply")], CancellationToken.None)) chunks.Add(chunk);
             Assert.Equal("SDK answer", chunks[0].Text); Assert.Contains(chunks, c => c.Text.Contains("length limit"));
         }
         Assert.Equal(2, calls); // disposing one SDK request did not dispose the shared/fake client
         Assert.Equal("https://api.anthropic.com/v1/messages", sentUrl); Assert.Equal("secret-test-key", sentKey);
         Assert.DoesNotContain("secret-test-key", sentBody); Assert.DoesNotContain("thinking", sentBody); Assert.DoesNotContain("temperature", sentBody);
         using var json = JsonDocument.Parse(sentBody!); Assert.Equal("low", json.RootElement.GetProperty("output_config").GetProperty("effort").GetString());
+        Assert.Equal(new[] { "user", "assistant", "user" }, json.RootElement.GetProperty("messages").EnumerateArray().Select(m => m.GetProperty("role").GetString()));
     }
     [Fact] public async Task AnthropicAuthErrorsAreSanitizedAndRedirectsAreNeverFollowedBySdk()
     {
@@ -149,8 +184,8 @@ public sealed class PaletteAiTests
     [Fact] public void MarkdownKeepsParagraphsListsInlineCodeAndCodeBlocksAsTextOnly()
     {
         var blocks = AiMarkdown.Parse("Hello `code`.\n\n- first\n- second\n```cs\n<unsafe>\n```\n");
-        Assert.Equal(3, blocks.Count); Assert.Contains(blocks[0].Spans, s => s.Code && s.Text == "code");
-        Assert.StartsWith("•", blocks[1].Spans[0].Text); Assert.True(blocks[^1].Code); Assert.Equal("<unsafe>", blocks[^1].Spans[0].Text);
+        Assert.Equal(4, blocks.Count); Assert.Contains(blocks[0].Spans, s => s.Code && s.Text == "code");
+        Assert.Equal("•", blocks[1].Marker); Assert.True(blocks[^1].Code); Assert.Equal("<unsafe>", blocks[^1].Spans[0].Text);
     }
     [Fact] public async Task TimeoutIsInlineAndDoesNotCrashOrLeakTheQuestion()
     {

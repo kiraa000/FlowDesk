@@ -12,16 +12,16 @@ using Windows.UI.Core;
 
 namespace FlowDesk.App.Views;
 
-public sealed partial class LayoutsPage : Page
+public sealed partial class ArrangeWindowsView : UserControl
 {
-    public LayoutsPage()
+    public ArrangeWindowsView()
     {
         InitializeComponent();
         DataContext = App.ViewModels.Layouts;
-        Loaded += LayoutsPage_Loaded;
+        Loaded += ArrangeWindowsView_Loaded;
     }
 
-    private void LayoutsPage_Loaded(object sender, RoutedEventArgs e)
+    private void ArrangeWindowsView_Loaded(object sender, RoutedEventArgs e)
     {
         if (DataContext is LayoutsViewModel vm && vm.RefreshCommand.CanExecute(null))
             vm.RefreshCommand.Execute(null);
@@ -36,7 +36,7 @@ public sealed partial class LayoutsPage : Page
         double width = canvas.ActualWidth > 0 ? canvas.ActualWidth : canvas.Width;
         double height = canvas.ActualHeight > 0 ? canvas.ActualHeight : canvas.Height;
         if (double.IsNaN(width) || double.IsNaN(height) || width <= 0 || height <= 0) return;
-        int count = preset switch { LayoutPreset.TwoColumns => 2, LayoutPreset.Grid => 4, _ => 3 };
+        int count = preset switch { LayoutPreset.Full => 1, LayoutPreset.TwoColumns or LayoutPreset.PrimarySidebar => 2, LayoutPreset.Grid => 4, _ => 3 };
         foreach (var r in LayoutEngine.Compute(preset, count, width / height))
         {
             var rect = new Rectangle

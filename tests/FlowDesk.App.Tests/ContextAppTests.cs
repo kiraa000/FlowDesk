@@ -88,14 +88,23 @@ public class ContextAppTests
         editor.FocusMinutes = 90; Assert.Equal(-1, editor.PresetIndex); Assert.Equal(90, workspace.Context.FocusMinutes);
         editor.PresetIndex = 0; Assert.True(workspace.Context.IsEmpty); Assert.Equal(3, saves);
     }
-    [Fact] public void Caution_matches_allowed_blockall_gentle_and_system_exemptions()
+    [Fact] public void Strictness_choices_are_normal_then_strict()
+    {
+        var workspace = new Workspace();
+        var editor = new ContextEditorViewModel(workspace, new Audio([]), new Dnd([]), () => new(), () => { });
+        Assert.Equal(0, editor.StrictnessIndex);
+        editor.StrictnessIndex = 1; Assert.Equal(FocusStrictness.Strict, workspace.Context.FocusStrictness);
+        editor.StrictnessIndex = 0; Assert.Equal(FocusStrictness.Normal, workspace.Context.FocusStrictness);
+        Assert.Equal(0, editor.StrictnessIndex);
+    }
+    [Fact] public void Caution_matches_allowed_blockall_and_system_exemptions()
     {
         var workspace = new Workspace { Context = new() { Focus = ContextFocus.Start }, Items =
             [new() { Name = "Game", App = new() { ExePath = @"D:\game.exe" } }, new() { Name = "Explorer", App = new() { ExePath = @"D:\explorer.exe" } }] };
         var settings = new FocusSettings { BlockAllExceptAllowed = true };
         Assert.Equal("Game is blocked during focus and will be closed.", ContextEditorViewModel.BuildCaution(workspace, settings));
-        workspace.Context.FocusStrictness = FocusStrictness.Gentle;
-        Assert.Contains("Gentle mode", ContextEditorViewModel.BuildCaution(workspace, settings));
+        workspace.Context.FocusStrictness = FocusStrictness.Strict;
+        Assert.Equal("Game is blocked during focus and will be closed.", ContextEditorViewModel.BuildCaution(workspace, settings));
         settings.Allowed.Add(new() { ExeName = "game" }); Assert.Equal("", ContextEditorViewModel.BuildCaution(workspace, settings));
     }
     [Theory]

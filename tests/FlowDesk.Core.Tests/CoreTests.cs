@@ -98,7 +98,8 @@ public class MatcherAndMiscTests
     [InlineData(LayoutPreset.TwoColumns, 3)]
     [InlineData(LayoutPreset.PrimarySidebar, 1)]
     [InlineData(LayoutPreset.Grid, 7)]
-    [InlineData(LayoutPreset.Cascade, 9)]
+    [InlineData(LayoutPreset.Full, 9)]
+    [InlineData(LayoutPreset.Thirds, 3)]
     public void Layouts_give_one_rect_per_window_inside_the_work_area(LayoutPreset preset, int n)
     {
         var rects = LayoutEngine.Compute(preset, n);
@@ -110,7 +111,6 @@ public class MatcherAndMiscTests
 public class FocusWatcherTests
 {
     [Theory]
-    [InlineData(FocusStrictness.Gentle)]
     [InlineData(FocusStrictness.Normal)]
     [InlineData(FocusStrictness.Strict)]
     public void ExtensionAddsFiveMinutesWithoutChangingEnforcement(FocusStrictness strictness)
@@ -151,24 +151,15 @@ public class FocusWatcherTests
     }
 
     [Fact]
-    public void Gentle_warns_once_per_window_and_never_closes()
-    {
-        var w = Start(FocusStrictness.Gentle, out var events);
-        _sys.Add(@"C:\d\Discord.exe", "Discord");
-        w.Tick(); w.Tick();
-        Assert.Single(events);
-        Assert.Equal(BlockAction.Warned, events[0].Action);
-        Assert.Empty(_sys.Closed);
-    }
-
-    [Fact]
     public void Normal_closes_and_allow_5_min_lets_it_back_until_expiry()
     {
         var w = Start(FocusStrictness.Normal, out var events);
         var d = _sys.Add(@"C:\d\Discord.exe", "Discord");
         w.Tick();
         Assert.Equal([d.Handle], _sys.Closed);
+        Assert.Single(events);
         Assert.True(events[0].CanAllowTemporarily);
+        w.Tick(); Assert.Single(events); // one close notification per window, never a reminder repeat
 
         Assert.True(w.AllowTemporarily(d));
         _sys.Windows.Clear();

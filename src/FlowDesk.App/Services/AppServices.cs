@@ -20,6 +20,7 @@ public sealed class AppServices : ObservableObject, IDisposable
     public SessionTracker Tracker { get; } = new();
     public WorkspaceCapture Capture { get; }
     public WorkspaceRestorer Restorer { get; }
+    public RoamingWindows Roaming { get; }
     public WorkspaceSwitcher Switcher { get; }
     public LayoutApplier Layouts { get; }
     public FocusWatcher Focus { get; }
@@ -55,9 +56,14 @@ public sealed class AppServices : ObservableObject, IDisposable
         Hotkeys = new(Store.Folder, Desktops);
         Hotkeys.TerminalProgram = () => Settings.TerminalProgram;
         Capture = new(Windows, Tracker);
-        Restorer = new(Windows, new ShellLauncher(), Tracker, desktops: Desktops);
+        Focus = new(Windows, onError: LogContextFailure);
+        Roaming = new(Windows, Desktops, new SingleWindowMemory(Path.Combine(Store.Folder, "single-window-apps.json")),
+            () => Hotkeys.GameMode, Focus.BlocksRoaming,
+            pinnedWindows: new PinnedWindowRegistry(Path.Combine(Store.Folder, "pinned-windows.json")),
+            diagnostic: Hotkeys.RecordRoaming);
+        Restorer = new(Windows, new ShellLauncher(), Tracker, desktops: Desktops, roaming: Roaming);
         Switcher = new(Windows, Tracker, Capture, Restorer);
-        Layouts = new(Windows); Focus = new(Windows, onError: LogContextFailure);
+        Layouts = new(Windows);
         AudioOutput = new AudioOutputService(LogContextFailure);
         DoNotDisturb = new DoNotDisturbService(LogContextFailure);
     }
@@ -78,6 +84,7 @@ public sealed class AppServices : ObservableObject, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        Roaming.Dispose();
         Desktops.Dispose();
     }
     public async Task LoadAsync()
@@ -107,6 +114,7 @@ public sealed class AppServices : ObservableObject, IDisposable
         Data = loaded.data; Settings = loaded.settings; RecoveryMessage = loaded.warning;
         settingsWereSaved = settingsRecovery?.CanSave ?? true;
         Hotkeys.SetResizeTouchingWindowsTogether(Settings.ResizeTouchingWindowsTogether);
+        Hotkeys.SetDiagnostics(Settings.ShortcutDiagnostics);
         Settings.DisabledShortcuts = new FlowDesk.Core.Hotkeys.ShortcutPolicy(Settings.DisabledShortcuts).DisabledIds.ToList();
         Settings.ShortcutOverrides = FlowDesk.Core.Hotkeys.ShortcutRebinding.Normalize(Settings.ShortcutOverrides, message =>
         {
@@ -117,11 +125,18 @@ public sealed class AppServices : ObservableObject, IDisposable
         // Load the shared backend before the first capture/restore. A missing or older DLL is not an
         // error: the service stays available for status text and capture falls back to the COM read.
         await ReloadDesktopsAsync();
+        // A previous run may have crashed while windows were pinned and could not unpin them on exit.
+        await Task.Run(() => Roaming.ReleasePreviousRunWindows());
+        await Task.Run(() => MachineNotesService.Refresh(Store.Folder, Windows));
+        if (File.Exists(Path.Combine(Store.Folder, "ai-settings-undo.json")))
+            RecoveryMessage = (RecoveryMessage is null ? "" : RecoveryMessage + "\n") +
+                "Previous AI settings changes can be undone. Search ‘Undo AI settings changes’ in the palette.";
     }
     public void Changed(bool immediate = false)
     {
         if (transferring) return;
         Hotkeys.SetResizeTouchingWindowsTogether(Settings.ResizeTouchingWindowsTogether);
+        Hotkeys.SetDiagnostics(Settings.ShortcutDiagnostics);
         InvalidateImportUndo();
         debounce?.Cancel(); debounce = new();
         pending = PersistAsync(SnapshotData(), JsonSerializer.Serialize(Settings, JsonStore.Options), immediate, debounce.Token);

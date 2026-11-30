@@ -44,6 +44,7 @@ public sealed class AppSettings
     /// active window's border for Alt+Ctrl+arrows.
     /// </summary>
     public bool ResizeTouchingWindowsTogether { get; set; } = true;
+    public bool ShortcutDiagnostics { get; set; }
     /// <summary>Look for a newer FlowDesk release in the background. On by default, including for older files.</summary>
     public bool CheckForUpdates { get; set; } = true;
     /// <summary>Release version the user chose "Not now" for. Per machine; never exported.</summary>
@@ -52,6 +53,8 @@ public sealed class AppSettings
     public DateTimeOffset? LastUpdateCheck { get; set; }
     public bool AdvancedModeEnabled { get; set; }
     public DateTimeOffset? AdvancedModeAgreedAt { get; set; }
+    /// <summary>Advanced tool ids the user opens with FlowDesk at startup. Off for every tool in older files.</summary>
+    public List<string> AutoStartTools { get; set; } = [];
     public List<string> DisabledShortcuts { get; set; } = [];
     [System.Text.Json.Serialization.JsonConverter(typeof(ShortcutOverridesConverter))]
     public Dictionary<string, string> ShortcutOverrides { get; set; } = [];
@@ -123,6 +126,7 @@ public sealed class AppSettings
         settings.AutosaveOff ??= []; settings.AlwaysAddNewWindows ??= [];
         settings.BrowserRestoreNoticesSeen ??= []; settings.DisabledShortcuts ??= [];
         settings.ShortcutOverrides ??= [];
+        settings.AutoStartTools ??= [];
         settings.CustomCommands ??= new(); settings.CustomCommands.Entries ??= [];
         settings.CustomCommands.Entries.RemoveAll(e => e is null);
         settings.Ai ??= new();
@@ -192,6 +196,18 @@ public sealed class AppSettings
 
     public bool AlwaysAddsNewWindows(string workspaceId) =>
         (AlwaysAddNewWindows ?? []).Contains(workspaceId, StringComparer.Ordinal);
+
+    /// <summary>True when the Advanced tool opens with FlowDesk at startup.</summary>
+    public bool StartsWithFlowDesk(string toolId) =>
+        (AutoStartTools ?? []).Contains(toolId, StringComparer.Ordinal);
+
+    public void SetStartsWithFlowDesk(string toolId, bool start)
+    {
+        AutoStartTools ??= [];
+        bool on = AutoStartTools.Contains(toolId, StringComparer.Ordinal);
+        if (start && !on) AutoStartTools.Add(toolId);
+        else if (!start && on) AutoStartTools.RemoveAll(id => string.Equals(id, toolId, StringComparison.Ordinal));
+    }
 
     public void SetAlwaysAddNewWindows(string workspaceId, bool always)
     {

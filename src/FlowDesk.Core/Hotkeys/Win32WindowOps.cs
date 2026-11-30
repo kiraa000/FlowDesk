@@ -9,7 +9,7 @@ namespace FlowDesk.Core.Hotkeys;
 /// Real window operations for the shortcut actions. All calls are non-blocking where the spec
 /// requires it (ShowWindowAsync, SetWindowPos with NOACTIVATE) and use outer-rect physical pixels.
 /// </summary>
-public sealed class Win32WindowOps : IWindowOps
+public sealed class Win32WindowOps(Func<long>? mainWindow = null) : IWindowOps
 {
     private static readonly HashSet<string> ShellClasses = new(StringComparer.Ordinal)
     {
@@ -91,6 +91,7 @@ public sealed class Win32WindowOps : IWindowOps
         GetWindowThreadProcessId((nint)handle, out uint process);
         return process == Environment.ProcessId;
     }
+    public bool IsMainWindow(long handle) => handle != 0 && handle == mainWindow?.Invoke() && IsOwnWindow(handle);
 
     public WindowMetrics GetMetrics(long handle)
     {

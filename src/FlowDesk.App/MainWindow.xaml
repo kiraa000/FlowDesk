@@ -72,9 +72,6 @@
                 <NavigationViewItem Content="Workspaces" Tag="Workspaces">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A1;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem Content="Layouts" Tag="Layouts">
-                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE8A9;" /></NavigationViewItem.Icon>
-                </NavigationViewItem>
                 <NavigationViewItem Content="Focus" Tag="Focus">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE916;" /></NavigationViewItem.Icon>
                 </NavigationViewItem>

@@ -22,6 +22,8 @@ public interface IWindowOps
     /// <summary>True for the shell classes the shortcuts must never act on.</summary>
     bool IsShellWindow(long handle);
     bool IsOwnWindow(long handle) => false;
+    /// <summary>Only the explicitly registered main window, never a palette or helper.</summary>
+    bool IsMainWindow(long handle) => false;
 
     WindowMetrics GetMetrics(long handle);
 

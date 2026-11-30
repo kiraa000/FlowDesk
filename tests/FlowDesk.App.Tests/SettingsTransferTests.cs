@@ -53,6 +53,19 @@ public sealed class SettingsTransferTests
         Assert.Equal(new[] { "fine" }, plan.Settings.Snippets.Select(s => s.Keyword));
     }
 
+    [Fact] public void Imported_gentle_focus_settings_load_as_normal()
+    {
+        // 1.3.2 removed Gentle: an older export must import, as Normal, not as a damaged section.
+        var (source, settings) = Sample();
+        var root = JsonNode.Parse(SettingsTransfer.Export(source, settings, new(), "test"))!;
+        root["sections"]!["focus"]!["Strictness"] = "Gentle";
+        var preview = Parse(root.ToJsonString());
+        Assert.Null(preview.Error);
+        Assert.Null(Assert.Single(preview.Sections, s => s.Id == "focus").Error);
+        Assert.Equal(FocusStrictness.Normal, preview.Focus!.Strictness);
+        var plan = SettingsTransfer.Merge(new(), settings, preview, new(Replace: true), _ => true);
+        Assert.Equal(FocusStrictness.Normal, plan.Data.Focus.Strictness);
+    }
     [Fact] public void MonitorMetadataIsAdditiveButExplicitNullIsRejected()
     {
         var (data, settings) = Sample();
@@ -65,13 +78,28 @@ public sealed class SettingsTransferTests
         window["MonitorStableId"] = null;
         Assert.NotNull(Parse(root.ToJsonString()).Sections.Single(s => s.Id == "workspaces").Error);
     }
+    [Fact]
+    public void Imported_workspace_zone_and_desktop_plan_indexes_are_clamped()
+    {
+        var data = new FlowDeskData { Workspaces = [new() { Id = "w", Name = "W",
+            Items = [new() { Name = "App", App = new() { ExePath = @"D:\missing\app.exe" },
+                Window = new() { Zone = new(1000, "A", ZonePreset.Halves, 1) } }],
+            Desktops = [new() { Index = 1000 }] }] };
+        var preview = Parse(SettingsTransfer.Export(data, new AppSettings(), new(), "test"));
+        Assert.Null(preview.Error);
+        Assert.Null(preview.Sections.Single(s => s.Id == "workspaces").Error);
+        var workspace = preview.Workspaces!.Items[0];
+        Assert.Equal(WorkspaceLimits.MaxDesktopIndex, workspace.Desktops[0].Index);
+        Assert.Equal(WorkspaceLimits.MaxDesktopIndex, workspace.Items[0].Window!.Zone!.DesktopIndex);
+    }
+
     private static (FlowDeskData, AppSettings) Sample()
     {
         var data = new FlowDeskData { TourCompleted = true, Workspaces = [new() { Id = "work", Name = "Work",
             Context = new() { Focus = ContextFocus.Start, FocusMinutes = 50, DoNotDisturb = ContextToggle.On },
             Items = [new() { Name = "Editor", App = new() { ExePath = @"D:\missing\editor.exe", Arguments = "file.txt" },
                 Window = new() { Rect = new(10, 20, 800, 600), Show = WindowShow.Maximized } }] }],
-            Focus = new() { DurationMinutes = 50, Strictness = FocusStrictness.Gentle, Blocked = [new() { Name = "Game", ExeName = "game" }] } };
+            Focus = new() { DurationMinutes = 50, Strictness = FocusStrictness.Normal, Blocked = [new() { Name = "Game", ExeName = "game" }] } };
         var settings = new AppSettings { Theme = "Dark", Width = 999, X = 123, ActiveWorkspaceId = "work", AdvancedModeEnabled = true,
             AdvancedModeAgreedAt = DateTimeOffset.UtcNow, AutosaveOff = ["work", "not-exported"], AlwaysAddNewWindows = ["work"],
             FocusIconPaths = new() { ["Game"] = "private-icon" }, BrowserRestoreNoticesSeen = ["private-notice"], TrayCloseNoticeShown = true,

@@ -24,6 +24,7 @@ public sealed unsafe class VirtualDesktopAccessor : IVirtualDesktops
     private readonly delegate* unmanaged<int> _create; // optional: older DLL builds lack it
     private readonly delegate* unmanaged<int, int, int> _remove; // optional: older DLL builds lack it
     private readonly delegate* unmanaged<nint, int> _windowDesktop; // optional in older builds
+    private readonly delegate* unmanaged<nint, int> _pin, _unpin, _isPinned;
 
     private readonly BlockingCollection<Action>? _queue;
     private readonly Thread? _thread;
@@ -79,6 +80,9 @@ public sealed unsafe class VirtualDesktopAccessor : IVirtualDesktops
         _create = (delegate* unmanaged<int>)Export("CreateDesktop");
         _remove = (delegate* unmanaged<int, int, int>)Export("RemoveDesktop");
         _windowDesktop = (delegate* unmanaged<nint, int>)Export("GetWindowDesktopNumber");
+        _pin = (delegate* unmanaged<nint, int>)Export("PinWindow");
+        _unpin = (delegate* unmanaged<nint, int>)Export("UnPinWindow");
+        _isPinned = (delegate* unmanaged<nint, int>)Export("IsPinnedWindow");
 
         _queue = new BlockingCollection<Action>();
         _thread = new Thread(Pump) { IsBackground = true, Name = "FlowDesk virtual desktops" };
@@ -104,6 +108,13 @@ public sealed unsafe class VirtualDesktopAccessor : IVirtualDesktops
     public int? GetCount() => Call(() => _getCount(), out int n) && n >= 1 ? n : null;
 
     public int? GetCurrent() => Call(() => _getCurrent(), out int n) && n >= 0 ? n : null;
+    public bool SupportsWindowPinning => IsAvailable && _pin != null && _unpin != null && _isPinned != null;
+    public bool PinWindow(long handle) => SupportsWindowPinning && handle != 0
+        && Call(() => _pin((nint)handle), out int r) && r != -1;
+    public bool UnpinWindow(long handle) => SupportsWindowPinning && handle != 0
+        && Call(() => _unpin((nint)handle), out int r) && r != -1;
+    public bool? IsPinnedWindow(long handle) => SupportsWindowPinning && handle != 0
+        && Call(() => _isPinned((nint)handle), out int r) && r != -1 ? r == 1 : null;
 
     public bool GoTo(int index) => index >= 0 && Call(() => _goTo(index), out int r) && r != -1;
 

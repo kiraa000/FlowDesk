@@ -13,7 +13,7 @@ namespace FlowDesk.App.Views;
 /// <summary>A palette-sized preview. <see cref="Enter"/> is the only way forward and only a fresh
 /// explicit Enter invokes it; Esc closes without running anything.</summary>
 internal sealed record PaletteContentPreview(string Title, string Status, string Body, string Hint, Func<Task>? Enter,
-    string? Swatch = null, string? Language = null, Func<string, Task>? SubmitLanguage = null);
+    string? Swatch = null, string? Language = null, Func<string, Task>? SubmitLanguage = null, bool KeepVisibleOnDeactivation = false);
 
 internal sealed partial class CommandPaletteWindow
 {
@@ -147,6 +147,9 @@ internal sealed partial class CommandPaletteWindow
         }
         var preview = contentPreview;
         AnswerPane.Visibility = Visibility.Visible;
+        AnswerThread.Visibility = Visibility.Collapsed;
+        NewQuestionButton.Visibility = Visibility.Collapsed;
+        AnswerBody.Visibility = Visibility.Visible;
         Results.Visibility = Visibility.Collapsed;
         SearchBox.IsReadOnly = true;
         AnswerQuestion.Text = preview.Title;

@@ -147,6 +147,8 @@ public static class SettingsTransfer
                                 i.Window.MonitorStableId is null || i.Window.MonitorName is null))))) throw new JsonException();
                 if (value.Items.Any(w => w.Items.Select(i => i.Id).Distinct(StringComparer.Ordinal).Count() != w.Items.Count)) throw new JsonException();
                 if (value.Items.Select(w => w.Id).Distinct(StringComparer.Ordinal).Count() != value.Items.Count) throw new JsonException();
+                // Shared exports are untrusted: never let a saved desktop number create dozens of desktops.
+                foreach (var workspace in value.Items) WorkspaceLimits.Sanitize(workspace);
                 preview.Workspaces = value; return new("workspaces", CountText.Format(value.Items.Count, "workspace"));
             });
             Read("focus", node =>

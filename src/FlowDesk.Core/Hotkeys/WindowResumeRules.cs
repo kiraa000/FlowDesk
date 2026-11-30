@@ -9,7 +9,7 @@ public static class WindowResumeRules
         if (source.Width == 0) source = target;
         return Bounds(target.X + normal.X - source.X, target.Y + normal.Y - source.Y, normal.Width, normal.Height, target, [target]);
     }
-    public static string Page(string? saved) => saved is "Settings" or "Layouts" or "Advanced" or "Focus" or "Calm" or "Hotkeys" or "Capture" ? saved : "Workspaces";
+    public static string Page(string? saved) => saved is "Settings" or "Advanced" or "Focus" or "Calm" or "Hotkeys" or "Capture" ? saved : "Workspaces";
     public static ResumeBounds Bounds(int? x, int? y, int width, int height, ResumeBounds primary, IEnumerable<ResumeBounds> monitors)
     {
         var area = primary;

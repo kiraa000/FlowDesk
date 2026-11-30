@@ -96,6 +96,10 @@ public sealed class VirtualDesktopService : IVirtualDesktops
     public bool? IsWindowOnCurrent(long handle) =>
         Read(n => (n.IsAvailable ? n.IsWindowOnCurrent(handle) : null) ?? fallback.IsWindowOnCurrent(handle), (bool?)null);
     public bool GoTo(int index) => Read(n => n.IsAvailable && n.GoTo(index), false);
+    public bool SupportsWindowPinning => Read(n => n.SupportsWindowPinning, false);
+    public bool PinWindow(long handle) => Read(n => n.PinWindow(handle), false);
+    public bool UnpinWindow(long handle) => Read(n => n.UnpinWindow(handle), false);
+    public bool? IsPinnedWindow(long handle) => Read(n => n.IsPinnedWindow(handle), (bool?)null);
     public bool MoveWindow(long handle, int index) => Read(n => n.IsAvailable && n.MoveWindow(handle, index), false);
     public int? Create() => Read(n => n.IsAvailable ? n.Create() : null, (int?)null);
     public int? Remove(int index, int fallback) =>

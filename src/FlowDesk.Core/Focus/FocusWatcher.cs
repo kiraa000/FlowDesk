@@ -3,9 +3,9 @@ using FlowDesk.Core.Windows;
 
 namespace FlowDesk.Core.Focus;
 
-public enum BlockAction { Warned, Closed, Minimized }
+public enum BlockAction { Closed, Minimized }
 
-/// <summary>Raised when a blocked app showed a window. The UI shows a warning / "Allow 5 min" from this.</summary>
+/// <summary>Raised when a blocked app showed a window. The UI shows a status line / "Allow 5 min" from this.</summary>
 public sealed record AppBlockedEvent(WindowInfo Window, FocusAppRule? Rule, string AppName, BlockAction Action, bool CanAllowTemporarily);
 
 public sealed record FocusSessionState(DateTimeOffset StartedAt, DateTimeOffset EndsAt, FocusStrictness Strictness, bool Paused);
@@ -34,6 +34,9 @@ public sealed class FocusWatcher : IDisposable
     private readonly object _gate = new();
     private readonly Dictionary<long, DateTimeOffset> _handled = new();   // window -> when we acted on it
     private readonly Dictionary<string, DateTimeOffset> _allowedUntil = new(); // app key -> temporary allowance end
+    // Windows this session minimized (handle -> identity). Tray apps (Discord) hide a minimized window and later only
+    // "show" it, which leaves it minimized and invisible, so the app seems not to open. Undo on pause/end/allowance.
+    private readonly Dictionary<long, (int ProcessId, string AppKey)> _minimizedByUs = new();
     private ITimer? _timer;
     private FocusSettings? _settings;
     private FocusSessionState? _state;
@@ -52,6 +55,18 @@ public sealed class FocusWatcher : IDisposable
     public event EventHandler? SessionEnded;
 
     public FocusSessionState? State { get { lock (_gate) return _state; } }
+    /// <summary>Active Focus rules take priority over workspace roaming, except for an app the user allowed temporarily.</summary>
+    public bool BlocksRoaming(WindowInfo window)
+    {
+        lock (_gate)
+        {
+            var now = _time.GetUtcNow();
+            if (_state is not { Paused: false } || _state.EndsAt <= now || _settings is null) return false;
+            // "Allow 5 minutes" means this app may stay open; it must not keep its window from following desktops.
+            if (_allowedUntil.TryGetValue(window.AppKey, out var allowedUntil) && allowedUntil > now) return false;
+            return IsBlocked(window, _settings, out _);
+        }
+    }
 
     public TimeSpan Remaining
     {
@@ -107,6 +122,7 @@ public sealed class FocusWatcher : IDisposable
             if (_state is null || _state.Paused || _settings!.Strictness == FocusStrictness.Strict) return; // Strict can't be paused
             _remainingWhenPaused = _state.EndsAt - _time.GetUtcNow();
             _state = _state with { Paused = true };
+            UnMinimizeLocked(null);
         }
     }
 
@@ -150,6 +166,7 @@ public sealed class FocusWatcher : IDisposable
         {
             if (_state is null || _settings!.Strictness != FocusStrictness.Normal) return false;
             _allowedUntil[window.AppKey] = _time.GetUtcNow() + TemporaryAllowance;
+            UnMinimizeLocked(window.AppKey);
             return true;
         }
     }
@@ -173,6 +190,9 @@ public sealed class FocusWatcher : IDisposable
                 var open = _windows.GetAppWindows();
                 var openHandles = open.Select(w => w.Handle).ToHashSet();
                 foreach (var h in _handled.Keys.Where(h => !openHandles.Contains(h)).ToList()) _handled.Remove(h);
+                // A closed handle must never be un-minimized later if Windows reuses it. Hidden tray
+                // windows are still alive, so they stay and are restored on pause/end/allowance.
+                foreach (var h in _minimizedByUs.Keys.Where(h => !_windows.IsAlive(h)).ToList()) _minimizedByUs.Remove(h);
                 foreach (var appKey in _allowedUntil.Where(kv => kv.Value <= now).Select(kv => kv.Key).ToList())
                 {
                     _allowedUntil.Remove(appKey);
@@ -201,13 +221,6 @@ public sealed class FocusWatcher : IDisposable
         var strict = _settings!.Strictness;
         bool seen = _handled.TryGetValue(w.Handle, out var at);
 
-        if (strict == FocusStrictness.Gentle)
-        {
-            if (seen) return null; // warn once per window
-            _handled[w.Handle] = now;
-            return new AppBlockedEvent(w, rule, name, BlockAction.Warned, false);
-        }
-
         if (!seen)
         {
             _windows.Close(w.Handle);
@@ -217,7 +230,11 @@ public sealed class FocusWatcher : IDisposable
         // Still open 2 s after WM_CLOSE (e.g. a "save changes?" prompt or an app that ignores it): tuck it away, retry.
         if (now - at >= TimeSpan.FromSeconds(2))
         {
-            if (w.Show != WindowShow.Minimized) _windows.Minimize(w.Handle);
+            if (w.Show != WindowShow.Minimized)
+            {
+                _windows.Minimize(w.Handle);
+                _minimizedByUs[w.Handle] = (w.ProcessId, w.AppKey);
+            }
             _windows.Close(w.Handle);
             _handled[w.Handle] = now;
         }
@@ -242,8 +259,29 @@ public sealed class FocusWatcher : IDisposable
         return rule is not null || s.BlockAllExceptAllowed;
     }
 
+    /// <summary>Restores (without activating) the windows this session minimized; all of them, or one app's.</summary>
+    private void UnMinimizeLocked(string? appKey)
+    {
+        foreach (var (h, expected) in _minimizedByUs.ToList())
+        {
+            if (appKey is not null && expected.AppKey != appKey) continue;
+            _minimizedByUs.Remove(h);
+            // A failure must not keep a session from stopping or pausing; the window just stays minimized.
+            try
+            {
+                // A live window with another identity means the handle was recycled; leave it alone.
+                // A null read means a hidden tray window, whose handle we still own.
+                if (_windows.Get(h) is { } live && (live.ProcessId != expected.ProcessId || live.AppKey != expected.AppKey))
+                    continue;
+                _windows.UnMinimize(h);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException) { }
+        }
+    }
+
     private void StopLocked()
     {
+        UnMinimizeLocked(null);
         _timer?.Dispose();
         _timer = null;
         _state = null;

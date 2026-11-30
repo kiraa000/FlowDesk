@@ -28,7 +28,7 @@ internal sealed class AiCredentialStore(IAiCredentialBackend? backend = null) : 
     }
     public void Save(AiProviderKind provider, string key)
     {
-        if (string.IsNullOrWhiteSpace(key) || key.Length > 1280 || key.Any(char.IsControl)) throw new AiAnswerException("Enter a valid API key (at most 1280 characters).");
+        if (AiKeyRules.KeyError(key) is { } error) throw new AiAnswerException(error);
         byte[] bytes = Encoding.Unicode.GetBytes(key);
         try { backend.Write(Target(provider), bytes); }
         finally { CryptographicOperations.ZeroMemory(bytes); }

@@ -36,6 +36,21 @@ public sealed class PaletteLaunchFailureTests
     public void SafeActionOpenSettingsReturnsTheLaunchResult()
     {
         string source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AppSources", "Services", "AiSafeActionExecutor.cs"));
-        Assert.Contains("return Task.FromResult(PaletteShellIndex.TryLaunch(match[0].Uri, report));", source);
+        Assert.Contains("SettingsPageCatalog.Targets.Where(page => page.Title == title).Take(2)", source);
+        Assert.Contains("AiGuidance.LaunchInfo(match[0].Id, Environment.SystemDirectory)", source);
+        Assert.Contains("return Task.FromResult(start is not null && LaunchPage(start));", source);
+        Assert.Contains("report(\"I can't open that page.\"); return Task.FromResult(false);", source);
+        Assert.Contains("AiGuidance.Open(guide, Environment.SystemDirectory, LaunchPage)", source);
+    }
+    [Fact]
+    public void GuidanceStaysInTheLiteralTextPreviewWithoutCreatingLinks()
+    {
+        string service = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AppSources", "Services", "CommandPaletteService.Content.cs"));
+        string preview = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AppSources", "Views", "CommandPaletteWindow.ContentAi.cs"));
+        Assert.Contains("string guidance = AiGuidance.Display(outcomes);", service);
+        Assert.Contains("guidance, \"Esc · Close\", null, KeepVisibleOnDeactivation: true", service);
+        Assert.Contains("new Run { Text = line }", preview);
+        Assert.DoesNotContain("new Hyperlink", preview);
+        Assert.Contains("if (!e.KeyStatus.WasKeyDown) CloseContentPreview();", preview);
     }
 }

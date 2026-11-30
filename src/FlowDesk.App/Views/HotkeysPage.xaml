@@ -117,6 +117,17 @@
                 </Border>
             </StackPanel>
 
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ToggleSwitch Header="Record shortcut diagnostics" IsOn="{Binding RecordDiagnostics, Mode=TwoWay}"
+                              AutomationProperties.Name="Record shortcut diagnostics" />
+                <HyperlinkButton Grid.Column="1" Content="Open log folder" Command="{Binding OpenDiagnosticFolderCommand}"
+                                 VerticalAlignment="Center" />
+            </Grid>
+
             <ItemsControl ItemsSource="{Binding Groups}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>

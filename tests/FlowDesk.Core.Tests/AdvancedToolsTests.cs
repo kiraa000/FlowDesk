@@ -21,6 +21,7 @@ public sealed class AdvancedToolsTests
     [InlineData("Microsoft.PowerToys", @"D:\Program Files", "PowerToys")]
     [InlineData("voidtools.Everything", @"D:\Program Files (x86)", "Everything")]
     [InlineData("ShareX.ShareX", @"D:\User\Local", @"Programs\ShareX")]
+    [InlineData("RamenSoftware.Windhawk", @"D:\Program Files", "Windhawk")]
     public void KnownUserAndMachineFolders(string id, string root, string folder)
     {
         var tool = AdvancedTools.Get(id); var reader = new Reader();
@@ -31,6 +32,7 @@ public sealed class AdvancedToolsTests
     [InlineData("Microsoft.PowerToys", "PowerToys (Preview)")]
     [InlineData("voidtools.Everything", "Everything 1.4.1")]
     [InlineData("ShareX.ShareX", "ShareX version 22.4.0")]
+    [InlineData("RamenSoftware.Windhawk", "Windhawk v1.7.3")]
     public void UninstallRegistrationFindsCustomFolder(string id, string displayName)
     {
         var tool = AdvancedTools.Get(id); var reader = new Reader();
@@ -128,6 +130,20 @@ public sealed class AdvancedToolsTests
         var again = await AdvancedConsent.RequestAsync(off.Enabled, off.AgreedAt, true, Agree, () => second);
         Assert.True(again.Enabled); Assert.Equal(second, again.AgreedAt); Assert.Equal(2, asks);
     }
+    [Theory]
+    [InlineData("Microsoft.PowerToys", "\uE90F")]
+    [InlineData("voidtools.Everything", "\uE721")]
+    [InlineData("ShareX.ShareX", "\uE722")]
+    public void EveryToolHasItsOwnFluentFallbackGlyph(string id, string glyph)
+    {
+        Assert.Equal(glyph, AdvancedTools.Get(id).Glyph);
+        Assert.NotEqual("\uE71D", glyph); // Not the generic AllApps list glyph.
+    }
+    [Fact] public void ToolFallbackGlyphsAreNotEmptyAndDistinct()
+    {
+        Assert.All(AdvancedTools.All, tool => Assert.False(string.IsNullOrWhiteSpace(tool.Glyph)));
+        Assert.Equal(AdvancedTools.All.Count, AdvancedTools.All.Select(tool => tool.Glyph).Distinct().Count());
+    }
     [Fact] public void NavigationAndPaletteAreOptIn()
     {
         var pages = new Dictionary<string, bool> { ["Advanced"] = false };
@@ -139,6 +155,6 @@ public sealed class AdvancedToolsTests
         pages["Advanced"] = true;
         Assert.True(OptionalNavigation.Visible("Advanced", pages));
         Assert.Equal("Advanced", OptionalNavigation.Resolve("Advanced", "Workspaces", pages));
-        Assert.Equal(3, AdvancedTools.PaletteTools(true, AdvancedTools.All.Select(t => t.Id)).Count());
+        Assert.Equal(4, AdvancedTools.PaletteTools(true, AdvancedTools.All.Select(t => t.Id)).Count());
     }
 }

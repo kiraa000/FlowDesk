@@ -4,12 +4,20 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:services="using:FlowDesk.App.Services"
     xmlns:settings="using:CommunityToolkit.WinUI.Controls"
+    xmlns:views="using:FlowDesk.App.Views"
     xmlns:vm="using:FlowDesk.App.ViewModels">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-        <StackPanel Margin="32,24" MaxWidth="1000" Spacing="16">
+        <StackPanel Margin="32,24" MaxWidth="1280" Spacing="24">
             <BreadcrumbBar ItemsSource="{Binding Breadcrumbs}" ItemClicked="Breadcrumbs_ItemClicked" />
-            <TextBlock Text="Workspace details" Style="{StaticResource TitleTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+            <Grid>
+                <TextBlock Text="{Binding Workspace.Name}" Style="{StaticResource TitleTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                <Button Content="Open workspace" HorizontalAlignment="Right" Command="{Binding Workspace.OpenCommand}"
+                        Style="{StaticResource AccentButtonStyle}" AccessKey="O" />
+            </Grid>
+            <views:WorkspaceEditor x:Name="Editor" />
+            <Expander Header="Workspace settings" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+            <StackPanel Spacing="16">
             <TextBox Header="Name" MaxLength="120" Text="{Binding Workspace.Name, Mode=TwoWay,
                 UpdateSourceTrigger=PropertyChanged}" />
             <TextBlock Text="Another workspace has this name. You can keep it or choose a different name."
@@ -128,7 +136,6 @@
                                     <ComboBox Grid.Column="1" MinWidth="120"
                                               SelectedIndex="{Binding Workspace.ContextEditor.StrictnessIndex, Mode=TwoWay}"
                                               AutomationProperties.Name="Focus session strictness">
-                                        <ComboBoxItem Content="Gentle" />
                                         <ComboBoxItem Content="Normal" />
                                         <ComboBoxItem Content="Strict" />
                                     </ComboBox>
@@ -196,14 +203,13 @@
                     </settings:SettingsCard>
                 </StackPanel>
             </StackPanel>
+            </StackPanel>
+            </Expander>
             <StackPanel Orientation="Horizontal" Spacing="8">
-                <DropDownButton Content="Add" MinWidth="72">
+                <DropDownButton Content="Add item" MinWidth="72">
                     <DropDownButton.Flyout>
                         <MenuFlyout>
-                            <MenuFlyoutSubItem Text="App">
-                                <MenuFlyoutItem Text="Running app" Command="{Binding AddRunningCommand}" />
-                                <MenuFlyoutItem Text="Browse for .exe" Command="{Binding AddAppCommand}" />
-                            </MenuFlyoutSubItem>
+                            <MenuFlyoutItem Text="App" Command="{Binding AddAppCommand}" />
                             <MenuFlyoutItem Text="Website" Command="{Binding AddWebsiteCommand}" />
                             <MenuFlyoutItem Text="File" Command="{Binding AddFileCommand}" />
                             <MenuFlyoutItem Text="Folder" Command="{Binding AddFolderCommand}" />
@@ -212,8 +218,6 @@
                 </DropDownButton>
                 <Button Content="Save current positions"
                         Command="{Binding Workspace.SavePositionsCommand}" />
-                <Button Content="Open" Command="{Binding Workspace.OpenCommand}"
-                         Style="{StaticResource AccentButtonStyle}" AccessKey="O" />
                 <Button Content="More">
                     <Button.Flyout>
                         <MenuFlyout>
@@ -223,62 +227,6 @@
                     </Button.Flyout>
                 </Button>
             </StackPanel>
-            <TextBlock Text="No items yet. Add an app, website, file or folder."
-                Visibility="{Binding Workspace.IsEmpty, Converter={StaticResource BoolVisibility}}"
-                Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            <ItemsControl ItemsSource="{Binding Workspace.Items}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:ItemViewModel">
-                        <Border Padding="12" Margin="0,0,0,8"
-                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}">
-                            <Grid ColumnSpacing="12">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Grid Grid.Column="0" Width="32" Height="32">
-                                    <FontIcon x:Name="ItemIconFallback" Glyph="{Binding Glyph}"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                    <Image services:IconSource.Path="{Binding IconPath}"
-                                           services:IconSource.ExeName="{Binding ExeName}"
-                                           services:IconSource.Aumid="{Binding Aumid}"
-                                           services:IconSource.Fallback="{Binding ElementName=ItemIconFallback}"
-                                           Width="24" Height="24" />
-                                </Grid>
-                                <StackPanel Grid.Column="1" Spacing="4">
-                                    <TextBlock Text="{Binding Name}"
-                                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                                        Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Detail}"
-                                        ToolTipService.ToolTip="{Binding ExePath}"
-                                        Style="{StaticResource BodyTextBlockStyle}"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        TextWrapping="Wrap" />
-                                    <TextBlock Text="{Binding Position}"
-                                        Style="{StaticResource CaptionTextBlockStyle}"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        TextWrapping="Wrap" />
-                                    <ToggleSwitch OnContent="Reopen my last tabs" OffContent="Reopen my last tabs"
-                                                  Visibility="{Binding IsBrowser, Converter={StaticResource BoolVisibility}}"
-                                                  IsOn="{Binding ReopenLastTabs, Mode=TwoWay}"
-                                                  ToolTipService.ToolTip="Starts the browser with its profile so it restores its own last session."
-                                                  AutomationProperties.Name="Reopen my last browser tabs" />
-                                </StackPanel>
-                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                                    <Button Content="Edit" Command="{Binding EditCommand}" />
-                                    <Button Content="Remove"
-                                            Command="{Binding RemoveCommand}" />
-                                </StackPanel>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
             <TextBlock Text="Windows running as administrator may not be moved. Closed windows keep their saved positions."
                 TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

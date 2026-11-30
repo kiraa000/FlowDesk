@@ -54,7 +54,6 @@ public sealed partial class MainWindow
 
         if (step.Page is { } page) Navigate(page switch
         {
-            TourPage.Layouts => AppPage.Layouts,
             TourPage.Focus => AppPage.Focus,
             TourPage.Settings => AppPage.Settings,
             _ => AppPage.Workspaces,
@@ -99,7 +98,7 @@ public sealed partial class MainWindow
 
     private FrameworkElement? FindTourTarget(string targetId) => targetId switch
     {
-        "LayoutsNav" => FindNavItem("Layouts"),
+        "ArrangeWindows" => PageElement("ArrangeWindows"),
         "FocusNav" => FindNavItem("Focus"),
         "CalmNav" => FindNavItem("Calm"),
         "PaletteOptions" => PageElement("PaletteOptions"),

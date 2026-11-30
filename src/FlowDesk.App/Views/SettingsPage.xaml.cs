@@ -76,7 +76,18 @@ public sealed partial class SettingsPage : Page
             if (!editor.Validate()) { args.Cancel = true; return; }
             if (!vm.SaveCustomCommand(editor.Value)) { editor.ShowError(vm.CustomCommandsError); args.Cancel = true; }
         };
-        await dialog.ShowAsync();
+        bool pickApp = false;
+        editor.PickAppRequested += () => { pickApp = true; dialog.Hide(); };
+        do
+        {
+            pickApp = false;
+            await dialog.ShowAsync();
+            if (pickApp)
+            {
+                var app = (await App.ViewModels.Ui.PickAppsAsync()).FirstOrDefault();
+                if (app is not null) editor.SetApp(app);
+            }
+        } while (pickApp);
     }
     private async void DeleteCustomCommand_Click(object sender, RoutedEventArgs e)
     {

@@ -11,7 +11,7 @@
 //   restore-watch <file.json> <1..60 seconds>
 //                                restore once, then poll captured Chrome-profile windows every 250 ms:
 //                                Place attempts with actual rect identity/DPI, late resize, closure, replacement
-//   layout <grid|two|sidebar|cascade> <file.json>   tile the workspace's open windows
+//   layout <full|two|thirds|sidebar|grid> <file.json>   tile the workspace's open windows
 //   uwp-restore <CalculatorAppPid> [seconds 1..10, default 3]
 //                                minimize the ONE ApplicationFrameWindow whose child pid is exactly that
 //                                CalculatorApp.exe process, then run Place (Restore) and LayoutApplier
@@ -24,7 +24,7 @@
 //   desktops-list [--public-only] read-only: every capturable window on every desktop, with its desktop
 //                                index (1-based), current marker and cloak reason; --public-only forces the
 //                                documented public COM fallback (no DLL). Nothing is switched or moved.
-//   focus <exeName> <seconds> [gentle|normal|strict] block an app for a while
+//   focus <exeName> <seconds> [normal|strict] block an app for a while
 using System.Text.Json;
 using FlowDesk.Core.Capture;
 using FlowDesk.Core.Desktops;
@@ -134,7 +134,7 @@ switch (cmd)
 
     case "layout":
     {
-        var preset = args[1] switch { "two" => LayoutPreset.TwoColumns, "sidebar" => LayoutPreset.PrimarySidebar, "cascade" => LayoutPreset.Cascade, _ => LayoutPreset.Grid };
+        var preset = args[1] switch { "full" => LayoutPreset.Full, "two" => LayoutPreset.TwoColumns, "thirds" => LayoutPreset.Thirds, "sidebar" => LayoutPreset.PrimarySidebar, _ => LayoutPreset.Grid };
         var workspace = Load(args[2]);
         var live = capture.LiveWindowsFor(workspace);
         var ordered = workspace.Items.Where(i => live.ContainsKey(i.Id)).Select(i => live[i.Id]).ToList();

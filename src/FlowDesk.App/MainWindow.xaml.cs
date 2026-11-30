@@ -2,6 +2,7 @@ using FlowDesk.App.Services;
 using FlowDesk.App.ViewModels;
 using FlowDesk.App.Views;
 using FlowDesk.Core.Hotkeys;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -35,6 +36,9 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        services.Hotkeys.MainWindowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        // ContentDialogs share the main HWND; do not move the window beneath an open dialog.
+        Root.LayoutUpdated += (_, _) => services.Hotkeys.MainWindowDialogOpen = DialogGuard.IsOpen(Root.XamlRoot);
         services.QuickLook = new(DispatcherQueue, services);
         sessionEnd = new(WinRT.Interop.WindowNative.GetWindowHandle(this), OnSessionEnd);
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "FlowDesk.ico");
@@ -64,8 +68,7 @@ public sealed partial class MainWindow : Window
         services.Focus.AppBlocked += (_, e) => DispatcherQueue.TryEnqueue(() =>
         {
             if (!services.Hotkeys.GameMode) notifications.Blocked(e);
-            App.ViewModels.ShowStatus(e.Action == FlowDesk.Core.Focus.BlockAction.Warned
-                ? $"{e.AppName} is on your blocked list" : $"{e.AppName} was closed for this focus session.");
+            App.ViewModels.ShowStatus($"{e.AppName} was closed for this focus session.");
         });
         services.Focus.SessionEnded += (_, _) => DispatcherQueue.TryEnqueue(async () =>
         {
@@ -83,6 +86,12 @@ public sealed partial class MainWindow : Window
         UpdateTrayFocus();
         TrayExit.Command = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(ExitFromTrayAsync);
         TrayPalette.Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => palette?.Open());
+        App.ViewModels.Workspaces.ArrangeWindows = async () =>
+        {
+            var dialog = new ContentDialog { Title = "Arrange open windows", CloseButtonText = "Close",
+                Content = new ArrangeWindowsView(), XamlRoot = Root.XamlRoot };
+            await dialog.ShowAsync();
+        };
         TrayGameMode.Command = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(ToggleGameModeAsync);
         services.Hotkeys.ToggleGameModeRequested = () => DispatcherQueue.TryEnqueue(async () => await ToggleGameModeAsync());
         services.Hotkeys.GameModeChanged += enabled => DispatcherQueue.TryEnqueue(async () =>
@@ -196,6 +205,8 @@ public sealed partial class MainWindow : Window
             try { TrayIcon.ForceCreate(enablesEfficiencyMode: false); trayReady = true; }
             catch (Exception) { App.ViewModels.ShowStatus("The tray icon could not be created. Keep this window open during focus.", StatusKind.Warning); }
             focusTimer.Start();
+            // After the window is shown or the tray exists: start the Advanced tools the user chose, in the background.
+            StartAdvancedTools();
             App.ViewModels.AutoSave.Start();
             // Resuming after Start keeps the activation generation valid for its first published status.
             await App.ViewModels.ResumeActiveWorkspaceAsync();
@@ -271,7 +282,7 @@ public sealed partial class MainWindow : Window
             var type = page switch
             {
                 AppPage.Details => typeof(WorkspaceDetailsPage), AppPage.Capture => typeof(SaveOpenWindowsPage),
-                AppPage.Settings => typeof(SettingsPage), AppPage.Layouts => typeof(LayoutsPage),
+                AppPage.Settings => typeof(SettingsPage),
                 AppPage.Advanced => typeof(AdvancedPage),
                 AppPage.Focus => typeof(FocusPage), AppPage.Calm => typeof(CalmPage), AppPage.Hotkeys => typeof(HotkeysPage), _ => typeof(WorkspacesPage)
             };
@@ -285,6 +296,12 @@ public sealed partial class MainWindow : Window
                     .First(i => i.Tag.ToString() == (page is AppPage.Details or AppPage.Capture ? "Workspaces" : page.ToString()));
         }
         finally { navigating = false; }
+        App.ViewModels.ClearStaleFocus(page);
+        if (page == AppPage.Workspaces && App.ViewModels.TakeWorkspaceFocus() is { } workspaceId)
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+            {
+                if (PageFrame.Content is WorkspacesPage list) list.FocusWorkspace(workspaceId);
+            });
     }
     private void ApplyTheme()
     {
@@ -410,6 +427,16 @@ public sealed partial class MainWindow : Window
         return areas;
     }
 
+    private void StartAdvancedTools()
+    {
+        var settings = services.Settings;
+        if (!settings.AdvancedModeEnabled) return;
+        var ids = settings.AutoStartTools.ToArray();
+        if (ids.Length == 0) return;
+        // Background: detection, a process-name check and the launches must not delay the window.
+        _ = Task.Run(() => App.ViewModels.Advanced.StartOnLaunchAsync(true, ids));
+    }
+
     private void RememberWindow()
     {
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized }) return;
@@ -485,13 +512,23 @@ public sealed partial class MainWindow : Window
     {
         if (allowClose) { Close(); return; }
         BringForward();
+        if (App.ViewModels.Ui.HasOpenDialog)
+        {
+            App.ViewModels.ShowStatus("Close the open dialog before exiting FlowDesk.", StatusKind.Warning); return;
+        }
         if (App.ViewModels.IsBusy) { App.ViewModels.ShowStatus("Wait for the current operation to finish before exiting."); return; }
         if (closing || endingSession) return;
         // Gate new focus starts/navigation while the confirmation is open, not only during flush.
         closing = true; App.ViewModels.IsBusy = true;
         try
         {
-            if (!await App.ViewModels.Focus.EndSessionAsync(confirmAnyRunning: true)) return;
+            if (!await App.ViewModels.Focus.EndSessionAsync(confirmAnyRunning: true))
+            {
+                // A dialog that opened during the check blocks the confirmation; never fail silently.
+                if (App.ViewModels.Ui.HasOpenDialog)
+                    App.ViewModels.ShowStatus("Close the open dialog before exiting FlowDesk.", StatusKind.Warning);
+                return;
+            }
             exitRequested = true;
         }
         catch (Exception)

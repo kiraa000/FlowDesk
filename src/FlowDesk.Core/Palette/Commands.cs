@@ -98,7 +98,8 @@ public sealed class CommandSearch(IEnumerable<ICommandSource> sources, PaletteUs
                 recent ? usage.Get(match.Item.Id).LastUsed.UtcTicks : match.Score + (match.Item.RecordUsage ? usage.Boost(match.Item.Id) : 0);
             rows.Add((match with { Score = score }, isAlias ? 0 : isPin ? 1 : 2, isPin ? rank : int.MaxValue));
         }
-        var ranked = rows.OrderBy(r => r.Bucket).ThenBy(r => r.Rank)
+        var ranked = rows.OrderBy(r => PaletteResultMerge.Group(r.Match, mode) == -1 ? 0 : 1)
+            .ThenBy(r => r.Bucket).ThenBy(r => r.Rank)
             .ThenBy(r => PaletteResultMerge.Group(r.Match, mode)).ThenByDescending(r => r.Match.Score)
             .ThenBy(r => Priority(r.Match.Item.Kind)).ThenBy(r => r.Match.Item.Title, StringComparer.OrdinalIgnoreCase)
             .Select(r => r.Match).ToArray();

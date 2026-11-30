@@ -7,17 +7,19 @@ with one click: it relaunches the apps, files, folders and websites, and moves e
 
 Built with C#, .NET 10 and WinUI 3 (Windows App SDK), unpackaged and self-contained.
 
-Current version: **FlowDesk 1.3.0**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
-See [release notes](docs/RELEASE-NOTES-1.3.0.md) for what changed and important behaviour changes.
+Development version: **FlowDesk 1.4.0**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
+See [the changelog](CHANGELOG.md) for changes not yet released.
 
 ## Features
 
 - **Workspaces:** save what's open now, including windows on other virtual desktops and the desktop each one
   is on, edit items (apps, files, folders, website links), open a workspace and watch each window come back
   into place. Switching A -> B -> A returns A exactly as you left it.
-- **Layouts:** two columns, primary + sidebar, grid or cascade on any monitor, then save the result as the
-  workspace's positions.
-- **Focus:** 25 / 50 / 90 minute sessions with blocked and allowed apps. Gentle (reminder), Normal (closes the
+- **Visual workspace editor:** page through desktops and see monitors in their real arrangement. Choose Full,
+  Halves, Thirds, Main + side or Grid before placing apps. Add multiple windows of the same app, drag them into
+  zones or use the keyboard. Missing monitors fold onto connected ones when you open the workspace.
+- **Arrange open windows:** apply the same five presets immediately from Workspaces or the palette.
+- **Focus:** 25 / 50 / 90 minute sessions with blocked and allowed apps. Normal (closes the
   app, "Allow 5 minutes" from the notification) or Strict (closes it every time). Keeps running in the tray.
 - **Onboarding tour:** eight teaching tips through workspaces, layouts, focus, the palette and Calm Windows. It opens on first run
   and can be replayed from Settings; Back, Next, Skip and Escape work throughout.

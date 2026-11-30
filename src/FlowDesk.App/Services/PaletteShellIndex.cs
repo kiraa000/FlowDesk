@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using FlowDesk.Core.Palette;
+using FlowDesk.Core.Model;
+using FlowDesk.Core.Apps;
 
 namespace FlowDesk.App.Services;
 
@@ -19,10 +21,41 @@ internal sealed class PaletteShellIndex : IDisposable
     private readonly BlockingCollection<Action> queue = new(2);
     private readonly List<FileSystemWatcher> watchers = [];
     private readonly Timer timer;
-    private readonly CrashLog log = new();
+    private static readonly CrashLog log = new();
+    private static readonly SingleFlightCache<IReadOnlyList<AppChoice>> installedApps = new(ReadInstalledApps);
+    internal static Task<IReadOnlyList<AppChoice>> InstalledAppsAsync() => installedApps.Get();
+    internal static bool ShouldRebuildAfterRead(int count, bool appsFolderUnavailable) =>
+        count == 0 || appsFolderUnavailable;
+    private static Task<IReadOnlyList<AppChoice>> ReadInstalledApps()
+    {
+        var done = new TaskCompletionSource<IReadOnlyList<AppChoice>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var task = done.Task;
+        var thread = new Thread(() =>
+        {
+            OleInitialize(0);
+            bool rebuild = false;
+            try
+            {
+                var source = new ShellInstalledAppSource();
+                var result = AppCatalog.Read(source);
+                // Rebuild on the next picker open when the eager scan found nothing or Explorer was still starting.
+                rebuild = ShouldRebuildAfterRead(result.Count, source.AppsFolderUnavailable);
+                done.TrySetResult(result);
+            }
+            catch (Exception ex) { rebuild = true; done.TrySetException(ex); }
+            finally
+            {
+                OleUninitialize();
+                if (rebuild) installedApps.InvalidateIf(task);
+            }
+        }) { IsBackground = true, Name = "FlowDesk editor apps" };
+        thread.SetApartmentState(ApartmentState.STA); thread.Start();
+        return task;
+    }
     private int disposed;
     public PaletteShellIndex()
     {
+        _ = InstalledAppsAsync();
         var thread = new Thread(Run) { IsBackground = true, Name = "FlowDesk palette Shell index" };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
         timer = new Timer(_ => Refresh(), null, TimeSpan.Zero, TimeSpan.FromMinutes(5));
@@ -42,6 +75,8 @@ internal sealed class PaletteShellIndex : IDisposable
     private void Refresh()
     {
         if (Volatile.Read(ref disposed) != 0) return;
+        // A new or removed Start-menu shortcut also changes the installed-app list the picker builds.
+        installedApps.Invalidate();
         _ = RefreshSafeAsync(Apps, ReadApps);
         _ = RefreshSafeAsync(Recent, ReadRecent);
     }
@@ -68,7 +103,8 @@ internal sealed class PaletteShellIndex : IDisposable
         try { foreach (var work in queue.GetConsumingEnumerable()) work(); }
         finally { OleUninitialize(); }
     }
-    private IReadOnlyList<CommandItem> ReadApps()
+    private IReadOnlyList<CommandItem> ReadApps() => ReadApps(Notify, CopyPath);
+    private static IReadOnlyList<CommandItem> ReadApps(Action<string>? notify, Func<string, Task>? copyPath)
     {
         object? shell = null, folder = null, entries = null;
         try
@@ -97,12 +133,12 @@ internal sealed class PaletteShellIndex : IDisposable
                     // Packaged apps need not expose an accessible executable. Do not label the virtual
                     // AppsFolder root as a file location: secondary exists only for real file targets.
                     bool hasPath = !string.IsNullOrWhiteSpace(target) && Path.IsPathFullyQualified(target);
-                    Func<Task> open = () => LaunchAsync(identity, Notify), elevate = () => ElevateAsync(hasPath ? target! : identity);
+                    Func<Task> open = () => LaunchAsync(identity, notify), elevate = () => ElevateAsync(hasPath ? target! : identity);
                     var actions = new List<PaletteAction> { new("Open", open, "\uE8E5", "Enter"), new("Run as administrator", elevate, "\uEA18", "Ctrl+Enter") };
                     if (hasPath)
                     {
                         actions.Add(new("Open file location", () => OpenLocationAsync(target!), "\uE838"));
-                        actions.Add(new("Copy path", () => CopyPath?.Invoke(target!) ?? Task.CompletedTask, "\uE8C8"));
+                        actions.Add(new("Copy path", () => copyPath?.Invoke(target!) ?? Task.CompletedTask, "\uE8C8"));
                     }
                     result.Add(new("app:" + id, name, "App", CommandKind.App, identity, open, elevate, NamedActions: actions.AsReadOnly()));
                 }
@@ -157,7 +193,7 @@ internal sealed class PaletteShellIndex : IDisposable
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { /* UAC cancelled */ }
         return Task.CompletedTask;
     }
-    private string? Property(object entry, string name)
+    private static string? Property(object entry, string name)
     {
         try { return ((dynamic)entry).ExtendedProperty(name) as string; }
         catch (Exception ex) { Log(ex); return null; }
@@ -167,7 +203,7 @@ internal sealed class PaletteShellIndex : IDisposable
         var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
         start.ArgumentList.Add("/select," + target); Process.Start(start); return Task.CompletedTask;
     }
-    private void Log(Exception ex) => log.TryWrite(CrashSource.Activation, ex);
+    private static void Log(Exception ex) => log.TryWrite(CrashSource.Activation, ex);
     private static void Release(object? value) { if (value is not null && Marshal.IsComObject(value)) Marshal.ReleaseComObject(value); }
     public void Dispose()
     {
@@ -178,4 +214,23 @@ internal sealed class PaletteShellIndex : IDisposable
     }
     [DllImport("ole32.dll")] private static extern int OleInitialize(nint reserved);
     [DllImport("ole32.dll")] private static extern void OleUninitialize();
+}
+
+/// <summary>One in-flight build reused by every caller until an explicit invalidation or a retryable result.</summary>
+internal sealed class SingleFlightCache<T>(Func<Task<T>> create)
+{
+    private readonly object gate = new();
+    private Task<T>? current;
+    public Task<T> Get()
+    {
+        lock (gate) return current ??= create();
+    }
+    public void Invalidate()
+    {
+        lock (gate) current = null;
+    }
+    public void InvalidateIf(Task<T> task)
+    {
+        lock (gate) { if (ReferenceEquals(current, task)) current = null; }
+    }
 }

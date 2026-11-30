@@ -121,16 +121,24 @@ public sealed class AiSafeActionTests
         AssertRefused(name, value, null);
 
     [Fact]
-    public void StartFocusAcceptsOneToTwoHundredFortyMinutesForBothModes()
+    public void StartFocusAcceptsOneToTwoHundredFortyMinutes()
     {
-        foreach (string mode in new[] { "gentle", "normal" })
-            for (int minutes = 1; minutes <= 240; minutes++)
-                AssertAllowed("start_focus", minutes.ToString(CultureInfo.InvariantCulture), mode);
+        for (int minutes = 1; minutes <= 240; minutes++)
+            AssertAllowed("start_focus", minutes.ToString(CultureInfo.InvariantCulture), "normal");
+    }
+
+    [Fact]
+    public void LegacyGentleFocusModeStartsNormal()
+    {
+        var decision = AiSafeActions.Validate("start_focus", "60", "gentle", Catalog);
+        Assert.True(decision.Allowed);
+        Assert.Equal("normal", decision.Action!.Mode);
+        Assert.True(AiSafeActions.IsValid(decision.Action, Catalog));
     }
 
     [Theory]
-    [InlineData("0", "gentle")]
-    [InlineData("241", "gentle")]
+    [InlineData("0", "normal")]
+    [InlineData("241", "normal")]
     [InlineData("-1", "normal")]
     [InlineData("1.5", "normal")]
     [InlineData(" 60", "normal")]

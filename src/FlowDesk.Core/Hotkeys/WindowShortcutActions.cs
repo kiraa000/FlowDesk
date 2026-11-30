@@ -14,6 +14,7 @@ public sealed class WindowShortcutActions(
 {
     public bool IsPaused { get; private set; }
     public bool ResizeTouchingWindowsTogether { get; set; } = true;
+    public Action<ShortcutOutcome>? Diagnostic { get; set; }
     private readonly SnapCycle _snap = new();
     public WindowSearchSession Search { get; } = new(windows, desktops);
 
@@ -33,9 +34,9 @@ public sealed class WindowShortcutActions(
     /// <summary>Runs one hotkey binding. Pause gates only bindings marked pausable.</summary>
     public void Execute(HotkeyBinding binding, CancellationToken token)
     {
-        if (token.IsCancellationRequested) return;
+        if (token.IsCancellationRequested) { Diagnostic?.Invoke(ShortcutOutcome.Cancelled); return; }
         if (binding.Id == "maximize-toggle") Search.Reset();
-        if (IsPaused && binding.Pausable) return;
+        if (IsPaused && binding.Pausable) { Diagnostic?.Invoke(ShortcutOutcome.Paused); return; }
 
         if (binding.IsDesktop)
         {
@@ -104,14 +105,14 @@ public sealed class WindowShortcutActions(
             var plan = EdgeResize.Wheel(active, metrics.WorkArea, EdgeCandidates(active), grow);
             if (plan.Lines.Count == 0)
             {
-                if (plan.OuterRects.TryGetValue(handle, out var target)) windows.Move(handle, target);
+                if (plan.OuterRects.TryGetValue(handle, out var target)) Move(handle, target);
                 // A failed min/max probe marks the window Fixed and leaves the planner without any
                 // plan; still run the plain centre resize that "resize touching windows together" off uses.
-                else windows.Move(handle, WindowGeometry.Resize(metrics.WorkArea, metrics.Rect, grow));
+                else Move(handle, WindowGeometry.Resize(metrics.WorkArea, metrics.Rect, grow));
             }
             else EdgeResizeApplication.Apply(windows, plan, _snap.Clear, metrics.WorkArea);
         }
-        else windows.Move(handle, WindowGeometry.Resize(metrics.WorkArea, metrics.Rect, grow));
+        else Move(handle, WindowGeometry.Resize(metrics.WorkArea, metrics.Rect, grow));
     }
 
     public void ResizeEdge(WindowDirection direction, CancellationToken token)
@@ -123,7 +124,7 @@ public sealed class WindowShortcutActions(
         var plan = EdgeResize.Keyboard(active, area, EdgeCandidates(active), direction, ResizeTouchingWindowsTogether);
         if (plan.Frames.Count == 0 && active.Fixed && EdgeResize.KeyboardSingle(active, area, direction) is { } target)
         {
-            windows.Move(h, target);
+            Move(h, target);
             return;
         }
         EdgeResizeApplication.Apply(windows, plan, _snap.Clear, area);
@@ -263,7 +264,7 @@ public sealed class WindowShortcutActions(
             if (!metrics.Exists) return;
         }
         int step = _snap.Next(handle, direction, metrics.Rect, metrics.WorkArea);
-        windows.Move(handle, WindowGeometry.Snap(metrics.WorkArea, direction, step));
+        Move(handle, WindowGeometry.Snap(metrics.WorkArea, direction, step));
         var observed = windows.GetMetrics(handle);
         if (observed.Exists) _snap.Remember(handle, direction, step, observed.Rect, observed.WorkArea);
     }
@@ -282,7 +283,7 @@ public sealed class WindowShortcutActions(
             metrics = windows.GetMetrics(handle);
             if (!metrics.Exists) return;
         }
-        windows.Move(handle, WindowGeometry.Center(metrics.WorkArea, metrics.Rect));
+        Move(handle, WindowGeometry.Center(metrics.WorkArea, metrics.Rect));
     }
 
     private void ToggleMaximize(CancellationToken token)
@@ -318,22 +319,31 @@ public sealed class WindowShortcutActions(
         windows.Activate(next);
     }
 
+    private void Move(long handle, PixelRect rect)
+    {
+        bool accepted = windows.Move(handle, rect);
+        Diagnostic?.Invoke(accepted ? ShortcutOutcome.MoveAccepted : ShortcutOutcome.MoveFailed);
+    }
+
     /// <summary>
     /// The foreground window, or the topmost usable window in z-order on the current desktop when
     /// the foreground cannot be used (an invisible, cloaked, minimized or tiny helper window).
-    /// Returns 0 for shell/own windows, a missing foreground or no usable window.
+    /// Returns 0 for shell/own helper windows, a missing foreground or no usable window.
     /// </summary>
     private long ActiveWindow()
     {
         long handle = windows.GetForeground();
-        if (handle == 0 || windows.IsShellWindow(handle) || windows.IsOwnWindow(handle)) return 0;
-        if (!windows.GetMetrics(handle).Exists) return 0;
-        var zOrder = windows.GetWindowsInZOrder();
+        var reason = ShortcutSkip.Foreground(handle, windows.IsShellWindow(handle), windows.IsOwnWindow(handle), windows.IsMainWindow(handle));
+        if (reason != ShortcutOutcome.None) { Diagnostic?.Invoke(reason); return 0; }
+        if (!windows.GetMetrics(handle).Exists) { Diagnostic?.Invoke(ShortcutOutcome.WindowGone); return 0; }
+        var zOrder = windows.GetWindowsInZOrder().Where(w => !windows.IsOwnWindow(w.Handle) || windows.IsMainWindow(w.Handle)).ToArray();
         var foreground = zOrder.FirstOrDefault(w => w.Handle == handle);
         if (foreground is null) return handle; // flags unavailable: keep acting on the foreground
         Func<long, bool?>? onCurrent = desktops is { IsAvailable: true } ? desktops.IsWindowOnCurrent : null;
         long selected = ActiveWindowPicker.Select(foreground, zOrder,
             onCurrent is null ? null : h => onCurrent(h) == true);
-        return selected != 0 && windows.GetMetrics(selected).Exists ? selected : 0;
+        if (selected != 0 && windows.GetMetrics(selected).Exists) return selected;
+        Diagnostic?.Invoke(ShortcutOutcome.NoUsableWindow);
+        return 0;
     }
 }

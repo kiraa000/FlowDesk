@@ -71,6 +71,28 @@ public sealed partial class HotkeysViewModel : ObservableObject
 {
     private readonly AppViewModels owner;
     private readonly IReadOnlyList<HotkeyRowViewModel> rows;
+    public bool RecordDiagnostics
+    {
+        get => owner.Services.Settings.ShortcutDiagnostics;
+        set
+        {
+            if (value == RecordDiagnostics) return;
+            owner.Services.Settings.ShortcutDiagnostics = value;
+            owner.Services.Changed();
+            OnPropertyChanged();
+        }
+    }
+    [RelayCommand]
+    private void OpenDiagnosticFolder()
+    {
+        try
+        {
+            string folder = owner.Services.Hotkeys.DiagnosticFolder;
+            Directory.CreateDirectory(folder);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(folder) { UseShellExecute = true });
+        }
+        catch (Exception) { owner.ShowStatus("The log folder could not open. Try again.", StatusKind.Warning); }
+    }
     public ObservableCollection<HotkeyGroupViewModel> Groups { get; } = [];
     [ObservableProperty] public partial string Filter { get; set; } = "";
     [ObservableProperty] public partial string Summary { get; set; } = "";

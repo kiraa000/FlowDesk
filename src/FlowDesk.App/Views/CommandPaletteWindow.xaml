@@ -197,7 +197,9 @@
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <TextBlock x:Name="AnswerQuestion"
+                        <Button x:Name="NewQuestionButton" Content="New question" HorizontalAlignment="Right"
+                                Click="NewQuestion_Click" ToolTipService.ToolTip="New question (Ctrl+N)" Visibility="Collapsed" />
+                        <TextBlock x:Name="AnswerQuestion" Margin="0,0,128,0"
                                    Style="{StaticResource BodyStrongTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                    TextWrapping="Wrap"
@@ -209,6 +211,8 @@
                                       HorizontalScrollBarVisibility="Disabled"
                                       HorizontalContentAlignment="Stretch"
                                       MaxHeight="416">
+                            <StackPanel>
+                            <StackPanel x:Name="AnswerThread" Spacing="24" Visibility="Collapsed" />
                             <RichTextBlock x:Name="AnswerBody"
                                            IsTextSelectionEnabled="True"
                                            IsTabStop="True"
@@ -216,7 +220,8 @@
                                            TextWrapping="Wrap"
                                            HorizontalAlignment="Stretch"
                                            FontSize="14"
-                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            </StackPanel>
                         </ScrollViewer>
                         <TextBlock x:Name="AnswerStatus"
                                    Grid.Row="2"

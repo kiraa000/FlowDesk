@@ -20,6 +20,10 @@ public interface IVirtualDesktops : IDisposable
     bool GoTo(int index);
     bool MoveWindow(long handle, int index);
     bool? IsWindowOnCurrent(long handle);
+    bool SupportsWindowPinning => false;
+    bool PinWindow(long handle) => false;
+    bool UnpinWindow(long handle) => false;
+    bool? IsPinnedWindow(long handle) => null;
 
     /// <summary>0-based desktop number; null for pinned/unmapped windows or an older DLL.</summary>
     int? GetWindowDesktopNumber(long handle) => null;

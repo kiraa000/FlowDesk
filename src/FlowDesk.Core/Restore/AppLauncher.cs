@@ -61,14 +61,69 @@ public sealed class ShellLauncher : IAppLauncher
             return new LaunchResult(true, HostExe: app.ExePath);
         }
         string? exe = File.Exists(app.ExePath) ? app.ExePath : FindUpdatedExe(app.ExePath);
-        if (exe is null) return LaunchResult.Fail($"Program not found: {app.ExePath}");
         string args = (browserSession ? BrowserSession.ProfileArgs(app.ExePath, app.Arguments) : app.Arguments) ?? "";
+        // Squirrel apps start through their stable Update.exe, like their Start-menu shortcut: it picks the current
+        // app-<version> folder (also right after an update removed the saved one) and runs pending update steps.
+        if (SquirrelUpdater(app.ExePath) is { } update)
+        {
+            string startArgs = SquirrelArguments(app.ExePath, args);
+            Process.Start(new ProcessStartInfo(update, startArgs) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(update) ?? "" });
+            return new LaunchResult(true, HostExe: exe ?? app.ExePath);
+        }
+        if (exe is null) return LaunchResult.Fail($"Program not found: {app.ExePath}");
         Process.Start(new ProcessStartInfo(exe, args)
         {
             UseShellExecute = true,
             WorkingDirectory = exe == app.ExePath && app.WorkingDirectory is not null ? app.WorkingDirectory : Path.GetDirectoryName(exe) ?? "",
         });
         return new LaunchResult(true, HostExe: exe);
+    }
+
+    /// <summary>
+    /// The Squirrel launcher for an exe saved inside a versioned "app-x.y.z" folder: the parent folder's Update.exe,
+    /// or null when the path is not a Squirrel layout or the launcher is missing.
+    /// </summary>
+    public static string? SquirrelUpdater(string? exePath)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(exePath)) return null;
+            var dir = Path.GetDirectoryName(exePath);
+            var root = dir is null ? null : Path.GetDirectoryName(dir);
+            if (dir is null || root is null || !Path.GetFileName(dir).StartsWith("app-", StringComparison.OrdinalIgnoreCase)
+                || !Version.TryParse(Path.GetFileName(dir)[4..], out _)) return null;
+            string update = Path.Combine(root, "Update.exe");
+            return File.Exists(update) ? update : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException) { return null; }
+    }
+
+    public static string SquirrelArguments(string exePath, string? args) =>
+        "--processStart \"" + Path.GetFileName(exePath) + "\""
+        + (!string.IsNullOrEmpty(args) ? " --process-start-args \"" + args.Replace("\"", "\\\"") + "\"" : "");
+
+    /// <summary>Use the stable Start-menu launcher when persisting self-updating apps.</summary>
+    public static AppRef StableApp(AppRef app)
+    {
+        var stable = app.Clone();
+        if (string.IsNullOrEmpty(app.Aumid) && SquirrelUpdater(app.ExePath) is { } update)
+        {
+            stable.ExePath = update; stable.Arguments = SquirrelArguments(app.ExePath, app.Arguments);
+            stable.WorkingDirectory = Path.GetDirectoryName(update);
+        }
+        return stable;
+    }
+
+    public static string WindowExeName(AppRef? app)
+    {
+        if (app is null) return "";
+        if (AppKeys.ExeName(app.ExePath) == "update" && app.Arguments is { } args)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(args,
+                "(?:^|\\s)--processStart\\s+(?:\"(?<exe>[^\"]+)\"|(?<exe>\\S+))", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (match.Success) return AppKeys.ExeName(match.Groups["exe"].Value);
+        }
+        return AppKeys.ExeName(app.ExePath);
     }
 
     /// <summary>

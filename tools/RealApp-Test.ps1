@@ -2285,7 +2285,7 @@ try {
 }
 
 # ---- STEP 5: focus mode ----
-$step = '5 Focus Normal and Gentle'
+$step = '5 Focus Normal'
 try {
     # Safety: no user Notepad windows, and BlockAll must be off.
     $userNow = Snapshot-UserWindows (Get-OwnedHandles) $fdPids
@@ -2390,24 +2390,6 @@ try {
     if ($endBtn) { Invoke-Element $endBtn }
     $idle = Wait-Ui { param() @(Get-ByName 'Session running' ([System.Windows.Automation.ControlType]::Text)).Count -eq 0 } 10
     Log ('Normal session ended: ' + $idle)
-    # Gentle
-    Navigate 'Focus'
-    Start-Sleep -Milliseconds 600
-    $gentle = @(Get-ByName 'Gentle' ([System.Windows.Automation.ControlType]::RadioButton))[0]
-    if ($gentle) { Select-Element $gentle }
-    Start-Sleep -Milliseconds 400
-    $startBtn = @(Get-ByName 'Start focus' ([System.Windows.Automation.ControlType]::Button))[0]
-    Invoke-Element $startBtn
-    $running2 = Wait-Ui { param() @(Get-ByName 'Session running' ([System.Windows.Automation.ControlType]::Text)).Count -gt 0 } 12
-    if (-not $running2) { throw 'Gentle focus session did not start' }
-    $null = Launch-Notepad $NotesC2 'Notepad-C2'
-    Start-Sleep -Seconds 4
-    $npC2 = @(Get-RTWindows | Where-Object { $_.Title -like '*notes-c2.txt*' })
-    $gentleStays = $npC2.Count -gt 0
-    Log ('Gentle: notes-c2 stays=' + $gentleStays + ' windowCount=' + $npC2.Count)
-    $endBtn = @(Get-ByName 'End session' ([System.Windows.Automation.ControlType]::Button))[0]
-    if ($endBtn) { Invoke-Element $endBtn }
-    $idle2 = Wait-Ui { param() @(Get-ByName 'Session running' ([System.Windows.Automation.ControlType]::Text)).Count -eq 0 } 10
     # remove our blocked rule again
     $removed = $false
     if ($addedRule) {
@@ -2419,24 +2401,22 @@ try {
         }
     }
     Log ('Blocked rule removed=' + $removed)
-    # close gentle notepad and any notes-c leftovers (ownership-checked by PID/freshness)
-    $null = Close-FixtureWindows 'focus after gentle' $user0
-    $okNorm = $closed -and $idle
-    $okGentle = $gentleStays -and $idle2
-    if ($okNorm -and $okGentle) {
-        Add-Result $step 'PASS' 'Normal closes a newly launched Notepad; Gentle warns and leaves it open; both sessions end via UI' ('Normal: windowSeen=' + $seen + ' closed=' + $closed + ' toastActionSeen=' + $toastSeen + ' ended=' + $idle + '; Gentle: stayed=' + $gentleStays + ' ended=' + $idle2 + '; 25min remaining=' + $rem) ('blocked rule added=' + $addedRule + ' removed=' + $removed)
+    # close any notes-c leftovers (ownership-checked by PID/freshness)
+    $null = Close-FixtureWindows 'focus after session' $user0
+    if ($closed -and $idle) {
+        Add-Result $step 'PASS' 'Normal closes a newly launched Notepad; the session ends via UI' ('Normal: windowSeen=' + $seen + ' closed=' + $closed + ' toastActionSeen=' + $toastSeen + ' ended=' + $idle + '; 25min remaining=' + $rem) ('blocked rule added=' + $addedRule + ' removed=' + $removed)
     } else {
-        Add-Result $step 'FAIL' 'Normal closes, Gentle leaves open, both end' ('Normal: seen=' + $seen + ' closed=' + $closed + ' ended=' + $idle + '; Gentle: stayed=' + $gentleStays + ' ended=' + $idle2) ('toastSeen=' + $toastSeen + '; rule added=' + $addedRule + ' removed=' + $removed)
+        Add-Result $step 'FAIL' 'Normal closes a newly launched Notepad and the session ends' ('Normal: seen=' + $seen + ' closed=' + $closed + ' ended=' + $idle) ('toastSeen=' + $toastSeen + '; rule added=' + $addedRule + ' removed=' + $removed)
         $null = Save-Shot 'step5-focus-fail.png'
     }
 } catch {
     $msg = $_.Exception.Message
     if ($msg -like 'BLOCKED:*') {
-        Add-Result $step 'BLOCKED' 'Normal/Gentle focus behaviour' ($msg -replace '^BLOCKED: ','') 'session not started'
+        Add-Result $step 'BLOCKED' 'Normal focus behaviour' ($msg -replace '^BLOCKED: ','') 'session not started'
         # make sure no session was left running
         try { $e = @(Get-ByName 'End session' ([System.Windows.Automation.ControlType]::Button))[0]; if ($e) { Invoke-Element $e } } catch { }
     } else {
-        Add-Result $step 'FAIL' 'Normal/Gentle focus behaviour' $msg 'see log'
+        Add-Result $step 'FAIL' 'Normal focus behaviour' $msg 'see log'
         $null = Save-Shot 'step5-focus-exception.png'
     }
 }

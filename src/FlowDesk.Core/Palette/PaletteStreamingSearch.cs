@@ -61,6 +61,7 @@ public sealed class PaletteStreamingSearch(CommandSearch synchronous, IEnumerabl
 public static class PaletteResultMerge
 {
     public static int Group(CommandMatch match, PaletteMode mode) => mode != PaletteMode.Commands ? 0 :
+        match.Item.Id == "ai:ask" && match.Score == AiCommandSource.SafeActionScore ? -1 :
         match.Item.Kind == CommandKind.Ai ? 4 : match.Score == WebSearch.FallbackScore ? 3 : match.Item.IsFileSearch ? 2 : match.Item.Kind == CommandKind.Bookmark ? 1 : 0;
     public static IReadOnlyList<CommandMatch> Merge(IEnumerable<CommandMatch> matches, PaletteMode mode)
     {

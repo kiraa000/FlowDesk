@@ -21,10 +21,13 @@
                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                    TextWrapping="Wrap" />
         <PasswordBox x:Name="KeyBox" Header="API key"
+                     PlaceholderText="Paste or type your key"
                      AutomationProperties.Name="AI provider API key" />
+        <TextBlock Text="The key is saved when you press Save AI settings."
+                   Style="{StaticResource CaptionTextBlockStyle}"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                   TextWrapping="Wrap" />
         <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button x:Name="SaveButton" Content="Save" Click="Save_Click" MinHeight="32"
-                    AutomationProperties.Name="Save the API key in Windows Credential Manager" />
             <Button x:Name="RemoveButton" Content="Remove" Click="Remove_Click" MinHeight="32"
                     AutomationProperties.Name="Remove the saved API key" />
             <Button x:Name="TestButton" Content="Test" Click="Test_Click" MinHeight="32"
@@ -44,6 +47,14 @@
             <ToggleSwitch x:Name="FallbackSwitch"
                           AutomationProperties.Name="Show an Ask AI row in mixed results" />
         </settings:SettingsCard>
+        <settings:SettingsCard Header="Share PC info with AI">
+            <ToggleSwitch x:Name="SharePcSwitch" Toggled="SharePc_Toggled"
+                          AutomationProperties.Name="Share PC info with AI" />
+        </settings:SettingsCard>
+        <HyperlinkButton Content="Open file" Click="OpenMachineNotes_Click" HorizontalAlignment="Left"
+                         AutomationProperties.Name="Open PC information and notes file" />
+        <TextBlock Text="When sharing is on, each question and safe-action request includes Windows version, displays, CPU, RAM, GPU, default browser, installed Advanced tools, FlowDesk version and your notes (up to 2 KB). Generated info has no name, addresses, serial numbers or personal paths. Anything you add under My notes is shared too."
+                   Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
         <Button x:Name="ApplyButton" Content="Save AI settings" Click="Apply_Click" MinHeight="32"
                 HorizontalAlignment="Left"
                 AutomationProperties.Name="Save AI answers settings" />

@@ -57,10 +57,14 @@ reliable list, not a perfect app.
 - [ ] Switch to a workspace by typing its name in Commands mode of the command palette, and from the tray
       **Workspaces** menu. The `w ` prefix searches windows, not workspaces.
 
-## Layouts (tiling)
+## Workspace editor and arranging open windows
 
-- [ ] Open at least four windows on one monitor and apply each layout: two columns, primary + sidebar, grid and
-      cascade. The first checked window is the primary where the layout uses one.
+- [ ] Open at least four windows on one monitor and use **Arrange open windows** for Full, Halves, Thirds,
+      Main + side and Grid. Extra windows share zones in order.
+- [ ] In the workspace editor, choose presets on two monitors and two desktops; place two browser windows,
+      VS Code and Discord. Test drag/drop, Tab/Enter, Ctrl+Left/Right, Delete/Undo, links and minimized state.
+- [ ] Open a legacy workspace without editing it: pixel positions remain unchanged. Choosing a layout is the
+      explicit migration action. Undock a saved monitor and verify folded positions and the restore report.
 - [ ] Reorder windows by dragging a row and with Ctrl+Up/Down, then apply the layout again. Order changes the
       result.
 - [ ] On a multi-monitor PC, choose each monitor in turn. Only windows on the chosen monitor are arranged, and
@@ -77,8 +81,8 @@ reliable list, not a perfect app.
 
 - [ ] Start 25, 50 and 90 minute sessions. The countdown, progress bar, expected finish time and tray tooltip
       stay in step.
-- [ ] **Gentle reminder** warns once when a blocked app opens and leaves it open. **Normal** closes the app's
-      window and the notification offers **Allow 5 minutes**. **Strict** closes it every time.
+- [ ] **Normal** closes the blocked app's window and the notification offers **Allow 5 minutes**.
+      **Strict** closes it every time.
 - [ ] Add blocked and allowed apps with **Running app** and **Browse for .exe**; remove them with **Remove**.
       **Block every app that isn't allowed** keeps only the allowed list open.
 - [ ] During a session: pause/resume where allowed, **+5 min**, and **End session**. Strict sessions have no

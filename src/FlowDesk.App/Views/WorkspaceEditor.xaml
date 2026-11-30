@@ -1,0 +1,75 @@
+<UserControl
+    x:Class="FlowDesk.App.Views.WorkspaceEditor"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <!-- Dark keeps the approved subtle look; the Light values are separate because the
+                     standard subtle fill/stroke are almost white on a white card. -->
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="ZoneFillBrush" Color="{StaticResource SubtleFillColorSecondary}" />
+                    <SolidColorBrush x:Key="ZonePreviewStrokeBrush" Color="{StaticResource CardStrokeColorDefault}" />
+                    <SolidColorBrush x:Key="ZoneTileStrokeBrush" Color="{StaticResource ControlStrokeColorDefault}" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="ZoneFillBrush" Color="{StaticResource SystemFillColorNeutral}" Opacity="0.16" />
+                    <SolidColorBrush x:Key="ZonePreviewStrokeBrush" Color="{StaticResource SystemFillColorNeutral}" Opacity="0.5" />
+                    <SolidColorBrush x:Key="ZoneTileStrokeBrush" Color="{StaticResource SystemFillColorNeutral}" Opacity="0.5" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="ZonePreview" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource ZoneFillBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ZonePreviewStrokeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+            </Style>
+            <Style x:Key="MonitorFrame" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}" />
+                <Setter Property="Padding" Value="12" />
+            </Style>
+            <Style x:Key="ZoneButton" TargetType="Button">
+                <Setter Property="Background" Value="{ThemeResource ZoneFillBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource ZoneTileStrokeBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
+                <Setter Property="Padding" Value="8" />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <StackPanel Spacing="24" KeyDown="Editor_KeyDown">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="Previous" Content="&#xE76B;" FontFamily="Segoe Fluent Icons"
+                    AutomationProperties.Name="Previous desktop" ToolTipService.ToolTip="Previous desktop (Ctrl+Left)" Click="Previous_Click" />
+            <TextBlock x:Name="DesktopLabel" VerticalAlignment="Center" Style="{StaticResource BodyStrongTextBlockStyle}" />
+            <Button x:Name="Next" Content="&#xE76C;" FontFamily="Segoe Fluent Icons"
+                    AutomationProperties.Name="Next desktop" ToolTipService.ToolTip="Next desktop (Ctrl+Right)" Click="Next_Click" />
+            <Button x:Name="AddDesktop" Content="Add desktop" Click="AddDesktop_Click" />
+        </StackPanel>
+        <InfoBar x:Name="Status" IsOpen="False" Visibility="Collapsed" Severity="Informational" Closed="InfoBar_Closed" />
+        <InfoBar x:Name="UndoBar" IsOpen="False" Visibility="Collapsed" Severity="Informational" Message="App removed." Closed="InfoBar_Closed">
+            <InfoBar.ActionButton><Button Content="Undo" Click="Undo_Click" /></InfoBar.ActionButton>
+        </InfoBar>
+        <TextBlock x:Name="Hint" Text="Choose a layout for each monitor, then add apps."
+                   Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"
+                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        <ProgressRing x:Name="MonitorLoading" IsActive="False" Visibility="Collapsed" />
+        <Canvas x:Name="Monitors" HorizontalAlignment="Stretch" SizeChanged="Monitors_SizeChanged" />
+        <StackPanel Spacing="8" Margin="0,24,0,0">
+            <Grid>
+                <TextBlock Text="Apps not placed yet" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center" />
+                <Button Content="Add app" HorizontalAlignment="Right" Click="AddApp_Click" />
+            </Grid>
+            <TextBlock x:Name="TrayHint" Text="No apps yet. Choose a layout, then select a zone to add an app."
+                       TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Grid x:Name="Tray" ColumnSpacing="8" RowSpacing="8" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

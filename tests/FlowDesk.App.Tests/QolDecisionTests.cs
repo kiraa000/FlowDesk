@@ -42,10 +42,10 @@ public sealed class QolDecisionTests
     }
 
     [Theory]
-    [InlineData(true, 25, 1, "Start focus (25 min)")]
-    [InlineData(true, 50, 2, "Start focus (50 min, Strict)")]
-    [InlineData(true, 90, 0, "Start focus (90 min, Gentle)")]
-    [InlineData(false, 50, 2, "Start focus — add a blocked app first")]
+    [InlineData(true, 25, 0, "Start focus (25 min)")]
+    [InlineData(true, 50, 1, "Start focus (50 min, Strict)")]
+    [InlineData(true, 90, 0, "Start focus (90 min)")]
+    [InlineData(false, 50, 1, "Start focus — add a blocked app first")]
     public void TrayStartMatchesPageChoices(bool canStart, int minutes, int strictness, string expected) =>
         Assert.Equal(expected, UxDecisions.TrayFocusStartText(canStart, minutes, strictness));
 

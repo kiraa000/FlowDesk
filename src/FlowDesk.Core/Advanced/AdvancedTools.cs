@@ -3,18 +3,23 @@ using System.Diagnostics;
 namespace FlowDesk.Core.Advanced;
 
 public sealed record AdvancedTool(string Id, string Name, string Publisher, string Description, string Website,
-    string Executable, string[] RelativeFolders, string[] DisplayNames, string Arguments = "");
+    string Executable, string[] RelativeFolders, string[] DisplayNames, string Arguments = "", string Glyph = "",
+    string StartArguments = "");
 
 public static class AdvancedTools
 {
+    // Per-tool Segoe Fluent fallbacks: a real exe icon replaces these once detection finds the program.
+    // Never the generic AllApps list glyph.
     public static IReadOnlyList<AdvancedTool> All { get; } =
     [
         new("Microsoft.PowerToys", "Microsoft PowerToys", "Microsoft Corporation", "Utilities for arranging windows, finding files and everyday Windows tasks.",
-            "https://learn.microsoft.com/windows/powertoys/", "PowerToys.exe", ["PowerToys", @"Microsoft\PowerToys", @"Programs\PowerToys"], ["PowerToys", "Microsoft PowerToys"], "--open-settings"),
+            "https://learn.microsoft.com/windows/powertoys/", "PowerToys.exe", ["PowerToys", @"Microsoft\PowerToys", @"Programs\PowerToys"], ["PowerToys", "Microsoft PowerToys"], "--open-settings", "\uE90F"),
         new("voidtools.Everything", "Everything", "voidtools", "Find files and folders by name almost instantly.",
-            "https://www.voidtools.com/", "Everything.exe", ["Everything"], ["Everything"]),
+            "https://www.voidtools.com/", "Everything.exe", ["Everything"], ["Everything"], Glyph: "\uE721", StartArguments: "-startup"),
         new("ShareX.ShareX", "ShareX", "ShareX Team", "Capture screenshots, record your screen and share files.",
-            "https://getsharex.com/", "ShareX.exe", ["ShareX", @"Programs\ShareX"], ["ShareX"])
+            "https://getsharex.com/", "ShareX.exe", ["ShareX", @"Programs\ShareX"], ["ShareX"], Glyph: "\uE722", StartArguments: "-silent"),
+        new("RamenSoftware.Windhawk", "Windhawk", "Ramen Software", "Customize Windows with small mods.",
+            "https://windhawk.net/", "windhawk.exe", ["Windhawk"], ["Windhawk"], Glyph: "\uE70F", StartArguments: "-tray-only")
     ];
     public static AdvancedTool Get(string id) => All.Single(t => t.Id == id);
     public static IEnumerable<AdvancedTool> PaletteTools(bool enabled, IEnumerable<string> installedIds) =>
@@ -42,7 +47,9 @@ public static class ToolDetection
                 entry.DisplayName.StartsWith(n + " (", StringComparison.OrdinalIgnoreCase) ||
                 entry.DisplayName.StartsWith(n + " version ", StringComparison.OrdinalIgnoreCase) ||
                 (entry.DisplayName.StartsWith(n + " ", StringComparison.OrdinalIgnoreCase) &&
-                 Version.TryParse(entry.DisplayName[(n.Length + 1)..].Split(' ')[0], out _)))) continue;
+                 Version.TryParse(entry.DisplayName[(n.Length + 1)..].Split(' ')[0], out _)) ||
+                (entry.DisplayName.StartsWith(n + " v", StringComparison.OrdinalIgnoreCase) &&
+                 Version.TryParse(entry.DisplayName[(n.Length + 2)..].Split(' ')[0], out _)))) continue;
             if (!string.IsNullOrWhiteSpace(entry.InstallLocation)) paths.Add(Path.Combine(entry.InstallLocation.Trim('"'), tool.Executable));
             if (!string.IsNullOrWhiteSpace(entry.DisplayIcon))
             {

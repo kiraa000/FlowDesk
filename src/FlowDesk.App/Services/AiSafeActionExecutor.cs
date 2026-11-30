@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Diagnostics;
 using FlowDesk.App.ViewModels;
 using FlowDesk.App.Views;
 using FlowDesk.Core.Model;
@@ -18,13 +19,19 @@ internal sealed class AiSafeActionExecutor(
     IPaletteSystem system,
     Func<nint> capturedTarget,
     Func<uint> capturedProcess,
-    Action<string> report) : IAiActionExecutor
+    Action<string> report,
+    Func<AiSafeAction, bool> settingApplied) : IAiActionExecutor
 {
     public async Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         switch (action.Kind)
         {
+            case AiSafeActionKind.Guide:
+                return action.Guide is { } guide && AiGuidance.Open(guide, Environment.SystemDirectory, LaunchPage);
+            case AiSafeActionKind.SetSetting:
+                // The service applies the complete write-ahead-journaled batch before other actions.
+                return settingApplied(action);
             case AiSafeActionKind.Brightness:
                 if (!await PanelBrightness.ChangeAsync(action.Value, token))
                 {
@@ -46,8 +53,7 @@ internal sealed class AiSafeActionExecutor(
                 await system.RunAsync(action.Value == "on" ? SystemCommand.DndOn : SystemCommand.DndOff);
                 return true;
             case AiSafeActionKind.Theme:
-                await system.RunAsync(action.Value == "light" ? SystemCommand.Light : SystemCommand.Dark);
-                return true;
+                return settingApplied(action); // Both theme values were applied by the journaled batch.
             case AiSafeActionKind.ShowDesktop:
                 await system.RunAsync(SystemCommand.ShowDesktop);
                 return true;
@@ -83,10 +89,18 @@ internal sealed class AiSafeActionExecutor(
 
     private Task<bool> OpenSettingsAsync(string title)
     {
-        var match = SettingsPageCatalog.All.Where(page => page.Title == title).Take(2).ToArray();
+        var match = SettingsPageCatalog.Targets.Where(page => page.Title == title).Take(2).ToArray();
         if (match.Length != 1) { report("That Settings page is no longer available."); return Task.FromResult(false); }
-        // The curated URI comes from the catalogue; an AI-provided URI is never accepted.
-        return Task.FromResult(PaletteShellIndex.TryLaunch(match[0].Uri, report));
+        // Only a current code-owned target becomes launch info, including classic Control Panel applets.
+        var start = AiGuidance.LaunchInfo(match[0].Id, Environment.SystemDirectory);
+        try { return Task.FromResult(start is not null && LaunchPage(start)); }
+        catch (Exception) { report("I can't open that page."); return Task.FromResult(false); }
+    }
+
+    private static bool LaunchPage(ProcessStartInfo start)
+    {
+        using var process = Process.Start(start);
+        return true; // Shell URI activation can succeed without returning a new process.
     }
 
     private async Task<bool> OpenWorkspaceAsync(string name)
@@ -128,7 +142,7 @@ internal sealed class AiSafeActionExecutor(
     private async Task<bool> StartFocusAsync(AiSafeAction action)
     {
         if (vm.Focus.IsRunning) { report("A focus session is already running."); return false; }
-        if (action.Mode is not ("gentle" or "normal")) { report("Only gentle or normal focus can start from here."); return false; }
+        if (action.Mode is not "normal") { report("Only normal focus can start from here."); return false; }
         if (!int.TryParse(action.Value, NumberStyles.None, CultureInfo.InvariantCulture, out int minutes) || minutes is < 1 or > 240)
         {
             report("Choose a focus length from 1 to 240 minutes.");
@@ -139,7 +153,7 @@ internal sealed class AiSafeActionExecutor(
         try
         {
             vm.Focus.Duration = minutes;
-            vm.Focus.StrictnessIndex = action.Mode == "gentle" ? (int)FocusStrictness.Gentle : (int)FocusStrictness.Normal;
+            vm.Focus.StrictnessIndex = 0; // Normal is the first (and default) strictness choice
             if (!vm.Focus.CanStart)
             {
                 report("Focus cannot start until a blocked app is set or Block every app is on.");

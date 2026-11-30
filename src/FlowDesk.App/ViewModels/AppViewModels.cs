@@ -11,7 +11,7 @@ using FlowDesk.Core.Hotkeys;
 
 namespace FlowDesk.App.ViewModels;
 
-public enum AppPage { Workspaces, Details, Capture, Settings, Layouts, Focus, Hotkeys, Calm, Advanced }
+public enum AppPage { Workspaces, Details, Capture, Settings, Focus, Hotkeys, Calm, Advanced }
 public enum StatusKind { Information, Success, Warning, Error }
 
 public partial class AppViewModels : ObservableObject
@@ -67,6 +67,8 @@ public partial class AppViewModels : ObservableObject
     private WorkspaceViewModel? activeWorkspace;
     private string? lastAutoSaveError;
     private AppPage currentPage = AppPage.Workspaces;
+    private bool editorFocusPending;
+    private string? workspaceFocusPending;
     private readonly StatusLifetime statusLifetime = new();
     partial void OnStatusOpenChanged(bool value) { if (!value) statusLifetime.Invalidate(); }
 
@@ -143,6 +145,17 @@ public partial class AppViewModels : ObservableObject
         NavigationRequested?.Invoke(page);
     }
     internal void SetCurrentPage(AppPage page) { currentPage = page; RefreshBrowserNotice(); }
+    // The new page takes focus away from the navigation hamburger; only flows that moved the user
+    // themselves (opening the editor or returning after Open) ask for it.
+    internal void RequestEditorFocus() => editorFocusPending = true;
+    internal bool TakeEditorFocus() { var pending = editorFocusPending; editorFocusPending = false; return pending; }
+    internal void RequestWorkspaceFocus(string workspaceId) => workspaceFocusPending = workspaceId;
+    internal string? TakeWorkspaceFocus() { var pending = workspaceFocusPending; workspaceFocusPending = null; return pending; }
+    internal void ClearStaleFocus(AppPage page)
+    {
+        if (page != AppPage.Details) editorFocusPending = false;
+        if (page != AppPage.Workspaces) workspaceFocusPending = null;
+    }
 
     internal string? ActiveWorkspaceId => activeWorkspace?.Model.Id;
 
@@ -256,7 +269,7 @@ public partial class AppViewModels : ObservableObject
     }
     internal void Edit(WorkspaceViewModel workspace)
     {
-        Details.Workspace = workspace; Navigate(AppPage.Details);
+        Details.Workspace = workspace; RequestEditorFocus(); Navigate(AppPage.Details);
         RefreshBrowserNotice();
     }
     internal void ShowStatus(string message, StatusKind kind = StatusKind.Information)
@@ -367,6 +380,7 @@ public partial class AppViewModels : ObservableObject
                 .FirstOrDefault(w => w.Id == Services.Switcher.ActiveWorkspaceId)?.Clone();
             workspace.IsOpening = true;
             workspace.OpeningText = $"Opening 0 of {target.Items.Count}";
+            RequestWorkspaceFocus(workspace.Model.Id);
             Navigate(AppPage.Workspaces);
             int count = 0;
             var progress = new UiProgress(Ui, item =>

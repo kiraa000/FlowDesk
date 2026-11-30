@@ -14,6 +14,8 @@ public static class CustomCommandRules
 {
     private static readonly string[] Reserved = ["w", "f", "b", "ai", "=", "?", ">", "help"];
     public const string NetworkPathMessage = "Network paths are not supported.";
+    public static bool IsPackagedApp(string target) => target.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)
+        && System.Text.RegularExpressions.Regex.IsMatch(target["shell:AppsFolder\\".Length..], @"^[\w.\-]+![\w.\-]+$");
     public static string[] Keywords(string text) => text.Split([' ', ',', ';', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     /// <summary>UNC, device (<c>\\?\</c>) and forward-slash network targets are never probed or launched.</summary>
     public static bool IsNetworkOrDevicePath(string target) =>
@@ -36,6 +38,11 @@ public static class CustomCommandRules
                 return "Enter an HTTP or HTTPS URL.";
             if (command.RunAsAdmin) return "Only programs and scripts can run as administrator.";
         }
+        else if (command.Kind == CustomTargetKind.Program && IsPackagedApp(target))
+        {
+            if (command.RunAsAdmin) return "Store apps cannot run as administrator.";
+            if (!string.IsNullOrWhiteSpace(command.Arguments)) return "Store apps do not accept program arguments here.";
+        }
         else
         {
             string expanded = Environment.ExpandEnvironmentVariables(target);
@@ -55,6 +62,8 @@ public static class CustomCommandRules
         if (error is not null) throw new ArgumentException(error);
         string target = command.Kind == CustomTargetKind.Url ? command.Target.Replace("{query}", Uri.EscapeDataString(query)) : Environment.ExpandEnvironmentVariables(command.Target);
         string arguments = SubstituteQuery(command.Arguments ?? "", query);
+        if (command.Kind == CustomTargetKind.Program && IsPackagedApp(target))
+            return new("explorer.exe", Quote(target), false);
         string? workingDirectory = command.Kind is CustomTargetKind.Program or CustomTargetKind.PowerShellScript &&
             Path.GetDirectoryName(target) is { Length: > 0 } folder && Directory.Exists(folder) ? folder : null;
         return command.Kind == CustomTargetKind.PowerShellScript

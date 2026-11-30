@@ -41,6 +41,15 @@ internal sealed class FakeWindowSystem : IWindowSystem
     /// <summary>Removes a window as if the app had closed it (keeps the handle counter moving).</summary>
     public void CloseWindow(long handle) => Windows.RemoveAll(w => w.Handle == handle);
 
+    /// <summary>Moves a window to the tray-hidden list while its HWND stays alive.</summary>
+    public void HideWindow(long handle)
+    {
+        int i = Windows.FindIndex(w => w.Handle == handle);
+        if (i < 0) return;
+        Hidden.Add(Windows[i]);
+        Windows.RemoveAt(i);
+    }
+
     /// <summary>All app windows, including other virtual desktops (unknown desktop = current).</summary>
     public IReadOnlyList<WindowInfo> GetAllAppWindows() => Windows.ToList();
 
@@ -50,8 +59,9 @@ internal sealed class FakeWindowSystem : IWindowSystem
         if (GetAppWindowsFailure is { } failure) throw failure;
         return Windows.Where(w => w.IsOnCurrentDesktop != false).ToList();
     }
-    public WindowInfo? Get(long handle) => Windows.FirstOrDefault(w => w.Handle == handle);
-    public bool IsAlive(long handle) => Windows.Any(w => w.Handle == handle);
+    public WindowInfo? Get(long handle) { GetCalls++; return Windows.FirstOrDefault(w => w.Handle == handle); }
+    public int GetCalls { get; private set; }
+    public bool IsAlive(long handle) => Windows.Any(w => w.Handle == handle) || Hidden.Any(w => w.Handle == handle);
     public IReadOnlyList<MonitorInfo> GetMonitors() => Monitors;
 
     public PlaceOutcome Place(long handle, PixelRect rect, WindowShow show)
@@ -74,6 +84,34 @@ internal sealed class FakeWindowSystem : IWindowSystem
         Minimized.Add(handle);
         int i = Windows.FindIndex(w => w.Handle == handle);
         if (i >= 0) Windows[i] = Windows[i] with { Show = WindowShow.Minimized };
+    }
+
+    public List<long> UnMinimized { get; } = [];
+    public void UnMinimize(long handle)
+    {
+        UnMinimized.Add(handle);
+        int i = Windows.FindIndex(w => w.Handle == handle);
+        if (i >= 0 && Windows[i].Show == WindowShow.Minimized) Windows[i] = Windows[i] with { Show = WindowShow.Normal };
+    }
+
+    /// <summary>Hidden top-level windows (a tray app's main window): not in the Alt-Tab lists until shown.</summary>
+    public List<WindowInfo> Hidden { get; } = [];
+    public List<string> ShowHiddenCalls { get; } = [];
+    public WindowInfo AddHidden(string exe, string title)
+    {
+        var w = Add(exe, title);
+        Windows.Remove(w);
+        Hidden.Add(w);
+        return w;
+    }
+    public bool ShowHiddenAppWindow(string exeName)
+    {
+        ShowHiddenCalls.Add(exeName);
+        var w = Hidden.FirstOrDefault(h => string.Equals(h.ExeName, exeName, StringComparison.OrdinalIgnoreCase));
+        if (w is null) return false;
+        Hidden.Remove(w);
+        Windows.Add(w with { Show = WindowShow.Normal });
+        return true;
     }
 }
 

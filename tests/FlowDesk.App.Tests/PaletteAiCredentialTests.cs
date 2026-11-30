@@ -90,6 +90,21 @@ public sealed class PaletteAiCredentialTests
         Assert.DoesNotContain("KeyBox.Password = key", source);
     }
 
+    [Fact] public void SaveAiSettingsSavesATypedKeyAndTestUsesItWithoutASecondSaveButton()
+    {
+        string root = Path.Combine(AppContext.BaseDirectory, "AppSources", "Views");
+        string markup = File.ReadAllText(Path.Combine(root, "AiSettingsPanel.xaml"));
+        Assert.DoesNotContain("x:Name=\"SaveButton\"", markup);
+        Assert.Contains("The key is saved when you press Save AI settings.", markup);
+        string source = File.ReadAllText(Path.Combine(root, "AiSettingsPanel.xaml.cs"));
+        Assert.DoesNotContain("SaveButton", source); Assert.DoesNotContain("Save_Click", source);
+        Assert.Contains("AiKeyRules.TypedKey(KeyBox.Password)", source);
+        Assert.Contains("credentials.Save(options.Provider, typed)", source);
+        Assert.Contains("AiKeyRules.Choose(KeyBox.Password, saved, Options)", source);
+        Assert.Contains("ErrorText.Text = choice.Message!", source);
+        Assert.Contains("apiKeyOverride: choice.Key", source);
+    }
+
     [Fact] public void NativeBlobLimitAndMalformedCredentialsAreRejectedWithoutEchoingData()
     {
         var backend = new FakeBackend(); var store = new AiCredentialStore(backend);

@@ -49,6 +49,12 @@ public sealed class MonitorNamesTests
         names.Observe([]);
         Assert.Equal("Saved (not connected)", names.For("b", savedName: "Saved"));
     }
+    [Fact] public void Fold_label_prefers_the_trimmed_friendly_name_and_falls_back_to_device()
+    {
+        Assert.Equal("Q27G41ZDF", FlowDesk.Core.Layout.MonitorFold.Label(Screen("DISPLAY1", 0, 0)
+            with { FriendlyName = " Q27G41ZDF " }));
+        Assert.Equal("DISPLAY1", FlowDesk.Core.Layout.MonitorFold.Label(Screen("DISPLAY1", 0, 0) with { FriendlyName = "  " }));
+    }
     [Fact] public void StableIdWinsOverRecycledDeviceAndExactGeometry()
     {
         var left = Screen("device1", 0, 0, true) with { StableId = "physical-left" };

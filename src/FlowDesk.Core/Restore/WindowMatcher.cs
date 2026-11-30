@@ -24,7 +24,7 @@ public sealed record MatchSpec
     {
         ItemKind.App => new MatchSpec
         {
-            Kind = item.Kind, AppKey = item.App?.Key, ExeName = AppKeys.ExeName(item.App?.ExePath),
+            Kind = item.Kind, AppKey = item.App?.Key, ExeName = ShellLauncher.WindowExeName(item.App),
             Aumid = item.App?.Aumid, Title = item.Window?.Title, ClassName = item.Window?.ClassName,
             // Profile-aware for every browser App item (not only "reopen last tabs"): never grab another profile's window.
             BrowserProcessKey = item.App is { } a && string.IsNullOrEmpty(a.Aumid) && ShellLauncher.IsBrowser(a.ExePath)

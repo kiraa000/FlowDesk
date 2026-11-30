@@ -75,6 +75,7 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteFileBackends.cs" Link="PaletteFileBackends.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\AdvancedToolService.cs" Link="AdvancedToolService.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteShellIndex.cs" Link="PaletteShellIndex.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\ShellInstalledAppSource.cs" Link="ShellInstalledAppSource.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteV3Sources.cs" Link="PaletteV3Sources.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ClipboardTextReader.cs" Link="ClipboardTextReader.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ClipboardPrivacyReader.cs" Link="ClipboardPrivacyReader.cs" />
@@ -88,6 +89,7 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\HotkeyService.cs" Link="HotkeyService.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ShortcutProbe.cs" Link="ShortcutProbe.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\HotkeyHost.cs" Link="HotkeyHost.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\ShortcutForegroundDiagnostic.cs" Link="ShortcutForegroundDiagnostic.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\EdgeResizeDragHook.cs" Link="EdgeResizeDragHook.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\QuickLookNative.cs" Link="QuickLookNative.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\QuickLookPdfStream.cs" Link="QuickLookPdfStream.cs" />

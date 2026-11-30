@@ -18,6 +18,7 @@ public sealed partial class AiSettingsPanel : UserControl
         loading = true;
         SelectProvider(draft.Provider); ShowDraft();
         FallbackSwitch.IsOn = draft.ShowFallback;
+        SharePcSwitch.IsOn = draft.SharePcInfo;
         loading = false;
         ProviderBox.SelectionChanged += Provider_SelectionChanged;
         RefreshKeyStatus();
@@ -58,20 +59,53 @@ public sealed partial class AiSettingsPanel : UserControl
     {
         Model = ModelBox.Text.Trim(),
         BaseUrl = draft.Provider == AiProviderKind.OpenAICompatible ? EndpointBox.Text.Trim() : draft.BaseUrl,
-        ShowFallback = FallbackSwitch.IsOn
+        ShowFallback = FallbackSwitch.IsOn,
+        SharePcInfo = SharePcSwitch.IsOn
     };
+    private void Persist(AiOptions options)
+    {
+        draft = options; App.ViewModels.Services.Settings.Ai = options; App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged();
+    }
+    private void SharePc_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (loading) return;
+        // Privacy takes effect immediately, without saving unrelated in-progress provider edits.
+        var saved = App.ViewModels.Services.Settings.Ai ?? new();
+        App.ViewModels.Services.Settings.Ai = saved with { SharePcInfo = SharePcSwitch.IsOn };
+        draft = draft with { SharePcInfo = SharePcSwitch.IsOn };
+        App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged();
+    }
+    private void OpenMachineNotes_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string path = Path.Combine(App.ViewModels.Services.Store.Folder, "machine.md");
+            if (!File.Exists(path)) { ErrorText.Text = "PC information could not be saved. Restart FlowDesk to try again."; return; }
+            using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+        }
+        catch (Exception) { ErrorText.Text = "The notes file could not be opened. Choose an app for Markdown files in Windows Settings."; }
+    }
     private bool SaveOptions()
     {
         var options = Options;
         if (AiRules.Validate(options) is { } error) { ErrorText.Text = error; return false; }
-        draft = options; App.ViewModels.Services.Settings.Ai = options; App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged(); ErrorText.Text = ""; return true;
+        Persist(options); ErrorText.Text = ""; return true;
     }
-    private void Apply_Click(object sender, RoutedEventArgs e) { if (!busy && SaveOptions()) RefreshKeyStatus(); }
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private bool SaveTypedKey(AiOptions options)
     {
-        if (busy || AiRules.Validate(Options) is { }) { ErrorText.Text = AiRules.Validate(Options) ?? "Wait for the test to finish."; return; }
-        try { credentials.Save(Options.Provider, KeyBox.Password.Trim()); KeyBox.Password = ""; SaveOptions(); RefreshKeyStatus(); }
-        catch (Exception) { KeyBox.Password = ""; ErrorText.Text = "The key could not be saved. Check it and try again."; }
+        if (AiKeyRules.TypedKey(KeyBox.Password) is not { } typed) return true;
+        try { credentials.Save(options.Provider, typed); KeyBox.Password = ""; return true; }
+        catch (AiAnswerException ex) { KeyBox.Password = ""; ErrorText.Text = ex.Message; return false; }
+        catch (Exception) { KeyBox.Password = ""; ErrorText.Text = "The key could not be saved. Check it and try again."; return false; }
+    }
+    private void Apply_Click(object sender, RoutedEventArgs e)
+    {
+        if (busy) return;
+        var options = Options;
+        if (AiRules.Validate(options) is { } error) { ErrorText.Text = error; return; }
+        // Save AI settings stores a typed key too, so the separate key Save button is not needed.
+        if (!SaveTypedKey(options)) return;
+        Persist(options); ErrorText.Text = ""; RefreshKeyStatus();
     }
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
@@ -91,7 +125,12 @@ public sealed partial class AiSettingsPanel : UserControl
     private async void Test_Click(object sender, RoutedEventArgs e)
     {
         if (busy || !SaveOptions()) return;
-        busy = true; SaveButton.IsEnabled = RemoveButton.IsEnabled = ApplyButton.IsEnabled = TestButton.IsEnabled = false;
+        string? saved;
+        try { saved = credentials.Read(Options.Provider); }
+        catch (Exception) { ErrorText.Text = "The saved key could not be read. Save it again in AI settings."; return; }
+        var choice = AiKeyRules.Choose(KeyBox.Password, saved, Options);
+        if (!choice.IsUsable) { ErrorText.Text = choice.Message!; return; }
+        busy = true; RemoveButton.IsEnabled = ApplyButton.IsEnabled = TestButton.IsEnabled = false;
         ProviderBox.IsEnabled = ModelBox.IsEnabled = EndpointBox.IsEnabled = false;
         ErrorText.Text = "Testing only when you press Enter to confirm…";
         test = new();
@@ -105,7 +144,7 @@ public sealed partial class AiSettingsPanel : UserControl
             confirm.PrimaryButtonClick += (_, args) => { if (!enter) args.Cancel = true; enter = false; };
             if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
             ErrorText.Text = "Testing…";
-            await foreach (var _ in new PaletteAiProvider(Options, credentials).StreamAsync("Reply with OK.", test.Token)) { }
+            await foreach (var _ in new PaletteAiProvider(Options, credentials, apiKeyOverride: choice.Key).StreamAsync("Reply with OK.", test.Token)) { }
             ErrorText.Text = "Connection succeeded.";
         }
         catch (OperationCanceledException) { ErrorText.Text = "Test cancelled or timed out."; }
@@ -114,7 +153,7 @@ public sealed partial class AiSettingsPanel : UserControl
         finally
         {
             test.Dispose(); test = null; busy = false;
-            SaveButton.IsEnabled = RemoveButton.IsEnabled = ApplyButton.IsEnabled = TestButton.IsEnabled = ProviderBox.IsEnabled = ModelBox.IsEnabled = EndpointBox.IsEnabled = true;
+            RemoveButton.IsEnabled = ApplyButton.IsEnabled = TestButton.IsEnabled = ProviderBox.IsEnabled = ModelBox.IsEnabled = EndpointBox.IsEnabled = true;
             EndpointBox.IsReadOnly = draft.Provider != AiProviderKind.OpenAICompatible; RefreshKeyStatus();
         }
     }

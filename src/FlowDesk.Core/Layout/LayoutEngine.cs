@@ -5,7 +5,7 @@ using FlowDesk.Core.Capture;
 
 namespace FlowDesk.Core.Layout;
 
-public enum LayoutPreset { TwoColumns, PrimarySidebar, Grid, Cascade }
+public enum LayoutPreset { TwoColumns = 0, PrimarySidebar = 1, Grid = 2, Full = 4, Thirds = 5 }
 
 /// <summary>Layout maths in fractions of a work area (ported from the Blazor demo). Pure.</summary>
 public static class LayoutEngine
@@ -17,47 +17,50 @@ public static class LayoutEngine
     public static IReadOnlyList<FractionRect> Compute(LayoutPreset preset, int count, double aspect = 16.0 / 9)
     {
         if (count <= 0) return [];
-        double gx = Gap, gy = Gap * aspect; // same gap in pixels both ways
-        return preset switch
+        ZonePreset zonePreset = preset switch
         {
-            LayoutPreset.TwoColumns => Columns(count, 0.5, gx, gy),
-            LayoutPreset.PrimarySidebar => Columns(count, 0.68, gx, gy),
-            LayoutPreset.Cascade => Cascade(count),
-            _ => Grid(count, gx, gy),
+            LayoutPreset.TwoColumns => ZonePreset.Halves,
+            LayoutPreset.PrimarySidebar => ZonePreset.MainSide,
+            LayoutPreset.Grid => ZonePreset.Grid,
+            LayoutPreset.Full => ZonePreset.Full,
+            LayoutPreset.Thirds => ZonePreset.Thirds,
+            _ => throw new ArgumentOutOfRangeException(nameof(preset)),
         };
-    }
-
-    private static List<FractionRect> Columns(int n, double primary, double gx, double gy)
-    {
-        if (n == 1) return [new(gx, gy, 1 - 2 * gx, 1 - 2 * gy)];
-        var list = new List<FractionRect> { new(gx, gy, primary - gx * 1.5, 1 - 2 * gy) };
-        double rx = primary + gx * 0.5, rw = 1 - rx - gx;
-        int stacked = n - 1;
-        double h = (1 - gy * (stacked + 1)) / stacked;
-        for (int i = 0; i < stacked; i++) list.Add(new(rx, gy + i * (h + gy), rw, h));
-        return list;
-    }
-
-    private static List<FractionRect> Grid(int n, double gx, double gy)
-    {
-        int cols = n switch { 1 => 1, <= 4 => 2, <= 9 => 3, _ => 4 };
-        int rows = (int)Math.Ceiling(n / (double)cols);
-        double w = (1 - gx * (cols + 1)) / cols, h = (1 - gy * (rows + 1)) / rows;
-        var list = new List<FractionRect>(n);
-        for (int i = 0; i < n; i++)
-            list.Add(new(gx + (i % cols) * (w + gx), gy + (i / cols) * (h + gy), w, h));
-        return list;
-    }
-
-    private static List<FractionRect> Cascade(int n)
-    {
-        var list = new List<FractionRect>(n);
-        for (int i = 0; i < n; i++)
+        int zones = ZoneGeometry.Count(zonePreset);
+        if (count <= zones)
         {
-            int k = i % 7;
-            list.Add(new(0.04 + k * 0.035, 0.04 + k * 0.05, 0.6, 0.65));
+            var list = new List<FractionRect>(count);
+            for (int i = 0; i < count; i++)
+            {
+                var rect = ZoneGeometry.Rect(zonePreset, i, new(0, 0, 10000, 10000));
+                list.Add(new(rect.X / 10000.0, rect.Y / 10000.0, rect.Width / 10000.0, rect.Height / 10000.0));
+            }
+            return list;
         }
-        return list;
+        // More windows than zones: never stack one exactly on another. The grid grows its rows/columns;
+        // every other preset keeps its first zones and splits the last zone vertically among the extras.
+        if (preset == LayoutPreset.Grid)
+        {
+            int columns = count <= 9 ? 3 : 4;
+            int rows = (int)Math.Ceiling(count / (double)columns);
+            var grid = new List<FractionRect>(count);
+            for (int i = 0; i < count; i++)
+                grid.Add(new((i % columns) / (double)columns, (i / columns) / (double)rows, 1.0 / columns, 1.0 / rows));
+            return grid;
+        }
+        var result = new List<FractionRect>(count);
+        for (int i = 0; i < zones - 1; i++)
+        {
+            var rect = ZoneGeometry.Rect(zonePreset, i, new(0, 0, 10000, 10000));
+            result.Add(new(rect.X / 10000.0, rect.Y / 10000.0, rect.Width / 10000.0, rect.Height / 10000.0));
+        }
+        var last = ZoneGeometry.Rect(zonePreset, zones - 1, new(0, 0, 10000, 10000));
+        double left = last.X / 10000.0, top = last.Y / 10000.0,
+            width = last.Width / 10000.0, height = last.Height / 10000.0;
+        int extra = count - (zones - 1);
+        for (int i = 0; i < extra; i++)
+            result.Add(new(left, top + height * i / extra, width, height / extra));
+        return result;
     }
 }
 

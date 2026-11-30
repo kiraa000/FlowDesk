@@ -81,17 +81,6 @@
                     </RadioButtons>
                     <RadioButtons Header="Strictness"
                                   SelectedIndex="{Binding StrictnessIndex, Mode=TwoWay}">
-                        <RadioButton AutomationProperties.Name="Gentle">
-                            <StackPanel Spacing="2">
-                                <TextBlock Text="Gentle reminder"
-                                           Style="{StaticResource BodyStrongTextBlockStyle}"
-                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                <TextBlock Text="Warn once when a blocked app opens, then leave it open."
-                                           Style="{StaticResource BodyTextBlockStyle}"
-                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                        </RadioButton>
                         <RadioButton AutomationProperties.Name="Normal">
                             <StackPanel Spacing="2">
                                 <TextBlock Text="Normal"
@@ -131,19 +120,8 @@
                                    Style="{StaticResource BodyStrongTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center" />
-                        <DropDownButton Grid.Column="1" Content="Add"
-                                        AutomationProperties.Name="Add blocked app">
-                            <DropDownButton.Flyout>
-                                <MenuFlyout>
-                                    <MenuFlyoutItem Text="Running app"
-                                                    Command="{Binding AddRunningCommand}"
-                                                    CommandParameter="Blocked" />
-                                    <MenuFlyoutItem Text="Browse for .exe"
-                                                    Command="{Binding BrowseCommand}"
-                                                    CommandParameter="Blocked" />
-                                </MenuFlyout>
-                            </DropDownButton.Flyout>
-                        </DropDownButton>
+                        <Button Grid.Column="1" Content="Add apps" AutomationProperties.Name="Add blocked apps"
+                                Command="{Binding AddAppsCommand}" CommandParameter="Blocked" />
                     </Grid>
                     <TextBlock Text="No blocked apps yet. Add the apps you want to keep out of a session."
                                Visibility="{Binding BlockedEmpty, Converter={StaticResource BoolVisibility}}"
@@ -203,19 +181,8 @@
                                    Style="{StaticResource BodyStrongTextBlockStyle}"
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                    VerticalAlignment="Center" />
-                        <DropDownButton Grid.Column="1" Content="Add"
-                                        AutomationProperties.Name="Add allowed app">
-                            <DropDownButton.Flyout>
-                                <MenuFlyout>
-                                    <MenuFlyoutItem Text="Running app"
-                                                    Command="{Binding AddRunningCommand}"
-                                                    CommandParameter="Allowed" />
-                                    <MenuFlyoutItem Text="Browse for .exe"
-                                                    Command="{Binding BrowseCommand}"
-                                                    CommandParameter="Allowed" />
-                                </MenuFlyout>
-                            </DropDownButton.Flyout>
-                        </DropDownButton>
+                        <Button Grid.Column="1" Content="Add apps" AutomationProperties.Name="Add allowed apps"
+                                Command="{Binding AddAppsCommand}" CommandParameter="Allowed" />
                     </Grid>
                     <TextBlock Text="These apps always stay open, even when every other app is blocked."
                                Style="{StaticResource BodyTextBlockStyle}"
@@ -279,7 +246,7 @@
                             Style="{StaticResource AccentButtonStyle}"
                             AccessKey="S" MinWidth="120" />
                     <TextBlock Grid.Column="1"
-                               Text="Blocked apps are closed or warned according to the strictness above."
+                               Text="Blocked apps are closed according to the strictness above."
                                Visibility="{Binding CanStart, Converter={StaticResource BoolVisibility}}"
                                VerticalAlignment="Center"
                                Style="{StaticResource CaptionTextBlockStyle}"

@@ -154,4 +154,37 @@ public sealed class AppSettingsTests
         Assert.True(loaded.WindowShortcutsEnabled);
         Assert.Equal(FlowDesk.Core.HotCorners.HotCornerAction.ShowDesktop, loaded.HotCornerBottomRight);
     }
+
+    [Fact]
+    public void ToolsOpenWithFlowDeskAreOffByDefaultAndForOlderSettingsFiles()
+    {
+        Assert.False(new AppSettings().StartsWithFlowDesk("ShareX.ShareX"));
+
+        var older = JsonSerializer.Deserialize<AppSettings>("""{ "Theme": "Dark" }""")!;
+        Assert.Empty(older.AutoStartTools);
+        Assert.False(older.StartsWithFlowDesk("RamenSoftware.Windhawk"));
+    }
+
+    [Fact]
+    public void ToolsOpenWithFlowDeskRoundTripsPerTool()
+    {
+        var settings = new AppSettings();
+        settings.SetStartsWithFlowDesk("voidtools.Everything", true);
+        settings.SetStartsWithFlowDesk("voidtools.Everything", true);
+        settings.SetStartsWithFlowDesk("RamenSoftware.Windhawk", true);
+
+        Assert.True(settings.StartsWithFlowDesk("voidtools.Everything"));
+        Assert.True(settings.StartsWithFlowDesk("RamenSoftware.Windhawk"));
+        Assert.False(settings.StartsWithFlowDesk("ShareX.ShareX"));
+        Assert.Equal(2, settings.AutoStartTools.Count);
+
+        var roundTrip = AppSettings.FromJson(settings.ToJson());
+        Assert.True(roundTrip.StartsWithFlowDesk("voidtools.Everything"));
+        Assert.True(roundTrip.StartsWithFlowDesk("RamenSoftware.Windhawk"));
+
+        roundTrip.SetStartsWithFlowDesk("voidtools.Everything", false);
+        Assert.False(roundTrip.StartsWithFlowDesk("voidtools.Everything"));
+        Assert.True(roundTrip.StartsWithFlowDesk("RamenSoftware.Windhawk"));
+        Assert.Single(roundTrip.AutoStartTools);
+    }
 }
