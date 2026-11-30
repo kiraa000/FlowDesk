@@ -53,6 +53,9 @@ internal sealed partial class CommandPaletteService
         if (pin.Id.StartsWith("custom:", StringComparison.Ordinal))
             return RehydrateCustom(pin.Id);
 
+        if (pin.Id.StartsWith("snippet:", StringComparison.Ordinal))
+            return SnippetItem(pin.Id) is { } snippet ? WithSavedId(snippet, pin) : null;
+
         if (PalettePin.IsEphemeral(pin.Kind)) return sessionPins.Find(pin.Id);
         if (!pin.IsPersistent) return null;
         return pin.Kind switch
@@ -81,6 +84,16 @@ internal sealed partial class CommandPaletteService
         if (id.StartsWith("registry:", StringComparison.Ordinal)) return RehydrateRegistry(id);
         if (id.StartsWith("file:", StringComparison.Ordinal)) return RehydrateFile(id["file:".Length..]);
         if (id.StartsWith("run:", StringComparison.Ordinal)) return RehydrateRun(id["run:".Length..]);
+        if (id.StartsWith("snippet:", StringComparison.Ordinal)) return SnippetItem(id);
+        return null;
+    }
+
+    /// <summary>A saved snippet's row by its stable id (rebuilt from Settings, so edits and deletes apply).</summary>
+    private CommandItem? SnippetItem(string id)
+    {
+        if (snippetSource is null) return null;
+        foreach (var match in snippetSource.Query(""))
+            if (string.Equals(match.Item.Id, id, StringComparison.Ordinal)) return match.Item;
         return null;
     }
 
@@ -218,21 +231,21 @@ internal sealed partial class CommandPaletteService
     private CommandItem? RehydrateRegistry(PalettePin pin)
     {
         string raw = pin.Target ?? (pin.Id.StartsWith("registry:", StringComparison.Ordinal) ? pin.Id["registry:".Length..] : "");
-        var item = RegistryRow(raw, pin.Title, pin.Icon);
+        var item = RegistryRow(raw, pin.Title);
         return item is null ? null : WithSavedId(item, pin);
     }
 
     private CommandItem? RehydrateRegistry(string id)
     {
         string raw = id.StartsWith("registry:", StringComparison.Ordinal) ? id["registry:".Length..] : id;
-        return RegistryRow(raw, savedTitle: null, savedIcon: null);
+        return RegistryRow(raw, savedTitle: null);
     }
 
     /// <summary>
     /// An inert Open + Copy row rebuilt from the validated canonical key path. Nothing is read,
     /// written or launched until the user explicitly invokes one of its actions.
     /// </summary>
-    private CommandItem? RegistryRow(string? raw, string? savedTitle, string? savedIcon)
+    private CommandItem? RegistryRow(string? raw, string? savedTitle)
     {
         raw = (raw ?? "").Trim();
         if (!RegistryKeyPath.TryParseCanonical(raw, out var path, out _) || path is null) return null;
@@ -245,7 +258,8 @@ internal sealed partial class CommandPaletteService
         };
         string title = !string.IsNullOrWhiteSpace(savedTitle) ? savedTitle! : path.SubKey.Length == 0 ? path.HiveName :
             path.SubKey[(path.SubKey.LastIndexOf('\\') + 1)..];
-        string icon = string.IsNullOrWhiteSpace(savedIcon) ? "\uE8B7" : savedIcon!;
+        // A registry row never uses a saved/imported icon string (it could name a network path).
+        string icon = "\uE8B7";
         return new("registry:" + canonical.ToUpperInvariant(), title, "Registry key · " + canonical,
             CommandKind.Registry, icon, open, RecordUsage: false, NamedActions: actions.AsReadOnly());
     }

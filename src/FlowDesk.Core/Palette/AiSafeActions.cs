@@ -25,9 +25,35 @@ public static class AiSafeActions
         "write files or paths, make network calls or open URLs, import settings or change arbitrary settings. At most 8 actions. " +
         "Catalogues: " + JsonSerializer.Serialize(catalog) + "\nUser request: " + request;
 
+    /// <summary>
+    /// The safe-action request inside an AI-mode question, or null for an ordinary question. Only explicit
+    /// prefixes start the planner: <c>safe actions </c>, <c>actions </c> and <c>do:</c>. A bare "do " is an
+    /// ordinary question ("Do I need a VPN?") and must get a normal answer.
+    /// </summary>
+    public static string? SafeActionRequest(string? question)
+    {
+        string trimmed = (question ?? "").TrimStart();
+        string? rest = null;
+        foreach (string prefix in new[] { "safe actions ", "actions ", "do:" })
+            if (trimmed.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) { rest = trimmed[prefix.Length..]; break; }
+        rest = rest?.Trim();
+        return string.IsNullOrEmpty(rest) ? null : rest;
+    }
+
+    /// <summary>Removes one code fence that wraps the whole reply (```json ... ```); anything else stays as is.</summary>
+    private static string StripOneFence(string response)
+    {
+        string t = response.Trim();
+        if (!t.StartsWith("```", StringComparison.Ordinal) || !t.EndsWith("```", StringComparison.Ordinal) || t.Length < 6) return response;
+        string inner = t[3..^3];
+        if (inner.StartsWith("json", StringComparison.OrdinalIgnoreCase)) inner = inner[4..];
+        return inner.Contains("```", StringComparison.Ordinal) ? response : inner.Trim();
+    }
+
     public static IReadOnlyList<AiActionDecision> Parse(string response, AiActionCatalog catalog)
     {
         if (response.Length > 65536) return [Refused()];
+        response = StripOneFence(response);
         try
         {
             using var document = JsonDocument.Parse(response, new JsonDocumentOptions { MaxDepth = 16 });

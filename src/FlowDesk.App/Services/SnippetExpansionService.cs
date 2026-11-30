@@ -54,7 +54,9 @@ internal sealed class SnippetExpansionService : IDisposable
                     if (replacement.Length > 16000 || target != ExpansionTarget.Read(keyword + " ") || Buffer.Reader.TryPeek(out _) ||
                         key.Epoch != Buffer.Epoch || !Volatile.Read(ref enabled) || RuntimeAllows?.Invoke() == false ||
                         Environment.TickCount64 - key.Time > 250 || ModifiersDown()) continue;
-                    Inject(keyword.Length + 1, replacement + " ");
+                    // A refused injection (input desktop changed, target closed) skips only this expansion.
+                    try { Inject(keyword.Length + 1, replacement + " "); }
+                    catch (InjectionFailedException) { Notify?.Invoke(InjectionFailedException.Text); }
                     Buffer.Reset(); previous = null;
                     continue;
                 }
@@ -75,9 +77,15 @@ internal sealed class SnippetExpansionService : IDisposable
         }
         // One contiguous input batch, no clipboard mutation or synthetic modifier releases.
         if (SendInput((uint)input.Count, input.ToArray(), Marshal.SizeOf<ClipboardInput>()) != input.Count)
-            throw new InvalidOperationException("Text expansion is unavailable.");
+            throw new InjectionFailedException();
     }
     public void Dispose() { Volatile.Write(ref enabled, false); Buffer.Reset(); stopped.Cancel(); }
+
+    /// <summary>SendInput inserted fewer events than requested: report once, keep the feature on.</summary>
+    private sealed class InjectionFailedException() : Exception(Text)
+    {
+        internal const string Text = "Text expansion could not type into that window.";
+    }
     [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] private static extern uint SendInput(uint count, ClipboardInput[] input, int size);
 }

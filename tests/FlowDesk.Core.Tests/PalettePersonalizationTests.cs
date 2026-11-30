@@ -33,6 +33,41 @@ public sealed class PalettePersonalizationTests
         Assert.All(loaded.Pins, p => Assert.True(p.IsPersistent));
     }
 
+    [Theory]
+    [InlineData("tool:sha256")]
+    [InlineData("color:hex")]
+    [InlineData("emoji:1f600")]
+    public void QueryResultRowsCannotBePinnedOrAliased(string id)
+    {
+        var store = new PalettePersonalizationStore("not-written.json");
+        Assert.False(store.Pin(PalettePin.Capture(Item(id, "Result", CommandKind.Action)), out string? pinError));
+        Assert.False(string.IsNullOrEmpty(pinError));
+        Assert.False(store.SetAlias("res", id, out string? aliasError));
+        Assert.False(string.IsNullOrEmpty(aliasError));
+        Assert.Empty(store.Pins); Assert.Empty(store.Aliases);
+    }
+
+    [Fact] public void SnippetPinsStayPersistent()
+    {
+        var store = new PalettePersonalizationStore("not-written.json");
+        Assert.True(store.Pin(PalettePin.Capture(Item("snippet:abc", "Signature", CommandKind.Action)), out _));
+        Assert.True(store.Pins.Single().IsPersistent);
+    }
+
+    [Fact] public void GhostQueryResultPinsFromOlderVersionsAreDroppedOnLoadAndImport()
+    {
+        string path = StorePath("ghosts");
+        var saved = new PalettePersonalizationData
+        {
+            Pins = [new("tool:sha256", "SHA", "", CommandKind.Action, ""), new("app:good", "Good", "", CommandKind.App, "", @"C:\good.exe")],
+            Aliases = [new("hash", "tool:sha256"), new("g", "app:good")]
+        };
+        File.WriteAllText(path, JsonSerializer.Serialize(saved, JsonStore.Options));
+        var store = new PalettePersonalizationStore(path); store.Load();
+        Assert.Equal(new[] { "app:good" }, store.Pins.Select(p => p.Id));
+        Assert.Equal(new[] { "app:good" }, store.Aliases.Select(a => a.CommandId));
+    }
+
     [Fact] public void InvalidAndDuplicateSavedEntriesAreDropped()
     {
         string path = StorePath("invalid");
@@ -143,6 +178,15 @@ public sealed class PalettePersonalizationTests
         Assert.Equal(PalettePin.DefaultIcon, pin!.Icon);
         Assert.True(PalettePin.TryNormalize(new("app:control", "Control", "", CommandKind.App, "a\0b"), out var control, out _));
         Assert.Equal(PalettePin.DefaultIcon, control!.Icon);
+    }
+
+    [Fact] public void NetworkOrDeviceIconFromAnImportedPinFallsBackToGlyph()
+    {
+        Assert.True(PalettePin.TryNormalize(new(@"registry:HKEY_CURRENT_USER\SOFTWARE", "Software", "", CommandKind.Registry,
+            @"\\attacker\share\icon.exe"), out var pin, out _));
+        Assert.Equal(PalettePin.DefaultIcon, pin!.Icon);
+        Assert.True(PalettePin.TryNormalize(new("app:dev", "Dev", "", CommandKind.App, @"\\.\pipe\x"), out var device, out _));
+        Assert.Equal(PalettePin.DefaultIcon, device!.Icon);
     }
 
     [Fact] public void PinBudgetIsSharedByPersistentAndSessionPins()

@@ -142,7 +142,8 @@ internal sealed class AiSafeActionCommandSource(Func<string, Task> plan) : IMode
 internal sealed class PaletteSnippetSource(
     Func<IReadOnlyList<SnippetDefinition>> snapshot,
     Func<string, Task> paste,
-    Func<string, Task> copy) : ICommandSource
+    Func<string, Task> copy,
+    Action<string>? notify = null) : ICommandSource
 {
     public string Name => "Snippets";
 
@@ -159,7 +160,10 @@ internal sealed class PaletteSnippetSource(
             Func<Task> Run(bool pasteMode) => () =>
             {
                 string? clipboard = raw.Contains("{clipboard}", StringComparison.Ordinal) ? ClipboardTextReader.ReadForSnippet() : null;
-                string text = SnippetExpander.Expand(snippet, DateTimeOffset.Now, clipboard);
+                string text;
+                // Over the expansion bound: say so (same text as keyboard expansion), not "app or file missing".
+                try { text = SnippetExpander.Expand(snippet, DateTimeOffset.Now, clipboard); }
+                catch (InvalidOperationException ex) { notify?.Invoke(ex.Message); return Task.CompletedTask; }
                 return pasteMode ? paste(text) : copy(text);
             };
             var actions = new List<PaletteAction>

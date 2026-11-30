@@ -18,4 +18,29 @@ public static class HookHealth
         lastInput > 0 && lastCallback > 0 &&
         lastInput - lastCallback > GraceMilliseconds &&
         now - lastInput > GraceMilliseconds;
+
+    /// <summary>
+    /// A hook that saw no callback this long while the user kept giving input is treated as removed. Needed
+    /// because Windows reports only the newest input of any kind: with a dead keyboard hook and a live mouse
+    /// hook, mouse input keeps the newest input "seen". A needless reinstall of a silent hook is harmless.
+    /// </summary>
+    public const long StaleMilliseconds = 120_000;
+
+    /// <summary>
+    /// Per-hook decision. Fast rule: settled input that no installed hook saw reinstalls every hook that missed
+    /// it. Slow rule: one hook silent for <see cref="StaleMilliseconds"/> while input continued is reinstalled
+    /// alone, so a dead keyboard hook cannot hide behind a live mouse hook (and the other way round).
+    /// </summary>
+    public static (bool Keyboard, bool Mouse) Decide(long now, long lastInput, long lastKeyboard, long lastMouse,
+        bool hasKeyboard, bool hasMouse)
+    {
+        if (lastInput <= 0 || now - lastInput <= GraceMilliseconds) return (false, false);
+        long newest = Math.Max(hasKeyboard ? lastKeyboard : 0, hasMouse ? lastMouse : 0);
+        if (newest <= 0) return (false, false);
+        bool missedByAll = lastInput - newest > GraceMilliseconds;
+        long limit = missedByAll ? GraceMilliseconds : StaleMilliseconds;
+        bool keyboard = hasKeyboard && lastKeyboard > 0 && lastInput - lastKeyboard > limit;
+        bool mouse = hasMouse && lastMouse > 0 && lastInput - lastMouse > limit;
+        return (keyboard, mouse);
+    }
 }

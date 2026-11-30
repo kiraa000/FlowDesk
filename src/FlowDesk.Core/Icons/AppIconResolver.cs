@@ -17,11 +17,23 @@ public interface IAppIconCatalog
 
 public sealed class AppIconResolver(IAppIconCatalog catalog)
 {
+    /// <summary>
+    /// UNC (\\host, //host, \\?\UNC\) and device (\\.\, \\?\) paths. Probing one for an icon can make Windows
+    /// contact a remote host (sending the user's credentials over SMB) or hang on a sleeping share, so icon
+    /// lookups never touch them; such rows show their glyph.
+    /// </summary>
+    public static bool IsRemoteOrDevicePath(string? path)
+    {
+        string p = (path ?? "").Trim();
+        return p.StartsWith(@"\\", StringComparison.Ordinal) || p.StartsWith("//", StringComparison.Ordinal) ||
+               p.StartsWith(@"\/", StringComparison.Ordinal) || p.StartsWith(@"/\", StringComparison.Ordinal);
+    }
+
     public IEnumerable<AppIconIdentity> Candidates(AppIconRequest request)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var path = request.Path?.Trim();
-        if (!string.IsNullOrEmpty(path) && System.IO.Path.IsPathFullyQualified(path))
+        if (!string.IsNullOrEmpty(path) && System.IO.Path.IsPathFullyQualified(path) && !IsRemoteOrDevicePath(path))
         {
             var file = catalog.File(path);
             if (file is not null && seen.Add(file.Location)) yield return file;

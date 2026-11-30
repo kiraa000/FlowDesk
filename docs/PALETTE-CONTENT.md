@@ -119,7 +119,7 @@ language is rejected before sending.
 Entry points:
 
 - Commands row: `ai safe actions <request>` (e.g. `ai safe actions lower brightness to 40`).
-- AI mode: select **Plan safe actions** for the typed request, or begin with `do ` or `actions ` (e.g. `do mute`).
+- AI mode: select **Plan safe actions** for the typed request, or begin with `do:` or `actions ` (e.g. `do: mute`). A question that starts with a plain "Do ..." gets a normal answer.
 
 The request is planned, never run while planning. The preview lists each action with plain names and
 values; disallowed rows say **Not allowed** and are skipped. A plan runs only once, on a fresh plain Enter;

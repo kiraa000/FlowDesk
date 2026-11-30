@@ -30,7 +30,7 @@ internal sealed partial class CommandPaletteWindow
         if (!IsOpen) return;
         localContentPreview = false;
         if (contentPreview is not null) ClearContentPreview(notifyClosed: true);
-        // "do …"/"actions …" in AI mode become a reviewed action plan, never a text answer.
+        // "do: …"/"actions …"/"safe actions …" in AI mode become a reviewed action plan, never a text answer.
         if (HandleAiSafeRequest is { } handler && await handler(question)) return;
         answerFocusVersion++;
         ClosePreview?.Invoke(); CancelConfirmation(); CloseActions(); query?.Cancel(); generation++;

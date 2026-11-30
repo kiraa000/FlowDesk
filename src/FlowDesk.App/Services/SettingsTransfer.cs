@@ -44,7 +44,10 @@ public static class SettingsTransfer
         "QuickLookEnabled", "ClipboardHistoryEnabled", "PaletteWindowsKey", "PaletteWindowsEnabled", "PaletteFilesEnabled",
         "PaletteEdgeBookmarks", "PaletteChromeBookmarks", "PaletteFirefoxBookmarks", "PaletteCalculatorEnabled", "PaletteSystemEnabled",
         "PaletteWebEnabled", "PaletteWebFallback", "PaletteWebEngine", "PaletteWebTemplate", "HotCornersEnabled", "HotCornerTopLeft",
-        "HotCornerTopRight", "HotCornerBottomLeft", "HotCornerBottomRight", "TerminalProgram"];
+        "HotCornerTopRight", "HotCornerBottomLeft", "HotCornerBottomRight", "TerminalProgram",
+        // Snippets are user content like custom commands. TextExpansionEnabled is NOT here: the keyboard
+        // expansion consent stays per machine, so an import never turns typing replacement on by itself.
+        "Snippets"];
     private static readonly string[] AiAllowed = ["Provider", "BaseUrl", "Model", "ShowFallback",
         "AnthropicModel", "OpenAICompatibleModel", "OpenRouterModel", "DeepSeekModel"];
     private static JsonObject Object<T>(T value) => JsonSerializer.SerializeToNode(value, ExportOptions)!.AsObject();
@@ -258,6 +261,11 @@ public static class SettingsTransfer
                 OpenRouterModel = HasModel("OpenRouterModel", AiProviderKind.OpenRouter) ? importedAi.OpenRouterModel : local.Ai.OpenRouterModel,
                 DeepSeekModel = HasModel("DeepSeekModel", AiProviderKind.DeepSeek) ? importedAi.DeepSeekModel : local.Ai.DeepSeekModel
             };
+            // Snippets: Add keeps every local snippet and skips imported ones whose id or keyword clash; Replace
+            // takes the imported list. An older file without the field leaves local snippets untouched.
+            settings.Snippets = !importedSettings.ContainsKey("Snippets") ? local.Snippets.ToList() :
+                AppSettings.NormalizeSnippets(selection.Replace ? settings.Snippets : local.Snippets.Concat(settings.Snippets ?? []).ToList());
+            settings.TextExpansionEnabled = local.TextExpansionEnabled;
             settings.LaunchTimeoutSeconds = AppSettings.ClampLaunchTimeout(settings.LaunchTimeoutSeconds);
             settings.DisabledShortcuts = new ShortcutPolicy(settings.DisabledShortcuts).DisabledIds.ToList();
             settings.ShortcutOverrides = ResolveShortcuts(importedSettings["ShortcutOverrides"] as JsonObject ?? Object(settings)["ShortcutOverrides"] as JsonObject, settings, warnings);

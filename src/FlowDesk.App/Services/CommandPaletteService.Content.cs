@@ -14,15 +14,19 @@ internal sealed partial class CommandPaletteService
     private string[] emojiRecent = [], emojiPinned = [];
     private bool safePlanReported;
 
+    private PaletteSnippetSource? snippetSource;
+
     private ICommandSource CreateContentSource()
     {
+        snippetSource = new PaletteSnippetSource(
+            () => (services.Settings.Snippets ?? []).Where(snippet => snippet is not null).ToArray(),
+            PasteTextAsync,
+            CopyAsync,
+            message => notify(message));
         var source = new PaletteContentSource([
             new AiTextCommandSource(ShowAiTextPreviewAsync),
             new AiSafeActionCommandSource(request => { PlanSafeActions(request); return Task.CompletedTask; }),
-            new PaletteSnippetSource(
-                () => (services.Settings.Snippets ?? []).Where(snippet => snippet is not null).ToArray(),
-                PasteTextAsync,
-                CopyAsync),
+            snippetSource,
             new OfflineContentSource(new OfflineContentCallbacks(
                 CopyAsync,
                 PasteTextAsync,
@@ -259,16 +263,7 @@ internal sealed partial class CommandPaletteService
 
     private Task<bool> InterceptAiSafeRequestAsync(string question)
     {
-        string trimmed = question.TrimStart();
-        if (trimmed.StartsWith("safe actions ", StringComparison.OrdinalIgnoreCase))
-            trimmed = trimmed["safe actions ".Length..];
-        else if (trimmed.StartsWith("do ", StringComparison.OrdinalIgnoreCase))
-            trimmed = trimmed[3..];
-        else if (trimmed.StartsWith("actions ", StringComparison.OrdinalIgnoreCase))
-            trimmed = trimmed[8..];
-        else return Task.FromResult(false);
-        string request = trimmed.Trim();
-        if (request.Length == 0) return Task.FromResult(false);
+        if (AiSafeActions.SafeActionRequest(question) is not { } request) return Task.FromResult(false);
         PlanSafeActions(request);
         return Task.FromResult(true);
     }

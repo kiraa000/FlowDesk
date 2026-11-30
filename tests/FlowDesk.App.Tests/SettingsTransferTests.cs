@@ -14,6 +14,45 @@ public sealed class SettingsTransferTests
     private static TransferPreview Parse(string text) => SettingsTransfer.Parse(Encoding.UTF8.GetBytes(text));
     private static string Envelope(string sections, int version = 1) =>
         "{\"format\":\"flowdesk-export\",\"version\":" + version + ",\"sections\":" + sections + "}";
+    private static SnippetDefinition Snip(string id, string keyword, string text = "text") => new(id, "Name " + id, keyword, text);
+
+    [Fact] public void SnippetsTravelWithSettingsButTextExpansionConsentStaysLocal()
+    {
+        var source = new AppSettings { Snippets = [Snip("a", "sig"), Snip("b", "addr")], TextExpansionEnabled = true };
+        var preview = Parse(SettingsTransfer.Export(new(), source, new(), "test"));
+        var plan = SettingsTransfer.Merge(new(), new AppSettings { TextExpansionEnabled = false }, preview, new());
+        Assert.Equal(new[] { "sig", "addr" }, plan.Settings.Snippets.Select(s => s.Keyword));
+        Assert.False(plan.Settings.TextExpansionEnabled);
+    }
+
+    [Fact] public void AddMergeKeepsLocalSnippetsAndSkipsClashes()
+    {
+        var source = new AppSettings { Snippets = [Snip("a", "sig", "imported"), Snip("c", "new")] };
+        var local = new AppSettings { Snippets = [Snip("x", "sig", "local")] };
+        var plan = SettingsTransfer.Merge(new(), local, Parse(SettingsTransfer.Export(new(), source, new(), "test")), new());
+        Assert.Equal(new[] { "local", "text" }, plan.Settings.Snippets.Select(s => s.Text));
+        var replaced = SettingsTransfer.Merge(new(), local, Parse(SettingsTransfer.Export(new(), source, new(), "test")), new(Replace: true));
+        Assert.Equal(new[] { "imported", "text" }, replaced.Settings.Snippets.Select(s => s.Text));
+    }
+
+    [Fact] public void OldExportWithoutSnippetsKeepsLocalSnippets()
+    {
+        var json = JsonNode.Parse(SettingsTransfer.Export(new(), new AppSettings(), new(), "test"))!;
+        json["sections"]!["settings"]!.AsObject().Remove("Snippets");
+        var local = new AppSettings { Snippets = [Snip("x", "sig")] };
+        var plan = SettingsTransfer.Merge(new(), local, Parse(json.ToJsonString()), new(Replace: true));
+        Assert.Single(plan.Settings.Snippets);
+    }
+
+    [Fact] public void InvalidImportedSnippetsAreDropped()
+    {
+        var source = new AppSettings { Snippets = [Snip("ok", "fine")] };
+        var json = JsonNode.Parse(SettingsTransfer.Export(new(), source, new(), "test"))!;
+        json["sections"]!["settings"]!["Snippets"]!.AsArray().Add(JsonNode.Parse("""{"Id":"bad","Name":"Bad","Keyword":"has space","Text":"x"}"""));
+        var plan = SettingsTransfer.Merge(new(), new(), Parse(json.ToJsonString()), new());
+        Assert.Equal(new[] { "fine" }, plan.Settings.Snippets.Select(s => s.Keyword));
+    }
+
     [Fact] public void MonitorMetadataIsAdditiveButExplicitNullIsRejected()
     {
         var (data, settings) = Sample();

@@ -6,6 +6,57 @@ namespace FlowDesk.Core.Tests;
 public sealed class HookHealthTests
 {
     private const long Now = 100_000;
+    private const long Late = 1_000_000; // a clock far enough along for the stale window
+
+    [Fact]
+    public void DeadKeyboardHookIsFoundEvenWhenTheMouseHookSawTheLastInput()
+    {
+        // Mouse alive (saw the last input), keyboard silent for longer than the stale window.
+        var decision = HookHealth.Decide(Late, lastInput: Late - 5_000, lastKeyboard: Late - 5_000 - HookHealth.StaleMilliseconds - 1,
+            lastMouse: Late - 5_000, hasKeyboard: true, hasMouse: true);
+        Assert.True(decision.Keyboard);
+        Assert.False(decision.Mouse);
+    }
+
+    [Fact]
+    public void DeadMouseHookIsFoundWhileTheKeyboardHookIsAlive()
+    {
+        var decision = HookHealth.Decide(Late, lastInput: Late - 5_000, lastKeyboard: Late - 5_000,
+            lastMouse: Late - 5_000 - HookHealth.StaleMilliseconds - 1, hasKeyboard: true, hasMouse: true);
+        Assert.False(decision.Keyboard);
+        Assert.True(decision.Mouse);
+    }
+
+    [Fact]
+    public void BothHooksAliveMeansNoReinstall()
+    {
+        var decision = HookHealth.Decide(Late, lastInput: Late - 5_000, lastKeyboard: Late - 6_000, lastMouse: Late - 5_000,
+            hasKeyboard: true, hasMouse: true);
+        Assert.Equal((false, false), decision);
+    }
+
+    [Fact]
+    public void InputMissedByEveryHookReinstallsTheStaleOnesAtOnce()
+    {
+        // Same fast rule as before: settled input that no hook saw.
+        var decision = HookHealth.Decide(Now, lastInput: 90_000, lastKeyboard: 70_000, lastMouse: 75_000, hasKeyboard: true, hasMouse: true);
+        Assert.Equal((true, true), decision);
+    }
+
+    [Fact]
+    public void AHookThatIsNotInstalledIsNeverReinstalledOrCounted()
+    {
+        var decision = HookHealth.Decide(Late, lastInput: Late - 5_000, lastKeyboard: 0, lastMouse: Late - 5_000,
+            hasKeyboard: false, hasMouse: true);
+        Assert.Equal((false, false), decision);
+    }
+
+    [Fact]
+    public void UnsettledInputWaitsForTheNextCheck()
+    {
+        var decision = HookHealth.Decide(Late, lastInput: Late - 500, lastKeyboard: 1, lastMouse: 1, hasKeyboard: true, hasMouse: true);
+        Assert.Equal((false, false), decision);
+    }
 
     [Fact]
     public void SettledInputMissedByTheLastCallbackRequestsReinstall() =>

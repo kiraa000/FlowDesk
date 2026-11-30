@@ -33,15 +33,23 @@ public partial class App : Application
             instance = SingleInstance.TryOwn(folder, activation.Request);
             if (instance is null)
             {
-                try { SingleInstance.ActivateOwner(folder); }
+                bool handedOver = true;
+                try { handedOver = SingleInstance.ActivateOwner(folder); }
                 catch (Exception ex) { crashLog.TryWrite(CrashSource.Activation, ex); }
-                finally { Exit(); }
-                return;
+                // The running copy is closing and ignored the request: wait for it to exit, then start normally.
+                if (!handedOver) instance = SingleInstance.TryOwnAfterOwnerExits(folder, activation.Request, TimeSpan.FromSeconds(10));
+                if (instance is null)
+                {
+                    Exit();
+                    return;
+                }
             }
 
             window = new MainWindow();
             window.Closed += (_, _) =>
             {
+                // Keep the data-folder lock until exit, but let a new launch know this copy will not show again.
+                instance?.StopAcceptingActivations();
                 activation.Dispose();
                 window = null;
             };

@@ -27,6 +27,16 @@ public sealed record PalettePin(
 
     public bool IsPersistent => !SessionOnly && !IsEphemeral(Kind);
 
+    public const string QueryResultMessage = "Tool, colour and emoji results cannot be pinned or given an alias. Emoji have their own Pin action.";
+
+    /// <summary>
+    /// Developer-tool, colour and emoji rows are results of the typed text, not stable commands: nothing can
+    /// rebuild them later, so a pin or alias on one would never resolve (1.3.0 saved such ghosts).
+    /// </summary>
+    public static bool IsQueryResultId(string? id) => id is not null &&
+        (id.StartsWith("tool:", StringComparison.Ordinal) || id.StartsWith("color:", StringComparison.Ordinal) ||
+         id.StartsWith("emoji:", StringComparison.Ordinal));
+
     /// <summary>Captures only display/identity data; handles and clipboard text are never copied into a target.</summary>
     public static PalettePin Capture(CommandItem item, string? target = null)
     {
@@ -46,6 +56,7 @@ public sealed record PalettePin(
         if (source is null) { error = "The pin is empty."; return false; }
         if (!Enum.IsDefined(source.Kind)) { error = "The pin has an unknown result type."; return false; }
         if (!Text(source.Id, MaxIdLength, required: true, out string id)) { error = "The pin has no stable id."; return false; }
+        if (IsQueryResultId(id)) { error = QueryResultMessage; return false; }
         if (!Text(source.Title, MaxTitleLength, required: true, out string title)) { error = "The pin has no title."; return false; }
         if (!Text(source.Subtitle, MaxSubtitleLength, required: false, out string subtitle)) { error = "The pin subtitle is too long."; return false; }
         if (!Text(source.Synonyms, MaxSynonymsLength, required: false, out string synonyms)) { error = "The pin search terms are too long."; return false; }
@@ -67,6 +78,8 @@ public sealed record PalettePin(
         string raw = (value ?? "").Trim();
         if (raw.Length == 0) return DefaultIcon;
         foreach (char c in raw) if (char.IsControl(c)) return DefaultIcon;
+        // An imported pin must never point the icon loader at a network share or device.
+        if (FlowDesk.Core.Icons.AppIconResolver.IsRemoteOrDevicePath(raw)) return DefaultIcon;
         return raw.Length <= MaxIconLength ? raw : DefaultIcon;
     }
 
@@ -97,6 +110,7 @@ public sealed record PaletteAlias(string Alias, string CommandId)
         string cleanId = (commandId ?? "").Trim();
         if (cleanId.Length == 0) { error = "Choose a command for the alias."; return false; }
         if (cleanId.Length > MaxCommandIdLength) { error = "The command id is too long."; return false; }
+        if (PalettePin.IsQueryResultId(cleanId)) { error = PalettePin.QueryResultMessage; return false; }
         foreach (char c in cleanId) if (char.IsControl(c)) { error = "The command id is invalid."; return false; }
         result = new(cleanAlias, cleanId);
         return true;
@@ -130,6 +144,7 @@ public sealed class PalettePersonalizationData
         }
         foreach (var raw in source.Pins ?? [])
         {
+            if (PalettePin.IsQueryResultId(raw?.Id?.Trim())) continue; // ghost from 1.3.0: drop, never fail an import
             if (!PalettePin.TryNormalize(raw, out var normalized, out string? error))
             {
                 if (rejectInvalid) throw new JsonException(error ?? "Invalid pin.");
@@ -143,6 +158,7 @@ public sealed class PalettePersonalizationData
         }
         foreach (var raw in source.Aliases ?? [])
         {
+            if (PalettePin.IsQueryResultId(raw?.CommandId?.Trim())) continue;
             if (!PaletteAlias.TryNormalize(raw?.Alias, raw?.CommandId, out var normalized, out string? error))
             {
                 if (rejectInvalid) throw new JsonException(error ?? "Invalid alias.");

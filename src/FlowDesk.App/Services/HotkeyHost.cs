@@ -149,7 +149,8 @@ public sealed class HotkeyHost : IDisposable
     private nint _hwnd;
     private nint _hook;
     private nint _keyboardHook;
-    private long _lastHookCallbackTick; // written by both hook callbacks; read by the watchdog
+    private long _lastKeyboardCallbackTick; // written by the keyboard hook callback; read by the watchdog
+    private long _lastMouseCallbackTick;    // written by the mouse hook callback; read by the watchdog
     private bool _sessionNotificationsRegistered;
     private int _stopping;
 
@@ -389,10 +390,11 @@ public sealed class HotkeyHost : IDisposable
         if (Volatile.Read(ref _stopping) != 0) return;
         long now = Environment.TickCount64;
         long lastInput = LastInputTick(now);
-        if (!HookHealth.ShouldReinstall(now, lastInput, Volatile.Read(ref _lastHookCallbackTick))) return;
-        if (_hook != 0) ReinstallMouseHook();
-        if (_keyboardHook != 0) ReinstallKeyboardHook();
-        Volatile.Write(ref _lastHookCallbackTick, now);
+        // Per hook: a dead keyboard hook must not hide behind a live mouse hook (or the other way round).
+        var (keyboard, mouse) = HookHealth.Decide(now, lastInput, Volatile.Read(ref _lastKeyboardCallbackTick),
+            Volatile.Read(ref _lastMouseCallbackTick), _keyboardHook != 0, _hook != 0);
+        if (mouse) { ReinstallMouseHook(); Volatile.Write(ref _lastMouseCallbackTick, now); }
+        if (keyboard) { ReinstallKeyboardHook(); Volatile.Write(ref _lastKeyboardCallbackTick, now); }
     }
 
     private void ReinstallMouseHook()
@@ -513,7 +515,8 @@ public sealed class HotkeyHost : IDisposable
             RegisterBindings();
             ConfigureResizeDragHook();
             // Watchdog baseline: any input after this moment must reach a hook callback.
-            Volatile.Write(ref _lastHookCallbackTick, Environment.TickCount64);
+            Volatile.Write(ref _lastKeyboardCallbackTick, Environment.TickCount64);
+            Volatile.Write(ref _lastMouseCallbackTick, Environment.TickCount64);
             HotkeyNativeMethods.SetTimer(_hwnd, HookHealthTimerId, HookHealthIntervalMilliseconds, 0);
             _ready.TrySetResult(true);
 
@@ -676,7 +679,7 @@ public sealed class HotkeyHost : IDisposable
 
     private nint MouseHookProc(int nCode, nint wParam, nint lParam)
     {
-        Volatile.Write(ref _lastHookCallbackTick, Environment.TickCount64);
+        Volatile.Write(ref _lastMouseCallbackTick, Environment.TickCount64);
         if (Volatile.Read(ref _gameMode))
         {
             if (nCode >= 0 && _paletteWindowsKey)
@@ -751,7 +754,7 @@ public sealed class HotkeyHost : IDisposable
 
     private nint KeyboardHookProc(int nCode, nint wParam, nint lParam)
     {
-        Volatile.Write(ref _lastHookCallbackTick, Environment.TickCount64);
+        Volatile.Write(ref _lastKeyboardCallbackTick, Environment.TickCount64);
         bool swallow = false;
         try
         {

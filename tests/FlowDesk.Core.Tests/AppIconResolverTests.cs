@@ -39,6 +39,30 @@ public sealed class AppIconResolverTests
 
     private static AppIconIdentity Id(string location, string version = "v") => new(location, version);
 
+    [Theory]
+    [InlineData(@"\\attacker\share\icon.exe")]
+    [InlineData(@"//attacker/share/icon.exe")]
+    [InlineData(@"\\?\UNC\attacker\share\icon.exe")]
+    [InlineData(@"\\.\pipe\icon")]
+    [InlineData(@"\\?\C:\apps\demo.exe")]
+    public void Network_and_device_paths_are_never_probed(string path)
+    {
+        var catalog = new FakeCatalog { FileResult = p => Id(p, "file") };
+        var candidates = new AppIconResolver(catalog).Candidates(new AppIconRequest(path)).ToList();
+
+        Assert.DoesNotContain(catalog.Calls, c => c.StartsWith("file:", StringComparison.Ordinal));
+        Assert.DoesNotContain(candidates, c => c.Location == path);
+        Assert.True(AppIconResolver.IsRemoteOrDevicePath(path));
+    }
+
+    [Fact]
+    public void Local_drive_and_shell_paths_are_not_remote()
+    {
+        Assert.False(AppIconResolver.IsRemoteOrDevicePath(@"C:\apps\demo.exe"));
+        Assert.False(AppIconResolver.IsRemoteOrDevicePath(@"shell:AppsFolder\Pkg!App"));
+        Assert.False(AppIconResolver.IsRemoteOrDevicePath("demo.exe"));
+    }
+
     [Fact]
     public void Candidates_follow_full_path_then_shortcuts_then_app_paths_then_aumid()
     {

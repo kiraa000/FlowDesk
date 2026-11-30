@@ -137,7 +137,7 @@ public sealed class AppSettings
     /// Keeps only usable snippets: null fields normalized, duplicate ids and keywords (case-insensitive)
     /// dropped, and the retained list capped so a damaged file cannot grow it without bound.
     /// </summary>
-    private static List<SnippetDefinition> NormalizeSnippets(List<SnippetDefinition>? source)
+    internal static List<SnippetDefinition> NormalizeSnippets(List<SnippetDefinition>? source)
     {
         var result = new List<SnippetDefinition>(Math.Min(source?.Count ?? 0, SnippetRules.MaxSnippets));
         if (source is null) return result;

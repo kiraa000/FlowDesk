@@ -23,6 +23,31 @@ public sealed class PalettePrivacyHardeningTests
     }
 
     [Fact]
+    public void OversizedSnippetExpansionInThePaletteReportsItsOwnMessage()
+    {
+        string sources = Source("Services", "PaletteV3Sources.cs");
+        string run = Slice(sources, "Func<Task> Run(bool pasteMode)", "var actions");
+        Assert.Contains("catch (InvalidOperationException ex) { notify?.Invoke(ex.Message); return Task.CompletedTask; }", run);
+        Assert.Contains("message => notify(message)", Source("Services", "CommandPaletteService.Content.cs"));
+    }
+
+    [Fact]
+    public void EveryFlowDeskClipboardWriteSetsTheExclusionMarkerFirst()
+    {
+        string service = Source("Services", "ClipboardHistoryService.cs").Replace("\r\n", "\n");
+        foreach (string method in new[] { "public void Copy(string text)", "public void CopyFile(string path)" })
+        {
+            string body = Slice(service, method, "\n    }\n");
+            int marker = body.IndexOf("SetClipboardData(exclude, marker)", StringComparison.Ordinal);
+            int empty = body.IndexOf("EmptyClipboard()", StringComparison.Ordinal);
+            Assert.True(marker > empty && empty >= 0, method + " must empty the clipboard, then set the exclusion marker");
+        }
+        int fileMarker = service.IndexOf("SetClipboardData(exclude, marker)", service.IndexOf("public void CopyFile", StringComparison.Ordinal), StringComparison.Ordinal);
+        int fileData = service.IndexOf("SetClipboardData(15, value)", service.IndexOf("public void CopyFile", StringComparison.Ordinal), StringComparison.Ordinal);
+        Assert.True(fileMarker >= 0 && fileMarker < fileData, "CopyFile sets the exclusion marker before CF_HDROP");
+    }
+
+    [Fact]
     public void ExplicitReadIsUngatedButAutomaticExpansionHonoursPrivacyBeforeAndAfterRendering()
     {
         string reader = Source("Services", "ClipboardTextReader.cs");
@@ -143,6 +168,13 @@ public sealed class PalettePrivacyHardeningTests
         Assert.Single(Regex.Matches(read, @"Volatile\.Write\(ref enabled, false\)"));
         Assert.Contains("catch (Exception) { Volatile.Write(ref enabled, false); Buffer.Reset(); }", read);
         Assert.DoesNotContain("catch (InvalidOperationException) { Volatile.Write(ref enabled, false)", read);
+
+        // A refused SendInput skips one expansion with a notice; it never reaches the fail-closed catch.
+        int inject = read.IndexOf("Inject(keyword.Length + 1", StringComparison.Ordinal);
+        int injectCatch = read.IndexOf("catch (InjectionFailedException) { Notify?.Invoke(InjectionFailedException.Text); }", StringComparison.Ordinal);
+        Assert.True(inject >= 0 && injectCatch > inject, "injection failure must be caught right after Inject");
+        Assert.Contains("throw new InjectionFailedException();", service);
+        Assert.DoesNotContain("Text expansion is unavailable.", service);
     }
 
     [Fact]

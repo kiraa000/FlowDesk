@@ -201,7 +201,7 @@ internal sealed class ClipboardHistoryService : IDisposable
     {
         // CF_HDROP: DROPFILES header followed by a double-NUL terminated UTF-16 file list.
         byte[] names = System.Text.Encoding.Unicode.GetBytes(path + "\0\0");
-        nint value = GlobalAlloc(0x42, (nuint)(20 + names.Length));
+        nint value = GlobalAlloc(0x42, (nuint)(20 + names.Length)), marker = 0;
         if (value == 0) throw new InvalidOperationException("Clipboard unavailable.");
         try
         {
@@ -209,20 +209,28 @@ internal sealed class ClipboardHistoryService : IDisposable
             if (p == 0) throw new InvalidOperationException("Clipboard unavailable.");
             try { Marshal.WriteInt32(p, 20); Marshal.WriteInt32(p, 16, 1); Marshal.Copy(names, 0, p + 20, names.Length); }
             finally { GlobalUnlock(value); }
+            // Same privacy marker as every other FlowDesk write: Windows/cloud clipboard history skips it.
+            marker = GlobalAlloc(0x42, 4);
+            if (marker == 0) throw new InvalidOperationException("Clipboard unavailable.");
+            nint m = GlobalLock(marker);
+            if (m == 0) throw new InvalidOperationException("Clipboard unavailable.");
+            Marshal.WriteInt32(m, 1); GlobalUnlock(marker);
             writing = true;
             try
             {
                 if (!OpenClipboard(hwnd)) throw new InvalidOperationException("Clipboard busy.");
                 try
                 {
-                    if (!EmptyClipboard() || SetClipboardData(15, value) == 0) throw new InvalidOperationException("Clipboard unavailable.");
+                    if (!EmptyClipboard() || SetClipboardData(exclude, marker) == 0) throw new InvalidOperationException("Clipboard unavailable.");
+                    marker = 0;
+                    if (SetClipboardData(15, value) == 0) throw new InvalidOperationException("Clipboard unavailable.");
                     value = 0; ownSequence = GetClipboardSequenceNumber();
                 }
                 finally { CloseClipboard(); }
             }
             finally { writing = false; }
         }
-        finally { if (value != 0) GlobalFree(value); }
+        finally { if (value != 0) GlobalFree(value); if (marker != 0) GlobalFree(marker); }
     }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint DragQueryFileW(nint drop, uint index, System.Text.StringBuilder? path, uint length);
     public void Dispose() { SetEnabled(false); History.SetEnabled(false); }

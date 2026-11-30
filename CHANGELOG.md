@@ -4,6 +4,24 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-11-29
+
+### Security
+- Icons never come from network or device paths. An imported pin could name an icon on a remote share, and showing it made Windows contact that host.
+
+### Fixed
+- AI questions that start with "Do ..." get a normal answer again. Safe actions now start with `do:`, `actions` or `safe actions`.
+- If Windows removes only the keyboard (or only the mouse) hook, FlowDesk notices and reinstalls it, so shortcuts and text expansion come back.
+- Pinned snippets show and work again. Tool, colour and emoji results can no longer be pinned or given an alias, and ghost pins saved by 1.3.0 are removed.
+- One failed text expansion no longer turns text expansion off until restart; FlowDesk shows a short notice instead.
+- FlowDesk starts even when its lock file cannot be created, instead of exiting with no window.
+- Starting FlowDesk while it is closing now opens it once the old copy has exited, instead of doing nothing.
+- A snippet whose {clipboard} text is too long shows the right message instead of "app or file missing".
+- Settings export and import include snippets. Text expansion stays off until you turn it on on each PC.
+- `sha256 hash hello` (and the other "<algorithm> hash" forms) hashes "hello", not "hash hello".
+- "Copy file" is kept out of Windows clipboard history, like every other FlowDesk copy.
+- An AI plan wrapped in a code block is accepted.
+
 ## [1.3.0] - 2026-11-29
 
 ### New
@@ -80,6 +98,7 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 - If an unreadable data/settings file cannot be safely set aside, saving is disabled for that run with a warning rather than overwriting it.
 - Imported workspace items with network/UNC or reparse-point paths are skipped with a warning.
 
+[1.3.1]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.3.1
 [1.3.0]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.3.0
 [1.2.1]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.2.1
 [1.2.0]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.2.0

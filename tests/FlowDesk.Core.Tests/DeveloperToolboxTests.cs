@@ -191,6 +191,16 @@ public sealed class DeveloperToolboxTests
     [InlineData("hash sha256 abc", "sha256", "abc")]
     [InlineData("sha-1 abc", "sha1", "abc")]
     [InlineData("date to unix 2026-11-23T10:00:00Z", "iso-to-unix", "2026-11-23T10:00:00Z")]
+    [InlineData("md5 hash hello", "md5", "hello")]
+    [InlineData("hash md5 hello", "md5", "hello")]
+    [InlineData("sha1 hash hello", "sha1", "hello")]
+    [InlineData("sha-1 hash hello", "sha1", "hello")]
+    [InlineData("hash sha1 hello", "sha1", "hello")]
+    [InlineData("hash sha-1 hello", "sha1", "hello")]
+    [InlineData("sha256 hash hello", "sha256", "hello")]
+    [InlineData("sha-256 hash hello", "sha256", "hello")]
+    [InlineData("hash sha256 hello", "sha256", "hello")]
+    [InlineData("hash sha-256 hello", "sha256", "hello")]
     public void ExplicitPrefixesSelectTheToolAndArgument(string query, string id, string argument)
     {
         var match = DeveloperToolbox.Match(query);

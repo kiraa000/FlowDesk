@@ -16,6 +16,46 @@ public sealed class AiSafeActionTests
     private const string TwoValidActions =
         """{"actions":[{"name":"volume","value":"40"},{"name":"mute","value":"on"}]}""";
 
+    [Theory]
+    [InlineData("Do I need a VPN?")]
+    [InlineData("do you know a good recipe")]
+    [InlineData("don't explain, just answer")]
+    [InlineData("actionscript question")]
+    public void OrdinaryQuestionsAreNotSafeActionRequests(string question)
+        => Assert.Null(AiSafeActions.SafeActionRequest(question));
+
+    [Theory]
+    [InlineData("do: mute", "mute")]
+    [InlineData("  DO:   volume 40 ", "volume 40")]
+    [InlineData("actions mute", "mute")]
+    [InlineData("safe actions open Notepad", "open Notepad")]
+    public void ExplicitPrefixesStartTheSafeActionPlanner(string question, string request)
+        => Assert.Equal(request, AiSafeActions.SafeActionRequest(question));
+
+    [Theory]
+    [InlineData("do:")]
+    [InlineData("actions   ")]
+    public void EmptyPrefixedRequestIsNotARequest(string question)
+        => Assert.Null(AiSafeActions.SafeActionRequest(question));
+
+    [Theory]
+    [InlineData("```json\n" + TwoValidActions + "\n```")]
+    [InlineData("```\n" + TwoValidActions + "\n```\n")]
+    [InlineData("  ```JSON " + TwoValidActions + "```  ")]
+    public void OneSurroundingCodeFenceIsAccepted(string response)
+    {
+        var decisions = AiSafeActions.Parse(response, Catalog);
+        Assert.Equal(2, decisions.Count);
+        Assert.All(decisions, d => Assert.True(d.Allowed));
+    }
+
+    [Fact]
+    public void TextAroundAFenceIsStillRefused()
+    {
+        var decisions = AiSafeActions.Parse("Sure! ```json\n" + TwoValidActions + "\n```", Catalog);
+        Assert.All(decisions, d => Assert.False(d.Allowed));
+    }
+
     [Fact]
     public void PromptNamesEveryForbiddenActionFamily()
     {
