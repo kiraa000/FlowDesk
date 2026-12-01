@@ -58,9 +58,9 @@ public sealed partial class AiSettingsPanel : UserControl
         ShowDraft(); UpdateSearchWebVisibility(); KeyBox.Password = ""; ErrorText.Text = "";
         RefreshKeyStatus();
     }
-    // DeepSeek is the only provider with a documented web search, so the card only exists for it.
+    // The card exists only for providers with a hosted web search (the caption names the limits).
     private void UpdateSearchWebVisibility() =>
-        SearchWebGroup.Visibility = (ProviderFor(ProviderBox.SelectedItem) ?? draft.Provider) == AiProviderKind.DeepSeek
+        SearchWebGroup.Visibility = AiRules.OffersWebSearch(ProviderFor(ProviderBox.SelectedItem) ?? draft.Provider)
             ? Visibility.Visible : Visibility.Collapsed;
     private AiOptions Options => draft with
     {

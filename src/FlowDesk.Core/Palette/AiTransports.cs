@@ -25,24 +25,56 @@ public static class AiRequestBuilder
         }
         kept.Reverse(); return kept;
     }
-    public static MessageCreateParams Anthropic(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null) => new()
+    /// <summary>Web search answers allow up to five searches; Claude decides how many it needs.</summary>
+    internal const int MaxSearches = 5;
+    public static MessageCreateParams Anthropic(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null,
+        bool webSearch = false, DateTimeOffset? today = null)
     {
-        Model = options.Model, MaxTokens = 2048, System = AiRules.SystemPrompt,
-        OutputConfig = new OutputConfig { Effort = Effort.Low },
-        Messages = History(question, history).SelectMany(t => new MessageParam[]
-        { new UserMessageParam { Content = t.Question }, new AssistantMessageParam { Content = t.Answer } })
-            .Append(new UserMessageParam { Content = question }).ToArray()
-    };
-    /// <summary>DeepSeek server tools. Only ordinary answers ask for them; no options and no tool_choice.</summary>
+        var messages = History(question, history).SelectMany(t => new MessageParam[]
+            { new UserMessageParam { Content = t.Question }, new AssistantMessageParam { Content = t.Answer } })
+            .Append(new UserMessageParam { Content = question }).ToArray();
+        if (!webSearch)
+            return new()
+            {
+                Model = options.Model, MaxTokens = 2048, System = AiRules.SystemPrompt,
+                OutputConfig = new OutputConfig { Effort = Effort.Low }, Messages = messages
+            };
+        // Searching answers get more room: result pages and citations are part of the output budget.
+        ToolUnion tool = AiRules.AnthropicDynamicSearch(options.Model)
+            ? new ToolUnion(new WebSearchTool20260209 { MaxUses = MaxSearches })
+            : new ToolUnion(new WebSearchTool20250305 { MaxUses = MaxSearches });
+        return new()
+        {
+            Model = options.Model, MaxTokens = 4096, System = DatedSystemPrompt(today),
+            OutputConfig = new OutputConfig { Effort = Effort.Low }, Messages = messages, Tools = [tool]
+        };
+    }
+    /// <summary>
+    /// Server-side web search for an ordinary answer, when the setting is on and the provider, endpoint and model
+    /// support it (<see cref="AiRules.SearchesWeb"/>). Safe actions and text actions never search.
+    /// </summary>
     public static bool UsesWebSearch(AiOptions options, bool ordinaryAnswer) =>
-        ordinaryAnswer && options.Provider == AiProviderKind.DeepSeek && options.SearchWeb;
+        ordinaryAnswer && options.SearchWeb && AiRules.SearchesWeb(options);
+    /// <summary>True when the search goes through OpenAI's Responses API instead of Chat Completions.</summary>
+    public static bool UsesResponsesApi(AiOptions options, bool webSearch) =>
+        webSearch && options.Provider == AiProviderKind.OpenAICompatible && AiRules.IsOpenAIApi(options.BaseUrl);
+    // Search answers are dated locally so the model does not fall back to its training cutoff.
+    private static string DatedSystemPrompt(DateTimeOffset? today) =>
+        AiRules.SystemPrompt + " Today is " + (today ?? DateTimeOffset.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".";
+    /// <summary>OpenAI Responses API request with the hosted web_search tool (streamed, never stored).</summary>
+    public static string OpenAIResponses(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null,
+        DateTimeOffset? today = null) => JsonSerializer.Serialize(new
+    {
+        model = options.Model, stream = true, store = false, max_output_tokens = 4096,
+        instructions = DatedSystemPrompt(today),
+        input = History(question, history).SelectMany(t => new[] { new { role = "user", content = t.Question }, new { role = "assistant", content = t.Answer } })
+            .Append(new { role = "user", content = question }),
+        tools = new[] { new { type = "web_search" } }
+    });
     public static string OpenAI(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null,
         bool webSearch = false, DateTimeOffset? today = null)
     {
-        // Search answers are dated locally so the model does not fall back to its training cutoff.
-        string system = webSearch
-            ? AiRules.SystemPrompt + " Today is " + (today ?? DateTimeOffset.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "."
-            : AiRules.SystemPrompt;
+        string system = webSearch ? DatedSystemPrompt(today) : AiRules.SystemPrompt;
         string json = JsonSerializer.Serialize(new
         {
             model = options.Model, stream = true, max_tokens = 2048,
@@ -127,6 +159,89 @@ public static class AiRequestBuilder
         }
         catch (JsonException) { throw new AiAnswerException("The provider returned an invalid stream."); }
     }
+    /// <summary>
+    /// One OpenAI Responses API stream event. Answer text, a short status while web_search_call runs, and
+    /// url_citation annotations collected into <paramref name="sources"/> (shown once, after the answer).
+    /// Reasoning and tool details never reach the UI; provider error text is never surfaced.
+    /// </summary>
+    public static IReadOnlyList<AiChunk> ParseOpenAIResponses(string data, List<(string? Url, string? Title)> sources)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(data); var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) throw new JsonException();
+            string type = root.TryGetProperty("type", out var typeValue) && typeValue.ValueKind == JsonValueKind.String
+                ? typeValue.GetString() ?? "" : "";
+            switch (type)
+            {
+                case "response.output_text.delta":
+                    return root.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.String
+                        ? [new(delta.GetString() ?? "")] : [];
+                case "response.web_search_call.in_progress":
+                case "response.web_search_call.searching":
+                    return [new("", AiRules.WebSearchStatus)];
+                case "response.web_search_call.completed":
+                    return [new("", "")];
+                case "response.output_text.annotation.added":
+                    if (root.TryGetProperty("annotation", out var annotation)) AddCitation(annotation, sources);
+                    return [];
+                case "response.completed":
+                    // Fallback: some streams carry citations only on the final response object.
+                    if (sources.Count == 0 && root.TryGetProperty("response", out var done)) CollectCitations(done, sources);
+                    return [];
+                case "response.incomplete":
+                {
+                    string reason = root.TryGetProperty("response", out var response) &&
+                        response.ValueKind == JsonValueKind.Object &&
+                        response.TryGetProperty("incomplete_details", out var details) && details.ValueKind == JsonValueKind.Object &&
+                        details.TryGetProperty("reason", out var reasonValue) && reasonValue.ValueKind == JsonValueKind.String
+                            ? reasonValue.GetString() ?? "" : "";
+                    if (sources.Count == 0 && root.TryGetProperty("response", out var partial)) CollectCitations(partial, sources);
+                    return reason switch
+                    {
+                        "max_output_tokens" => [new("\n\nThe answer reached its length limit.")],
+                        "content_filter" => [new("\n\nThe provider declined to answer this question.")],
+                        _ => []
+                    };
+                }
+                case "response.failed":
+                    throw StatusError(root.TryGetProperty("response", out var failed) && failed.ValueKind == JsonValueKind.Object &&
+                        failed.TryGetProperty("error", out var failure) && failure.ValueKind == JsonValueKind.Object &&
+                        failure.TryGetProperty("code", out var failCode) && failCode.ValueKind == JsonValueKind.String &&
+                        failCode.GetString() == "rate_limit_exceeded" ? 429 : 500);
+                case "error":
+                    throw StatusError(root.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String &&
+                        code.GetString() is "rate_limit_exceeded" or "insufficient_quota" ? 429 : 400);
+                default:
+                    return [];
+            }
+        }
+        catch (JsonException) { throw new AiAnswerException("The provider returned an invalid stream."); }
+    }
+    private static void AddCitation(JsonElement annotation, List<(string? Url, string? Title)> sources)
+    {
+        if (annotation.ValueKind != JsonValueKind.Object ||
+            !annotation.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String ||
+            type.GetString() != "url_citation" ||
+            !annotation.TryGetProperty("url", out var url) || url.ValueKind != JsonValueKind.String) return;
+        string? title = annotation.TryGetProperty("title", out var titleValue) && titleValue.ValueKind == JsonValueKind.String
+            ? titleValue.GetString() : null;
+        sources.Add((url.GetString(), title));
+    }
+    private static void CollectCitations(JsonElement response, List<(string? Url, string? Title)> sources)
+    {
+        if (response.ValueKind != JsonValueKind.Object ||
+            !response.TryGetProperty("output", out var output) || output.ValueKind != JsonValueKind.Array) return;
+        foreach (var item in output.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object ||
+                !item.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) continue;
+            foreach (var part in content.EnumerateArray())
+                if (part.ValueKind == JsonValueKind.Object &&
+                    part.TryGetProperty("annotations", out var annotations) && annotations.ValueKind == JsonValueKind.Array)
+                    foreach (var annotation in annotations.EnumerateArray()) AddCitation(annotation, sources);
+        }
+    }
     private static string? ServerToolEvent(JsonElement container)
     {
         if (container.ValueKind != JsonValueKind.Object ||
@@ -208,18 +323,22 @@ public static class AiRequestBuilder
         }
         return SourceBlock(links);
     }
-    private static string? SourceBlock(IEnumerable<JsonElement> links)
+    private static string? SourceBlock(IEnumerable<JsonElement> links) => SourceBlock(links.Select(link =>
+    {
+        if (link.ValueKind != JsonValueKind.Object ||
+            !link.TryGetProperty("url", out var urlValue) || urlValue.ValueKind != JsonValueKind.String) return (null, null);
+        string? title = link.TryGetProperty("title", out var titleValue) && titleValue.ValueKind == JsonValueKind.String
+            ? titleValue.GetString() : null;
+        return ((string?)urlValue.GetString(), title);
+    }));
+    /// <summary>The same Sources block from plain (url, title) pairs (Anthropic citations, OpenAI annotations).</summary>
+    internal static string? SourceBlock(IEnumerable<(string? Url, string? Title)> links)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal); var lines = new List<string>();
-        foreach (var link in links)
+        foreach (var (url, title) in links)
         {
             if (lines.Count >= 5) break;
-            if (link.ValueKind != JsonValueKind.Object ||
-                !link.TryGetProperty("url", out var urlValue) || urlValue.ValueKind != JsonValueKind.String) continue;
-            string? url = urlValue.GetString();
             if (string.IsNullOrEmpty(url) || !AiMarkdown.SafeLink(url) || !seen.Add(url)) continue;
-            string? title = link.TryGetProperty("title", out var titleValue) && titleValue.ValueKind == JsonValueKind.String
-                ? titleValue.GetString() : null;
             // ")" and spaces would end the Markdown link early, so they are escaped as in any URL.
             lines.Add("- [" + SourceTitle(title, url) + "](" + url.Replace(" ", "%20").Replace("(", "%28").Replace(")", "%29") + ")");
         }
@@ -261,7 +380,7 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
     private static readonly HttpClient SharedHttpSearch = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
     private const int AnswerSeconds = 60, SearchSeconds = 120;
     internal static TimeSpan RequestTimeout(bool webSearch) => TimeSpan.FromSeconds(webSearch ? SearchSeconds : AnswerSeconds);
-    /// <summary>True only for an ordinary DeepSeek answer with the setting on; never for safe or text actions.</summary>
+    /// <summary>True only for an ordinary answer with the setting on and a provider that can search; never for safe or text actions.</summary>
     public bool UsesWebSearch => AiRequestBuilder.UsesWebSearch(options, webSearch);
     // One stable id per app run. Never derived from the key or any user data.
     private static readonly string OpenCodeSession = Guid.NewGuid().ToString("D");
@@ -286,7 +405,9 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
         if (diagnostics is not null) AiStreamDiagnostics.WriteRequest(diagnostics, options.Provider, UsesWebSearch);
         // Catch transport failures at MoveNext, so no SDK exception (which might contain headers)
         // can escape to a caller, logger or crash reporter. Never retain an inner exception.
-        var source = options.Provider == AiProviderKind.Anthropic ? AnthropicStream(question, history, key, token) : OpenAIStream(question, history, key, token, diagnostics);
+        var source = options.Provider == AiProviderKind.Anthropic ? AnthropicStream(question, history, key, token)
+            : AiRequestBuilder.UsesResponsesApi(options, UsesWebSearch) ? ResponsesStream(question, history, key, token)
+            : OpenAIStream(question, history, key, token, diagnostics);
         await using var iterator = source.GetAsyncEnumerator(token);
         while (true)
         {
@@ -302,16 +423,57 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
     private async IAsyncEnumerable<AiChunk> AnthropicStream(string question, IReadOnlyList<AiTurn> history, string key, [EnumeratorCancellation] CancellationToken token)
     {
         using var sdkHttp = new HttpClient(new ForwardHttp(http ?? SharedHttp)) { Timeout = Timeout.InfiniteTimeSpan };
-        using var client = new AnthropicClient { ApiKey = key, MaxRetries = 0, BaseUrl = "https://api.anthropic.com", HttpClient = sdkHttp, Timeout = TimeSpan.FromSeconds(60), OpenTelemetry = false };
-        await foreach (var item in client.Messages.CreateStreaming(AiRequestBuilder.Anthropic(options, question, history), cancellationToken: token))
+        bool search = UsesWebSearch;
+        using var client = new AnthropicClient { ApiKey = key, MaxRetries = 0, BaseUrl = "https://api.anthropic.com", HttpClient = sdkHttp, Timeout = RequestTimeout(search), OpenTelemetry = false };
+        DateTimeOffset? today = search ? clock?.Invoke() : null;
+        // Cited pages first (in answer order), then the search results as a fallback when nothing was cited.
+        var cited = new List<(string? Url, string? Title)>();
+        var results = new List<(string? Url, string? Title)>();
+        await foreach (var item in client.Messages.CreateStreaming(AiRequestBuilder.Anthropic(options, question, history, search, today), cancellationToken: token))
         {
-            if (item.TryPickContentBlockDelta(out var delta) && delta.Delta.TryPickText(out var text)) yield return new(text.Text);
+            if (item.TryPickContentBlockStart(out var start))
+            {
+                // A server_tool_use block starts a search; its result block ends it. Neither carries answer text.
+                if (start.ContentBlock.TryPickServerToolUse(out _)) yield return new("", AiRules.WebSearchStatus);
+                else if (start.ContentBlock.TryPickWebSearchToolResult(out var result))
+                {
+                    if (result.Content.TryPickWebSearchResultBlocks(out var found))
+                        foreach (var page in found) results.Add((page.Url, page.Title));
+                    yield return new("", "");
+                }
+            }
+            if (item.TryPickContentBlockDelta(out var delta))
+            {
+                if (delta.Delta.TryPickText(out var text)) yield return new(text.Text);
+                else if (delta.Delta.TryPickCitations(out var citation) &&
+                    citation.Citation.TryPickCitationsWebSearchResultLocation(out var location))
+                    cited.Add((location.Url, location.Title));
+            }
             if (item.TryPickDelta(out var messageDelta))
             {
                 string stop = messageDelta.Delta.StopReason?.ToString() ?? "";
                 if (AiRules.StopNote(stop) is { } note) yield return new(note);
             }
         }
+        if (search && AiRequestBuilder.SourceBlock(cited.Count > 0 ? cited : results) is { } sources) yield return new(sources);
+    }
+    private async IAsyncEnumerable<AiChunk> ResponsesStream(string question, IReadOnlyList<AiTurn> history, string key,
+        [EnumeratorCancellation] CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, AiRules.BaseUrl(options).TrimEnd('/') + "/responses");
+        request.Content = new StringContent(AiRequestBuilder.OpenAIResponses(options, question, history, clock?.Invoke()), Encoding.UTF8, "application/json");
+        if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        using var response = await (http ?? SharedHttpSearch).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        if (!response.IsSuccessStatusCode || string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+            throw await ReadErrorAsync(response, token).ConfigureAwait(false);
+        await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        var sources = new List<(string? Url, string? Title)>();
+        await foreach (string data in AiSseParser.ReadAsync(stream, token).ConfigureAwait(false))
+        {
+            if (data.Trim() == "[DONE]") break;
+            foreach (var chunk in AiRequestBuilder.ParseOpenAIResponses(data, sources)) yield return chunk;
+        }
+        if (AiRequestBuilder.SourceBlock(sources) is { } block) yield return new(block);
     }
     private async IAsyncEnumerable<AiChunk> OpenAIStream(string question, IReadOnlyList<AiTurn> history, string key,
         [EnumeratorCancellation] CancellationToken token, string? diagnostics)

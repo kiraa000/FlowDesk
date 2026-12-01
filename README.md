@@ -43,8 +43,9 @@ See [the changelog](CHANGELOG.md) for changes not yet released.
   result before you open it.
 - **Snippets and text expansion:** save named text snippets, search them in the palette, and expand a keyword into
   its text in the focused app when you type the keyword and press Space (off by default).
-- **AI answer providers:** Anthropic, OpenAI-compatible, OpenRouter and DeepSeek, each with its own model, endpoint
-  and securely stored key. AI text actions preview what will be sent and send only on a second Enter.
+- **AI answer providers:** Anthropic, OpenAI-compatible, OpenRouter, DeepSeek and OpenCode Go, each with its own model,
+  endpoint and securely stored key. AI text actions preview what will be sent and send only on a second Enter.
+  **Search the web** lets DeepSeek, Anthropic and OpenAI (api.openai.com) look up current facts and list sources.
 - **AI safe actions:** ask for things like "lower brightness to 40" or "open Display settings"; FlowDesk plans a
   fixed allow-list of actions, shows every step, and runs the plan only after you confirm. The plan request sends
   the names of your apps, workspaces and settings to the provider so it can plan.

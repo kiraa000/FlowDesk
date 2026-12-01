@@ -4,6 +4,14 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.5] - 2026-12-01
+
+### New
+- **AI web search with Anthropic and OpenAI.** Turn on **Search the web** in AI settings and Claude models (Anthropic) or OpenAI's own API (api.openai.com) look things up before they answer, show **Searching the web…** while they search, and list their **Sources**. DeepSeek search works as before.
+
+### Known limits
+- OpenCode Go does not offer web search: it accepts the search request but answers without searching, so FlowDesk hides the switch for it. Other OpenAI-compatible servers and OpenRouter do not search either.
+
 ## [1.4.4] - 2026-12-01
 
 ### New

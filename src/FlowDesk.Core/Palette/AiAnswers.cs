@@ -53,7 +53,7 @@ public sealed record AiOptions
     }
     public bool ShowFallback { get; init; } = true;
     public bool SharePcInfo { get; init; } = true;
-    /// <summary>DeepSeek only: let the provider search the web for an ordinary answer.</summary>
+    /// <summary>Let the provider search the web for an ordinary answer (see AiRules.SearchesWeb for which providers can).</summary>
     public bool SearchWeb { get; init; } = true;
 }
 public interface IAiCredentialStore
@@ -105,7 +105,35 @@ public static class AiRules
         string normalized = reason.Replace("_", "").Replace("-", "").ToLowerInvariant();
         if (normalized.Contains("maxtokens")) return "\n\nThe answer reached its length limit.";
         if (normalized.Contains("refusal")) return "\n\nThe provider declined to answer this question.";
+        if (normalized.Contains("pauseturn")) return "\n\nThe web search took too many steps. Ask again to continue.";
         return null;
+    }
+    /// <summary>Providers whose settings show the Search the web switch.</summary>
+    public static bool OffersWebSearch(AiProviderKind provider) => provider is AiProviderKind.DeepSeek or
+        AiProviderKind.Anthropic or AiProviderKind.OpenAICompatible;
+    /// <summary>
+    /// True when this provider, endpoint and model can run a web search: DeepSeek (its server tools), Anthropic
+    /// (web search server tool) and OpenAI's own API (Responses API web_search tool). Other OpenAI-compatible
+    /// servers never get a search request. OpenCode Go is left out: its chat, Responses and Messages endpoints all
+    /// accept the search tools for DeepSeek models but drop them, so the model answers without searching
+    /// (live-checked 2026-12-01).
+    /// </summary>
+    public static bool SearchesWeb(AiOptions options) => options.Provider switch
+    {
+        AiProviderKind.DeepSeek or AiProviderKind.Anthropic => true,
+        AiProviderKind.OpenAICompatible => IsOpenAIApi(options.BaseUrl),
+        _ => false
+    };
+    public static bool IsOpenAIApi(string? baseUrl) =>
+        Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps &&
+        uri.Host.Equals("api.openai.com", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Models that take the dynamic-filtering web search tool; older Claude models take the basic one.</summary>
+    public static bool AnthropicDynamicSearch(string? model)
+    {
+        string id = (model ?? "").Trim().ToLowerInvariant();
+        string[] prefixes = ["claude-fable-", "claude-mythos-", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7",
+            "claude-opus-4-6", "claude-sonnet-5", "claude-sonnet-4-6"];
+        return prefixes.Any(id.StartsWith);
     }
     public static string ChatUrl(AiOptions options)
     {

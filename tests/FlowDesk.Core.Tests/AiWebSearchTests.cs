@@ -12,11 +12,11 @@ public sealed class AiWebSearchTests
     [InlineData(AiProviderKind.DeepSeek, true, true, true)]
     [InlineData(AiProviderKind.DeepSeek, false, true, false)]
     [InlineData(AiProviderKind.DeepSeek, true, false, false)]
-    [InlineData(AiProviderKind.Anthropic, true, true, false)]
     [InlineData(AiProviderKind.OpenAICompatible, true, true, false)]
     [InlineData(AiProviderKind.OpenRouter, true, true, false)]
     [InlineData(AiProviderKind.OpenCodeGo, true, true, false)]
-    public async Task ToolsAreDeclaredOnlyForAnOrdinaryDeepSeekAnswerWithTheSettingOn(
+    [InlineData(AiProviderKind.OpenCodeGo, false, true, false)]
+    public async Task DeepSeekToolsAreDeclaredOnlyForAnOrdinaryDeepSeekModelAnswerWithTheSettingOn(
         AiProviderKind provider, bool searchWeb, bool ordinaryAnswer, bool expected)
     {
         var options = new AiOptions { Provider = provider, SearchWeb = searchWeb, BaseUrl = "https://local.example/v1" };

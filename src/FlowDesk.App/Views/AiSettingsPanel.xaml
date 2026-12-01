@@ -53,7 +53,7 @@
                 <ToggleSwitch x:Name="SearchWebSwitch" Toggled="SearchWeb_Toggled"
                               AutomationProperties.Name="Search the web" />
             </settings:SettingsCard>
-            <TextBlock Text="DeepSeek can search the web to answer. Your question goes to DeepSeek's search."
+            <TextBlock Text="The AI can search the web to answer, and lists its sources. Your question goes to your provider's web search. Works with DeepSeek, Anthropic, and OpenAI (api.openai.com)."
                        Style="{StaticResource CaptionTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                        TextWrapping="Wrap" />
