@@ -26,7 +26,7 @@ public sealed class GameModeInputBoundary
     private readonly HashSet<uint> held = [];
     public void Seed(Func<int, bool> isDown)
     {
-        var snapshot = Enumerable.Range(1, 255).Where(isDown).Select(k => (uint)k).ToArray();
+        var snapshot = Enumerable.Range(1, 255).Where(k => PhysicalKeyRules.IsTrackable(k) && isDown(k)).Select(k => (uint)k).ToArray();
         held.Clear(); held.UnionWith(snapshot);
     }
     public bool Contains(uint key) => held.Contains(key);

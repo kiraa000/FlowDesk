@@ -155,8 +155,9 @@ internal sealed partial class CommandPaletteService : IDisposable
     private Task AskAiAsync(string question)
     {
         var configuration = Volatile.Read(ref ai);
+        // Only ordinary answers may use the provider's web search; it can take longer than a plain reply.
         return window.ShowAnswerAsync(new PaletteAiProvider(configuration.Options, aiCredentials,
-            machineContext: MachineContext), question);
+            machineContext: MachineContext, webSearch: true), question);
     }
     private void RefreshAiSettings()
     {

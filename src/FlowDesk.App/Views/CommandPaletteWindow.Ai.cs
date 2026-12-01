@@ -48,7 +48,9 @@ internal sealed partial class CommandPaletteWindow
     {
         try
         {
-            Task pending = answer.AskAsync(provider, question);
+            // A provider web search gets the 120 s budget; every other answer keeps 60 s.
+            TimeSpan? limit = provider is PaletteAiProvider { UsesWebSearch: true } ? TimeSpan.FromSeconds(120) : null;
+            Task pending = answer.AskAsync(provider, question, limit);
             if (!localContentPreview) { SearchBox.Text = ""; SearchBox.Focus(FocusState.Programmatic); }
             await pending;
         }

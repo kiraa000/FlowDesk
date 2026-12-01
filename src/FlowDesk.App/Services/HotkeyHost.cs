@@ -134,12 +134,12 @@ public sealed class HotkeyHost : IDisposable
     private HotCornerHookChange? _hotCornerChange;
     private bool _sessionBlocked;
     private readonly bool _windowShortcuts;
-#if DEBUG
+    // Opt-in input trace; present in Release too, and free (one bool) when the variable is unset.
     private readonly string? _inputDiagnosticLog = Environment.GetEnvironmentVariable("FLOWDESK_HOTKEY_DIAGNOSTICS_LOG");
+    private readonly bool _inputTraceEnabled;
     private readonly string _inputDiagnosticHost = Guid.NewGuid().ToString("N")[..8];
     private static readonly object InputDiagnosticFileGate = new();
     private long _inputDiagnosticSequence;
-#endif
     private readonly Action? _openTerminal;
     private readonly Action? _reload;
     private readonly Action? _palette;
@@ -181,6 +181,7 @@ public sealed class HotkeyHost : IDisposable
         _hotCorners = hotCorners;
         _policy = new(disabledShortcutIds);
         _bindings = ShortcutRebinding.Effective(shortcutOverrides);
+        _inputTraceEnabled = !string.IsNullOrWhiteSpace(_inputDiagnosticLog) && Path.IsPathFullyQualified(_inputDiagnosticLog!);
     }
 
     public bool IsRunning { get; private set; }
@@ -381,7 +382,7 @@ public sealed class HotkeyHost : IDisposable
     }
     private void LogHookUnavailable(string feature)
     {
-        TraceWinInput($"hook-unavailable feature={feature} native-hotkeys-retained=true");
+        if (_inputTraceEnabled) TraceWinInput($"hook-unavailable feature={feature} native-hotkeys-retained=true");
         new CrashLog().TryWrite(CrashSource.Activation, new InvalidOperationException(feature + " is unavailable; native hotkeys remain enabled."));
     }
 
@@ -411,7 +412,7 @@ public sealed class HotkeyHost : IDisposable
         WheelHookAvailable = _hook != 0;
         WinWheelHookAvailable = _hook != 0 && _keyboardHook != 0;
         _hotCorners?.SetHookAvailable(!_gameMode && _hook != 0 && _sessionNotificationsRegistered);
-        TraceWinInput(_hook != 0 ? "hook-reinstalled hook=mouse" : "hook-reinstall-failed hook=mouse");
+        if (_inputTraceEnabled) TraceWinInput(_hook != 0 ? "hook-reinstalled hook=mouse" : "hook-reinstall-failed hook=mouse");
         _diagnostics?.Record(_hook != 0 ? ShortcutOutcome.HookReinstalled : ShortcutOutcome.HookUnavailable, binding: "mouse");
     }
 
@@ -420,7 +421,7 @@ public sealed class HotkeyHost : IDisposable
         HotkeyNativeMethods.UnhookWindowsHookEx(_keyboardHook);
         _keyboardHook = HotkeyNativeMethods.SetWindowsHookExW(WH_KEYBOARD_LL, _keyboardProc, HotkeyNativeMethods.GetModuleHandleW(null), 0);
         WinWheelHookAvailable = _hook != 0 && _keyboardHook != 0;
-        TraceWinInput(_keyboardHook != 0 ? "hook-reinstalled hook=keyboard" : "hook-reinstall-failed hook=keyboard");
+        if (_inputTraceEnabled) TraceWinInput(_keyboardHook != 0 ? "hook-reinstalled hook=keyboard" : "hook-reinstall-failed hook=keyboard");
         _diagnostics?.Record(_keyboardHook != 0 ? ShortcutOutcome.HookReinstalled : ShortcutOutcome.HookUnavailable, binding: "keyboard");
     }
 
@@ -505,7 +506,7 @@ public sealed class HotkeyHost : IDisposable
             if (Volatile.Read(ref _stopping) != 0) return;
 
             _sessionNotificationsRegistered = HotkeyNativeMethods.WTSRegisterSessionNotification(_hwnd, 0); // this session
-            TraceWinInput($"session-notifications registered={_sessionNotificationsRegistered} error={(_sessionNotificationsRegistered ? 0 : Marshal.GetLastWin32Error())}");
+            if (_inputTraceEnabled) TraceWinInput($"session-notifications registered={_sessionNotificationsRegistered} error={(_sessionNotificationsRegistered ? 0 : Marshal.GetLastWin32Error())}");
             _keyboard.Seed(IsDown);
             bool paletteInput = _palette is not null || _clipboard is not null;
             var requirements = InputHookRequirements.For(_windowShortcuts, _quickLook is not null, _hotCorners is not null, paletteInput, _paletteWindowsKey);
@@ -630,7 +631,7 @@ public sealed class HotkeyHost : IDisposable
         if (_gameMode && !GameModeRules.Retained(binding.Id)) return;
         if (SoftwareRepeat && !_repeatGate.Accept(binding)) { _diagnostics?.Record(ShortcutOutcome.RepeatSuppressed, binding: binding.Id); return; }
         // Native WM_HOTKEY grants foreground permission. Never replace it with a posted private message.
-        TraceWinInput($"native-hotkey id={binding.Id}");
+        if (_inputTraceEnabled) TraceWinInput($"native-hotkey id={binding.Id}");
         if (binding.Id == HotkeyCatalog.PaletteId) { _palette?.Invoke(); return; }
         if (binding.Id == HotkeyCatalog.GameModeToggleId) { _toggleGameMode?.Invoke(); return; }
         if (binding.Id == HotkeyCatalog.ClipboardId) { _clipboard?.Invoke(); return; }
@@ -719,12 +720,19 @@ public sealed class HotkeyHost : IDisposable
             }
             return HotkeyNativeMethods.CallNextHookEx(_hook, nCode, wParam, lParam);
         }
-        if (nCode >= 0 && Volatile.Read(ref _stopping) == 0)
+        if (nCode >= 0 && Volatile.Read(ref _stopping) == 0 && Volatile.Read(ref _paletteWindowsKey))
         {
-            int message = (int)wParam;
-            // Moves do not disqualify a tap; every button and either wheel does.
-            _loneWindows.ObserveMouse(message is 0x201 or 0x204 or 0x207 or 0x20B,
-                message is 0x202 or 0x205 or 0x208 or 0x20C, message is 0x20A or 0x20E);
+            try
+            {
+                var loneInfo = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                int message = (int)wParam;
+                // Moves do not disqualify a tap; every button and either wheel does. Injected clicks
+                // (ours or another app's) are not the user's physical input and are never tracked.
+                _loneWindows.ObserveMouse(message is 0x201 or 0x204 or 0x207 or 0x20B,
+                    message is 0x202 or 0x205 or 0x208 or 0x20C, message is 0x20A or 0x20E,
+                    injected: (loneInfo.Flags & 3) != 0);
+            }
+            catch (Exception) { /* hook records only; never let exceptions reach Windows */ }
         }
         if (nCode >= 0 && Volatile.Read(ref _stopping) == 0 && Volatile.Read(ref _hotCorners) is { } corners)
         {
@@ -744,7 +752,7 @@ public sealed class HotkeyHost : IDisposable
                     _wheel.ObserveWin(_keyboard.Modifiers.Win);
                     _wheel.ObserveAlt(_keyboard.Modifiers.Alt);
                     Enqueue(() => _actions.Search.Reset());
-                    TraceWinInput($"resync=stale graceMs={ShortcutKeyboardState.StaleDownGraceMilliseconds} modifiers={_keyboard.Modifiers}");
+                    if (_inputTraceEnabled) TraceWinInput($"resync=stale graceMs={ShortcutKeyboardState.StaleDownGraceMilliseconds} modifiers={_keyboard.Modifiers}");
                 }
                 var modifiers = _keyboardHook != 0 ? _keyboard.Modifiers : new ShortcutModifiers(
                     IsDown(VK_LWIN) || IsDown(VK_RWIN), IsDown(VK_MENU), IsDown(VK_SHIFT), IsDown(VK_CONTROL));
@@ -766,7 +774,7 @@ public sealed class HotkeyHost : IDisposable
                         // Partial high-resolution swipes are swallowed too: Win-up must not open Start
                         // just because no full notch was accumulated before the user released Win.
                         _keyboard.AcceptWinGesture();
-                        if (decision.Accepted || decision.MaskMenu)
+                        if ((decision.Accepted || decision.MaskMenu) && _inputTraceEnabled)
                             TraceWinInput($"gesture={decision.Gesture} accepted={decision.Accepted} leftHold={_keyboard.LeftHoldId} rightHold={_keyboard.RightHoldId}");
                     }
                     // Alt may be released BEFORE Win. Keep the early mask for search only;
@@ -783,6 +791,7 @@ public sealed class HotkeyHost : IDisposable
 
     private nint KeyboardHookProc(int nCode, nint wParam, nint lParam)
     {
+        long callbackStarted = _inputTraceEnabled ? Stopwatch.GetTimestamp() : 0;
         Volatile.Write(ref _lastKeyboardCallbackTick, Environment.TickCount64);
         bool swallow = false;
         try
@@ -824,20 +833,35 @@ public sealed class HotkeyHost : IDisposable
                     bool loneEnabled = loneSetting && _hook != 0 && _keyboardHook != 0 && _palette is not null &&
                         !lonePaused && !_sessionBlocked && lonePolicy;
                     bool loneCandidate = _loneWindows.IsCandidate;
-                    bool sampleButtons = loneEnabled && down && info.VirtualKey is 0x5B or 0x5C;
-                    bool loneTap = _loneWindows.ObserveKey((int)info.VirtualKey, down, Environment.TickCount64, loneEnabled,
-                        modifiers.Alt || modifiers.Control || modifiers.Shift || (sampleButtons && (IsDown(1) || IsDown(2) || IsDown(4) || IsDown(5) || IsDown(6))));
+                    bool isWinKey = info.VirtualKey is 0x5B or 0x5C;
+                    // Native sampling happens only on Win-down (a slow repeat included), never for typing:
+                    // it drops held/mouse entries whose key-up the hook never saw before deciding.
+                    Func<int, bool>? lonePhysical = down && isWinKey ? IsDownFunc : null;
+                    var loneDecision = _loneWindows.ObserveDecision((int)info.VirtualKey, down, Environment.TickCount64, loneEnabled,
+                        modifiers.Alt || modifiers.Control || modifiers.Shift, injected: (info.Flags & 0x10) != 0, physical: lonePhysical);
+                    bool loneTap = loneDecision.Tap;
+                    int callbackMicroseconds = ElapsedMicroseconds(callbackStarted);
                     if (loneTap)
                     {
                         var masked = WinKeyRelease.Process((ushort)info.VirtualKey, true, false, SendKeys);
                         swallow = masked.Swallow;
                         if (masked.Swallow) _palette?.Invoke(); // only open when Start suppression succeeded
                     }
-                    if (info.VirtualKey is 0x5B or 0x5C || loneCandidate)
-                        TraceWinInput($"lone-win key=0x{info.VirtualKey:X2} down={down} enabled={loneEnabled} setting={loneSetting} " +
+                    if (_inputTraceEnabled && (isWinKey || loneCandidate))
+                        TraceWinInput($"lone-win key=0x{info.VirtualKey:X2} down={down} reason={loneDecision.Reason} reconciled={loneDecision.Reconciled} " +
+                            $"holdMs={loneDecision.HeldMilliseconds} callbackUs={callbackMicroseconds} enabled={loneEnabled} setting={loneSetting} " +
                             $"mouseHook={_hook != 0} keyboardHook={_keyboardHook != 0} callback={_palette is not null} paused={lonePaused} " +
                             $"sessionBlocked={_sessionBlocked} policy={lonePolicy} candidateBefore={loneCandidate} candidate={_loneWindows.IsCandidate} " +
-                            $"tap={loneTap} masked.Swallow={swallow} injected={(info.Flags & 0x10) != 0} modifiers={modifiers}");
+                            $"held={_loneWindows.HeldCount} mouseDown={_loneWindows.MouseDown} tap={loneTap} masked.Swallow={swallow} " +
+                            $"injected={(info.Flags & 0x10) != 0} modifiers={modifiers}");
+                    // One line per decision that will forward the Win-up (Start opens): the reason must be obvious.
+                    if (_inputTraceEnabled && isWinKey && !down && !swallow && loneSetting)
+                        TraceWinInput($"lone-win-fail-open key=0x{info.VirtualKey:X2} reason={loneDecision.Reason} holdMs={loneDecision.HeldMilliseconds} " +
+                            $"mask={(loneTap ? "failed" : "not-attempted")} enabled={loneEnabled} setting={loneSetting} paused={lonePaused} " +
+                            $"sessionBlocked={_sessionBlocked} policy={lonePolicy} mouseHook={_hook != 0} keyboardHook={_keyboardHook != 0} " +
+                            $"callback={_palette is not null} candidateBefore={loneCandidate} candidate={_loneWindows.IsCandidate} " +
+                            $"held={_loneWindows.HeldCount} mouseDown={_loneWindows.MouseDown} callbackUs={callbackMicroseconds} " +
+                            $"injected={(info.Flags & 0x10) != 0} modifiers={modifiers}");
                     uint mods = (modifiers.Win ? 8u : 0) | (modifiers.Alt ? 1u : 0) | (modifiers.Control ? 2u : 0) | (modifiers.Shift ? 4u : 0);
                     HotkeyBinding? matched = null;
                     if (down && !KeyChord.IsModifier(info.VirtualKey))
@@ -846,7 +870,7 @@ public sealed class HotkeyHost : IDisposable
                             { matched = binding; break; }
                     var owned = _gameMode ? default : _inputOwnership.Observe(info.VirtualKey, down, Environment.TickCount64, matched);
                     swallow |= owned.Swallow;
-                    if (owned.Swallow || owned.Armed) TraceWinInput($"paired-trigger key=0x{info.VirtualKey:X2} down={down} swallowed={owned.Swallow}");
+                    if ((owned.Swallow || owned.Armed) && _inputTraceEnabled) TraceWinInput($"paired-trigger key=0x{info.VirtualKey:X2} down={down} swallowed={owned.Swallow}");
                     if (owned.Armed)
                     {
                         _keyboard.AcceptWinGesture();
@@ -867,7 +891,7 @@ public sealed class HotkeyHost : IDisposable
                     var decision = _quickLookTrigger.Observe((int)info.VirtualKey, down,
                         observed.OwnInput, context);
                     swallow |= decision.Swallow;
-                    if (down && quickLook?.Enabled == true && !observed.OwnInput)
+                    if (down && quickLook?.Enabled == true && !observed.OwnInput && _inputTraceEnabled)
                         TraceWinInput($"quicklook key=0x{info.VirtualKey:X2} command={decision.Command} swallowed={decision.Swallow} " +
                             $"foreground={context.ForegroundClass} focus={context.FocusClass} shellView={context.UnderShellView} ime={context.ImeComposing} injected={(info.Flags & 0x10) != 0} modifiers={context.Modifiers}");
                     if (decision.Command != QuickLookCommand.None) quickLook?.Post(decision.Command, context.Foreground);
@@ -883,7 +907,7 @@ public sealed class HotkeyHost : IDisposable
                         // Set before any diagnostics/queue work. No later exception can accidentally
                         // lose the successful replacement decision; failed injection forwards original up.
                         swallow = result.Swallow;
-                        TraceWinInput($"hold={observed.HoldId} key=0x{info.VirtualKey:X2} accepted={observed.GestureAccepted} repeats={observed.Repeats} " +
+                        if (_inputTraceEnabled) TraceWinInput($"hold={observed.HoldId} key=0x{info.VirtualKey:X2} accepted={observed.GestureAccepted} repeats={observed.Repeats} " +
                             $"upSwallowed={swallow} maskInjected={result.MaskInjected} SendInput={result.Inserted}/3 attempted={result.Attempted} " +
                             $"cleanup={result.CleanupInserted} failed={result.Failed} stopping={Volatile.Read(ref _stopping) != 0}");
                     }
@@ -914,6 +938,7 @@ public sealed class HotkeyHost : IDisposable
     });
 
     private static bool IsDown(int virtualKey) => (HotkeyNativeMethods.GetAsyncKeyState(virtualKey) & 0x8000) != 0;
+    private static readonly Func<int, bool> IsDownFunc = IsDown; // cached: no delegate allocation per Win-down
 
     private void OnSessionChange(uint reason)
     {
@@ -930,7 +955,7 @@ public sealed class HotkeyHost : IDisposable
         _wheel.ObserveWin(false);
         _wheel.ObserveAlt(false);
         Enqueue(() => _actions.Search.Reset());
-        TraceWinInput($"resync=session reason=0x{reason:X} modifiers={_keyboard.Modifiers}");
+        if (_inputTraceEnabled) TraceWinInput($"resync=session reason=0x{reason:X} modifiers={_keyboard.Modifiers}");
     }
 
     private static void SendAltMenuMask()
@@ -949,24 +974,32 @@ public sealed class HotkeyHost : IDisposable
         return HotkeyNativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 
-    [Conditional("DEBUG")]
+    /// <summary>Release-enabled opt-in trace (FLOWDESK_HOTKEY_DIAGNOSTICS_LOG). Callers gate on
+    /// <see cref="_inputTraceEnabled"/> so nothing is allocated unless the variable is set.</summary>
     private void TraceWinInput(string detail)
     {
-#if DEBUG
+        string? file = _inputDiagnosticLog;
+        if (string.IsNullOrWhiteSpace(file) || !Path.IsPathFullyQualified(file)) return;
+        string path = file;
         try
         {
-            string? file = _inputDiagnosticLog;
-            if (string.IsNullOrWhiteSpace(file) || !Path.IsPathFullyQualified(file)) return;
-            string line = $"{DateTimeOffset.UtcNow:O} host={_inputDiagnosticHost} seq={++_inputDiagnosticSequence} {detail}{Environment.NewLine}";
+            string line = $"{DateTimeOffset.UtcNow:O} host={_inputDiagnosticHost} seq={Interlocked.Increment(ref _inputDiagnosticSequence)} {detail}{Environment.NewLine}";
             // Never do file I/O or take a file lock on the hook thread. Out-of-order writes retain seq.
             ThreadPool.QueueUserWorkItem(_ =>
             {
-                try { lock (InputDiagnosticFileGate) File.AppendAllText(file, line); }
+                try { lock (InputDiagnosticFileGate) File.AppendAllText(path, line); }
                 catch (Exception) { /* optional diagnostics cannot affect input */ }
             });
         }
         catch (Exception) { }
-#endif
+    }
+
+    // Callback duration for the trace; Stopwatch is faster and finer than TickCount64 here.
+    private static int ElapsedMicroseconds(long started)
+    {
+        if (started == 0) return 0;
+        long elapsed = Stopwatch.GetTimestamp() - started;
+        return elapsed <= 0 ? 0 : (int)Math.Min(int.MaxValue, elapsed * 1_000_000L / Stopwatch.Frequency);
     }
 
     private static void EnsureWindowClass()

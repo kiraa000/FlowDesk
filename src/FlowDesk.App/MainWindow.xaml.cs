@@ -139,6 +139,7 @@ public sealed partial class MainWindow : Window
         InitializeTour();
         InitializeLayoutDiagnostics();
         Root.ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdateCaptionColors);
+        Root.Loaded += (_, _) => UpdateFrameTheme();
         App.ViewModels.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName != nameof(AppViewModels.IsBusy)) return;
@@ -315,6 +316,7 @@ public sealed partial class MainWindow : Window
     }
     private void UpdateCaptionColors()
     {
+        UpdateFrameTheme();
         if (TitleText.Foreground is not SolidColorBrush text) return;
         AppWindow.TitleBar.ButtonForegroundColor = text.Color;
         AppWindow.TitleBar.ButtonInactiveForegroundColor = text.Color;

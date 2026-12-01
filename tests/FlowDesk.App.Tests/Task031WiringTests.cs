@@ -149,6 +149,18 @@ public sealed class Task031WiringTests
     }
 
     [Fact]
+    public void ClickedCalmCheckUpShowsProgressAndConfirmsItRan()
+    {
+        var viewModel = Source("ViewModels", "CalmViewModel.cs");
+        Assert.Contains("private Task RunCheckAsync() => ScanAsync(manual: true);", viewModel);
+        Assert.Contains("scanSession.EnsureAsync(() => HasScan, () => ScanAsync(manual: false));", viewModel);
+        Assert.Contains("Task minimum = manual ? Task.Delay(ManualCheckMinimumMilliseconds) : Task.CompletedTask;", viewModel);
+        Assert.Contains("await minimum;", viewModel);
+        Assert.Contains("LastChecked = manual ? CheckedJustNow :", viewModel);
+        Assert.Contains("CheckedJustNow = \"Checked just now\"", viewModel);
+    }
+
+    [Fact]
     public void GameModeHeadingUsesTheSameStyleAsShortcutGroupHeadings()
     {
         var document = XDocument.Parse(Source("Views", "HotkeysPage.xaml"));

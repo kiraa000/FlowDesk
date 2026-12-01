@@ -10,10 +10,10 @@ public sealed record AiOptions
     public AiOptions(AiProviderKind provider = AiProviderKind.Anthropic, string? baseUrl = "https://api.openai.com/v1",
         string? model = null, bool showFallback = true, string? anthropicModel = null,
         string? openAICompatibleModel = null, string? openRouterModel = null, string? deepSeekModel = null,
-        string? openCodeGoModel = null, bool sharePcInfo = true)
+        string? openCodeGoModel = null, bool sharePcInfo = true, bool searchWeb = true)
     {
         Provider = provider; BaseUrl = baseUrl ?? "https://api.openai.com/v1"; ShowFallback = showFallback;
-        SharePcInfo = sharePcInfo;
+        SharePcInfo = sharePcInfo; SearchWeb = searchWeb;
         if (model is not null) Model = model;
         if (anthropicModel is not null) AnthropicModel = anthropicModel;
         if (openAICompatibleModel is not null) OpenAICompatibleModel = openAICompatibleModel;
@@ -53,6 +53,8 @@ public sealed record AiOptions
     }
     public bool ShowFallback { get; init; } = true;
     public bool SharePcInfo { get; init; } = true;
+    /// <summary>DeepSeek only: let the provider search the web for an ordinary answer.</summary>
+    public bool SearchWeb { get; init; } = true;
 }
 public interface IAiCredentialStore
 {
@@ -67,6 +69,9 @@ public sealed record AiAvailability(AiOptions Options, bool HasKey)
 public static class AiRules
 {
     public const string SystemPrompt = "Give concise, helpful answers for a desktop launcher. Prefer plain text; use simple Markdown only when useful.";
+    /// <summary>Shown while a provider web search is running and no answer text has arrived.</summary>
+    public const string WebSearchStatus = "Searching the web…";
+    public const string AnsweringStatus = "Answering…";
     public static bool AllowsEmptyKey(AiOptions options) => options.Provider == AiProviderKind.OpenAICompatible &&
         Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var uri) && uri.IsLoopback && uri.Scheme is "http" or "https";
     public static string? Validate(AiOptions options)
@@ -151,7 +156,9 @@ public static class AiKeyRules
          uri.Host.EndsWith(".opencode.ai", StringComparison.OrdinalIgnoreCase));
 }
 public sealed class AiAnswerException(string message) : Exception(message);
-public sealed record AiChunk(string Text);
+/// <summary>One streamed answer piece. Status is an optional live status line; null means "no change"
+/// and an empty status clears an open search status. Text stays the only content that reaches the answer.</summary>
+public sealed record AiChunk(string Text, string? Status = null);
 public interface IAiAnswerProvider
 {
     IAsyncEnumerable<AiChunk> StreamAsync(string question, CancellationToken token);
@@ -194,28 +201,37 @@ public sealed class AiAnswerSession(TimeSpan? timeout = null)
     public string Status { get; private set; } = "";
     public bool Visible { get; private set; }
     public bool Streaming { get; private set; }
-    public async Task AskAsync(IAiAnswerProvider provider, string question)
+    public async Task AskAsync(IAiAnswerProvider provider, string question, TimeSpan? limit = null)
     {
         Cancel();
         if (Visible && Question.Length > 0) turns.Add(new(Question, Answer, Status));
         while (turns.Count > 10) turns.RemoveAt(0);
         var history = turns.Where(t => t.Status.Length == 0 && t.Answer.Length > 0).ToArray();
         long expected = ++generation;
-        using var cancellation = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(60));
-        request = cancellation; Question = question; Answer = ""; Status = "Answering…"; Visible = true; Streaming = true; Changed?.Invoke();
+        TimeSpan budget = limit ?? timeout ?? TimeSpan.FromSeconds(60);
+        using var cancellation = new CancellationTokenSource(budget);
+        request = cancellation; Question = question; Answer = ""; Status = AiRules.AnsweringStatus; Visible = true; Streaming = true; Changed?.Invoke();
         try
         {
             await foreach (var chunk in provider.StreamAsync(question, history, cancellation.Token))
             {
                 if (generation != expected) return;
                 cancellation.Token.ThrowIfCancellationRequested();
+                if (chunk.Status is { } status)
+                {
+                    // A search status is only meaningful before any answer text exists.
+                    if (status.Length > 0 && Answer.Length == 0) { Status = status; Changed?.Invoke(); }
+                    else if (status.Length == 0 && Status == AiRules.WebSearchStatus) { Status = AiRules.AnsweringStatus; Changed?.Invoke(); }
+                }
+                if (chunk.Text.Length == 0) continue;
+                if (Status == AiRules.WebSearchStatus) Status = AiRules.AnsweringStatus;
                 Answer += chunk.Text;
                 if (Answer.Length > 64000) { Answer = Answer[..64000] + "\n\nAnswer truncated."; break; }
                 Changed?.Invoke();
             }
             if (generation == expected) Status = Answer.Length == 0 ? "The provider returned no answer." : "";
         }
-        catch (OperationCanceledException) { if (generation == expected) Status = "The request timed out after 60 seconds. Try again."; }
+        catch (OperationCanceledException) { if (generation == expected) Status = $"The request timed out after {Math.Max(1, (int)budget.TotalSeconds)} seconds. Try again."; }
         catch (AiAnswerException ex) { if (generation == expected) Status = ex.Message; }
         catch (Exception) { if (generation == expected) Status = "The answer could not be loaded. Check AI settings and try again."; }
         finally

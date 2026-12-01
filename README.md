@@ -7,7 +7,7 @@ with one click: it relaunches the apps, files, folders and websites, and moves e
 
 Built with C#, .NET 10 and WinUI 3 (Windows App SDK), unpackaged and self-contained.
 
-Development version: **FlowDesk 1.4.2**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
+Development version: **FlowDesk 1.4.3**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
 See [the changelog](CHANGELOG.md) for changes not yet released.
 
 ## Features

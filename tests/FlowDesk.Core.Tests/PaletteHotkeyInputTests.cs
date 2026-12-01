@@ -140,4 +140,92 @@ public sealed class PaletteHotkeyInputTests
         state.Reset();
         Assert.False(state.ObserveKey(0x5C, false, 300, true));
     }
+    [Fact] public void NonPhysicalKeyDownCannotStrandTheLoneTap()
+    {
+        foreach (int key in new[] { 0, 0xFF, 0xE7, 0xE8 })
+        {
+            var state = new LoneWindowsKey();
+            state.ObserveKey(key, true, 0, true); // a vk 0/packet/mask down whose up never arrives
+            state.ObserveKey(0x5B, true, 100, true);
+            Assert.True(state.ObserveKey(0x5B, false, 200, true));
+        }
+        var paired = new LoneWindowsKey();
+        paired.ObserveKey(0xE7, true, 50, true);
+        paired.ObserveKey(0xE7, false, 60, true);
+        paired.ObserveKey(0x5B, true, 100, true);
+        Assert.True(paired.ObserveKey(0x5B, false, 200, true));
+    }
+    [Fact] public void InjectedForeignKeyNeverCountsAsHeld()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveKey(0x41, true, 0, true, injected: true); // another app's synthetic down, no up
+        state.ObserveKey(0x5B, true, 100, true);
+        Assert.True(state.ObserveKey(0x5B, false, 200, true));
+        Assert.Equal(0, state.HeldCount);
+    }
+    [Fact] public void InjectedWinKeyStillArmsAndTaps()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveKey(0x5B, true, 0, true, injected: true);
+        Assert.True(state.ObserveKey(0x5B, false, 100, true, injected: true));
+        Assert.Equal(0, state.HeldCount);
+    }
+    [Fact] public void InjectedOtherKeyCancelsTheCandidateWithoutEnteringHeld()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveKey(0x5B, true, 0, true);
+        state.ObserveKey(0x45, true, 10, true, injected: true); // e.g. a remapper sending Win+E
+        state.ObserveKey(0x45, false, 20, true, injected: true);
+        Assert.False(state.ObserveKey(0x5B, false, 100, true));
+        Assert.Equal(0, state.HeldCount);
+    }
+    [Fact] public void NonPhysicalKeyCancelsOnlyTheCurrentTap()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveKey(0x5B, true, 0, true);
+        state.ObserveKey(0, true, 10, true);
+        Assert.Equal(1, state.HeldCount); // only Win: vk 0 cancels but is never tracked
+        Assert.False(state.ObserveKey(0x5B, false, 100, true));
+        Assert.Equal(0, state.HeldCount);
+        state.ObserveKey(0x5B, true, 200, true);
+        Assert.True(state.ObserveKey(0x5B, false, 300, true));
+    }
+    [Fact] public void StaleHeldKeyIsReconciledOnWinDown()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveKey(0x41, true, 0, true); // up never seen
+        var decision = state.ObserveDecision(0x5B, true, 100, true, physical: key => key == 0x5B);
+        Assert.True(decision.Reconciled);
+        Assert.Equal(LoneWinReason.Armed, decision.Reason);
+        Assert.True(state.ObserveKey(0x5B, false, 200, true));
+    }
+    [Fact] public void ReallyHeldKeyStillBlocksTheTap()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveKey(0x41, true, 0, true);
+        state.ObserveKey(0x5B, true, 100, true, physical: key => key is 0x41 or 0x5B);
+        Assert.False(state.ObserveKey(0x5B, false, 200, true));
+    }
+    [Fact] public void StaleMouseButtonIsReconciledOnWinDown()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveMouse(true, false, false); // up never seen
+        var decision = state.ObserveDecision(0x5B, true, 100, true, physical: key => key == 0x5B);
+        Assert.True(decision.Reconciled);
+        Assert.True(state.ObserveKey(0x5B, false, 200, true));
+    }
+    [Fact] public void ReallyHeldMouseButtonStillBlocksTheTap()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveMouse(true, false, false);
+        state.ObserveKey(0x5B, true, 100, true, physical: key => key is 0x5B or 1);
+        Assert.False(state.ObserveKey(0x5B, false, 200, true));
+    }
+    [Fact] public void InjectedMouseButtonIsIgnored()
+    {
+        var state = new LoneWindowsKey();
+        state.ObserveMouse(true, false, false, injected: true);
+        state.ObserveKey(0x5B, true, 100, true);
+        Assert.True(state.ObserveKey(0x5B, false, 200, true));
+    }
 }

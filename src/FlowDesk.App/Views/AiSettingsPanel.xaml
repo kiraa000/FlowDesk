@@ -48,6 +48,16 @@
             <ToggleSwitch x:Name="FallbackSwitch"
                           AutomationProperties.Name="Show an Ask AI row in mixed results" />
         </settings:SettingsCard>
+        <StackPanel x:Name="SearchWebGroup" Spacing="4" Visibility="Collapsed">
+            <settings:SettingsCard Header="Search the web">
+                <ToggleSwitch x:Name="SearchWebSwitch" Toggled="SearchWeb_Toggled"
+                              AutomationProperties.Name="Search the web" />
+            </settings:SettingsCard>
+            <TextBlock Text="DeepSeek can search the web to answer. Your question goes to DeepSeek's search."
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="Wrap" />
+        </StackPanel>
         <settings:SettingsCard Header="Share PC info with AI">
             <ToggleSwitch x:Name="SharePcSwitch" Toggled="SharePc_Toggled"
                           AutomationProperties.Name="Share PC info with AI" />

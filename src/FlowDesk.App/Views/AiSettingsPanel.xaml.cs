@@ -19,6 +19,8 @@ public sealed partial class AiSettingsPanel : UserControl
         SelectProvider(draft.Provider); ShowDraft();
         FallbackSwitch.IsOn = draft.ShowFallback;
         SharePcSwitch.IsOn = draft.SharePcInfo;
+        SearchWebSwitch.IsOn = draft.SearchWeb;
+        UpdateSearchWebVisibility();
         loading = false;
         ProviderBox.SelectionChanged += Provider_SelectionChanged;
         RefreshKeyStatus();
@@ -53,15 +55,20 @@ public sealed partial class AiSettingsPanel : UserControl
         draft = draft with { Model = ModelBox.Text.Trim() };
         if (draft.Provider == AiProviderKind.OpenAICompatible) draft = draft with { BaseUrl = EndpointBox.Text.Trim() };
         draft = draft with { Provider = provider };
-        ShowDraft(); KeyBox.Password = ""; ErrorText.Text = "";
+        ShowDraft(); UpdateSearchWebVisibility(); KeyBox.Password = ""; ErrorText.Text = "";
         RefreshKeyStatus();
     }
+    // DeepSeek is the only provider with a documented web search, so the card only exists for it.
+    private void UpdateSearchWebVisibility() =>
+        SearchWebGroup.Visibility = (ProviderFor(ProviderBox.SelectedItem) ?? draft.Provider) == AiProviderKind.DeepSeek
+            ? Visibility.Visible : Visibility.Collapsed;
     private AiOptions Options => draft with
     {
         Model = ModelBox.Text.Trim(),
         BaseUrl = draft.Provider == AiProviderKind.OpenAICompatible ? EndpointBox.Text.Trim() : draft.BaseUrl,
         ShowFallback = FallbackSwitch.IsOn,
-        SharePcInfo = SharePcSwitch.IsOn
+        SharePcInfo = SharePcSwitch.IsOn,
+        SearchWeb = SearchWebSwitch.IsOn
     };
     private void Persist(AiOptions options)
     {
@@ -74,6 +81,15 @@ public sealed partial class AiSettingsPanel : UserControl
         var saved = App.ViewModels.Services.Settings.Ai ?? new();
         App.ViewModels.Services.Settings.Ai = saved with { SharePcInfo = SharePcSwitch.IsOn };
         draft = draft with { SharePcInfo = SharePcSwitch.IsOn };
+        App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged();
+    }
+    private void SearchWeb_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (loading) return;
+        // Takes effect immediately, without saving unrelated in-progress provider edits.
+        var saved = App.ViewModels.Services.Settings.Ai ?? new();
+        App.ViewModels.Services.Settings.Ai = saved with { SearchWeb = SearchWebSwitch.IsOn };
+        draft = draft with { SearchWeb = SearchWebSwitch.IsOn };
         App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged();
     }
     private void OpenMachineNotes_Click(object sender, RoutedEventArgs e)

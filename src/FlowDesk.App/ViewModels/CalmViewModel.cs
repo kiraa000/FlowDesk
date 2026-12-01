@@ -61,19 +61,26 @@ public sealed partial class CalmViewModel : ObservableObject
     [RelayCommand] private void Review() { OfferOpen = false; parent.Navigate(AppPage.Calm); }
     internal async Task EnsureScanForVisitAsync()
     {
-        await scanSession.EnsureAsync(() => HasScan, RunCheckAsync);
+        await scanSession.EnsureAsync(() => HasScan, () => ScanAsync(manual: false));
         if (lastCheckedAt is { } checkedAt)
             LastChecked = UxDecisions.CalmLastChecked(checkedAt.ToLocalTime(), DateTimeOffset.Now,
                 System.Globalization.CultureInfo.CurrentCulture);
     }
-    [RelayCommand(AllowConcurrentExecutions = true)] private async Task RunCheckAsync() => await OperateAsync(async () =>
+    [RelayCommand(AllowConcurrentExecutions = true)] private Task RunCheckAsync() => ScanAsync(manual: true);
+    internal const int ManualCheckMinimumMilliseconds = 700;
+    internal const string CheckedJustNow = "Checked just now";
+    private async Task ScanAsync(bool manual) => await OperateAsync(async () =>
     {
+        // A check-up takes well under a second and usually finds the same things, so a click looked like it did
+        // nothing. A clicked check-up keeps the progress bar visible briefly and confirms it ran.
+        Task minimum = manual ? Task.Delay(ManualCheckMinimumMilliseconds) : Task.CompletedTask;
         var result = await Task.Run(() => (Rows: CalmEvaluator.Scan(registry, CalmWindows.Build(registry)), Startup: StartupCatalog.Scan(registry, folder), Hours: CalmWindows.ActiveHours(registry)));
+        await minimum;
         readings = result.Rows; startup = result.Startup; ActiveHours = result.Hours;
         RefreshRows();
         var now = DateTimeOffset.Now;
         lastCheckedAt = now;
-        HasScan = true; LastChecked = UxDecisions.CalmLastChecked(now, now, System.Globalization.CultureInfo.CurrentCulture);
+        HasScan = true; LastChecked = manual ? CheckedJustNow : UxDecisions.CalmLastChecked(now, now, System.Globalization.CultureInfo.CurrentCulture);
     });
     private void RefreshRows()
     {

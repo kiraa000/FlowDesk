@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Anthropic;
 using Anthropic.Models.Messages;
 
@@ -31,39 +33,208 @@ public static class AiRequestBuilder
         { new UserMessageParam { Content = t.Question }, new AssistantMessageParam { Content = t.Answer } })
             .Append(new UserMessageParam { Content = question }).ToArray()
     };
-    public static string OpenAI(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null) => JsonSerializer.Serialize(new
+    /// <summary>DeepSeek server tools. Only ordinary answers ask for them; no options and no tool_choice.</summary>
+    public static bool UsesWebSearch(AiOptions options, bool ordinaryAnswer) =>
+        ordinaryAnswer && options.Provider == AiProviderKind.DeepSeek && options.SearchWeb;
+    public static string OpenAI(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null,
+        bool webSearch = false, DateTimeOffset? today = null)
     {
-        model = options.Model, stream = true, max_tokens = 2048,
-        messages = new[] { new { role = "system", content = AiRules.SystemPrompt } }
-            .Concat(History(question, history).SelectMany(t => new[] { new { role = "user", content = t.Question }, new { role = "assistant", content = t.Answer } }))
-            .Append(new { role = "user", content = question })
-    });
-    public static IReadOnlyList<AiChunk> ParseOpenAI(string data)
+        // Search answers are dated locally so the model does not fall back to its training cutoff.
+        string system = webSearch
+            ? AiRules.SystemPrompt + " Today is " + (today ?? DateTimeOffset.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "."
+            : AiRules.SystemPrompt;
+        string json = JsonSerializer.Serialize(new
+        {
+            model = options.Model, stream = true, max_tokens = 2048,
+            messages = new[] { new { role = "system", content = system } }
+                .Concat(History(question, history).SelectMany(t => new[] { new { role = "user", content = t.Question }, new { role = "assistant", content = t.Answer } }))
+                .Append(new { role = "user", content = question })
+        });
+        if (!webSearch) return json;
+        // Built from the plain JSON so every other request stays byte-identical.
+        var payload = JsonNode.Parse(json)!.AsObject();
+        payload["tools"] = new JsonArray(
+            new JsonObject { ["type"] = "deepseek_web_search" },
+            new JsonObject { ["type"] = "deepseek_read_url" });
+        return payload.ToJsonString();
+    }
+    public static IReadOnlyList<AiChunk> ParseOpenAI(string data, Action<string>? shape = null)
     {
         try
         {
             using var json = JsonDocument.Parse(data); var root = json.RootElement;
             if (root.ValueKind != JsonValueKind.Object) throw new JsonException();
+            shape?.Invoke(Shape(root));
             if (root.TryGetProperty("error", out var error) && error.ValueKind != JsonValueKind.Null) throw ProviderError(error);
-            if (!root.TryGetProperty("choices", out var choices)) return [];
-            if (choices.ValueKind != JsonValueKind.Array) throw new JsonException();
-            if (choices.GetArrayLength() == 0) return [];
-            var choice = choices[0]; var result = new List<AiChunk>();
+            bool hasChoices = root.TryGetProperty("choices", out var choices);
+            if (hasChoices && choices.ValueKind != JsonValueKind.Array) throw new JsonException();
+            var result = new List<AiChunk>();
+            if (!hasChoices || choices.GetArrayLength() == 0)
+            {
+                // A chunk may carry its server-tool event (and citations) at the root, without choices.
+                if (ServerToolEvent(root) is { } rootType)
+                {
+                    if (rootType == "call_started") result.Add(new("", AiRules.WebSearchStatus));
+                    else if (rootType == "call_completed") result.Add(new("", ""));
+                }
+                if (root.TryGetProperty("annotations", out var rootAnnotations) && Sources(rootAnnotations) is { } rootSources)
+                    result.Add(new(rootSources));
+                return result;
+            }
+            var choice = choices[0];
             if (choice.ValueKind != JsonValueKind.Object) throw new JsonException();
             if (choice.TryGetProperty("error", out var choiceError) && choiceError.ValueKind != JsonValueKind.Null) throw ProviderError(choiceError);
             // reasoning_content (DeepSeek) and reasoning/reasoning_details (OpenRouter) are
             // deliberately ignored. Only the public answer's delta.content can reach the UI.
-            if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String)
-                result.Add(new(content.GetString() ?? ""));
+            bool hasDelta = choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object;
+            string? answerText = hasDelta && delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String
+                ? content.GetString() ?? "" : null;
+            bool hasContent = answerText is not null;
+            if (hasContent) result.Add(new(answerText!));
+            // Server-tool progress carries no answer text. Providers put it at the chunk root, on the
+            // choice or inside delta, so accept all three. call_started shows a short status until the
+            // first content; call_completed clears it back to answering.
+            string? eventType = ServerToolEvent(root) ?? ServerToolEvent(choice) ?? (hasDelta ? ServerToolEvent(delta) : null);
+            if (eventType is not null)
+            {
+                if (eventType == "call_started" && !hasContent) result.Add(new("", AiRules.WebSearchStatus));
+                else if (eventType == "call_completed") result.Add(new("", ""));
+            }
             if (choice.TryGetProperty("finish_reason", out var reason) && reason.ValueKind == JsonValueKind.String)
             {
                 if (reason.GetString() == "error") throw StatusError(400);
                 if (reason.GetString() == "length") result.Add(new("\n\nThe answer reached its length limit."));
                 if (reason.GetString() == "content_filter") result.Add(new("\n\nThe provider declined to answer this question."));
             }
+            // Citations arrive on the final chunk (inside delta, or choice/root as a fallback) and always
+            // close the answer, after any finish note.
+            JsonElement annotations = default;
+            bool hasAnnotations = hasDelta && delta.TryGetProperty("annotations", out annotations);
+            if (!hasAnnotations) hasAnnotations = choice.TryGetProperty("annotations", out annotations);
+            if (!hasAnnotations) hasAnnotations = root.TryGetProperty("annotations", out annotations);
+            string? sources = hasAnnotations ? Sources(annotations) : null;
+            // DeepSeek omits annotations when the answer cites nothing; the search results are then only
+            // in server_tool_calls on the same final chunk.
+            if (sources is null)
+            {
+                JsonElement toolCalls = default;
+                bool hasToolCalls = hasDelta && delta.TryGetProperty("server_tool_calls", out toolCalls);
+                if (!hasToolCalls) hasToolCalls = choice.TryGetProperty("server_tool_calls", out toolCalls);
+                if (hasToolCalls) sources = ToolSources(toolCalls);
+            }
+            if (sources is not null) result.Add(new(sources));
             return result;
         }
         catch (JsonException) { throw new AiAnswerException("The provider returned an invalid stream."); }
+    }
+    private static string? ServerToolEvent(JsonElement container)
+    {
+        if (container.ValueKind != JsonValueKind.Object ||
+            !container.TryGetProperty("server_tool_event", out var toolEvent) || toolEvent.ValueKind != JsonValueKind.Object ||
+            !toolEvent.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String) return null;
+        return type.GetString();
+    }
+    /// <summary>Diagnostic shape of one SSE chunk: key names, event type/location, finish reason and the
+    /// annotation count. Never content, reasoning, URLs, titles, questions or credentials.</summary>
+    private static string Shape(JsonElement root)
+    {
+        try
+        {
+            var parts = new List<string> { "top=[" + ShapeKeys(root) + "]" };
+            JsonElement choice = default; bool hasChoice = false;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("choices", out var choices) &&
+                choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+            {
+                choice = choices[0]; hasChoice = choice.ValueKind == JsonValueKind.Object;
+                parts.Add("choice=[" + ShapeKeys(choice) + "]");
+            }
+            JsonElement delta = default;
+            bool hasDelta = hasChoice && choice.TryGetProperty("delta", out delta) && delta.ValueKind == JsonValueKind.Object;
+            if (hasDelta) parts.Add("delta=[" + ShapeKeys(delta) + "]");
+            if (ServerToolEvent(root) is { } rootEvent) parts.Add($"event={rootEvent}@root");
+            else if (hasChoice && ServerToolEvent(choice) is { } choiceEvent) parts.Add($"event={choiceEvent}@choice");
+            else if (hasDelta && ServerToolEvent(delta) is { } deltaEvent) parts.Add($"event={deltaEvent}@delta");
+            if (hasChoice && choice.TryGetProperty("finish_reason", out var finish) && finish.ValueKind == JsonValueKind.String)
+                parts.Add("finish=" + finish.GetString());
+            int? annotations = hasDelta ? AnnotationCount(delta) : null;
+            if (annotations is null && hasChoice) annotations = AnnotationCount(choice);
+            annotations ??= AnnotationCount(root);
+            if (annotations is not null) parts.Add("annotations=" + annotations.Value);
+            return string.Join(" ", parts);
+        }
+        catch (Exception) { return "shape=unavailable"; }
+    }
+    private static string ShapeKeys(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.Object) return element.ValueKind.ToString().ToLowerInvariant();
+        var names = new List<string>();
+        foreach (var property in element.EnumerateObject())
+        {
+            if (names.Count >= 32) { names.Add("..."); break; }
+            string name = property.Name.Length > 48 ? property.Name[..48] : property.Name;
+            names.Add(new string(name.Select(c => char.IsControl(c) ? '?' : c).ToArray()));
+        }
+        return string.Join(",", names);
+    }
+    private static int? AnnotationCount(JsonElement container) =>
+        container.ValueKind == JsonValueKind.Object && container.TryGetProperty("annotations", out var annotations) &&
+        annotations.ValueKind == JsonValueKind.Array ? annotations.GetArrayLength() : null;
+    /// <summary>Safe web-search citations as one Markdown block after the answer. Malformed entries are
+    /// ignored; only up to five http/https links survive. Titles are cleaned, never raw provider text control.</summary>
+    private static string? Sources(JsonElement annotations)
+    {
+        if (annotations.ValueKind != JsonValueKind.Array) return null;
+        var links = new List<JsonElement>();
+        foreach (var item in annotations.EnumerateArray())
+            if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("url_citation", out var citation)) links.Add(citation);
+        return SourceBlock(links);
+    }
+    /// <summary>Fallback when no citations came: the search results (calls[].sources[]) and opened pages
+    /// (calls[].page) of DeepSeek's server_tool_calls steps, with the same limits as citations.</summary>
+    private static string? ToolSources(JsonElement steps)
+    {
+        if (steps.ValueKind != JsonValueKind.Array) return null;
+        var links = new List<JsonElement>();
+        foreach (var step in steps.EnumerateArray())
+        {
+            if (step.ValueKind != JsonValueKind.Object || !step.TryGetProperty("calls", out var calls) || calls.ValueKind != JsonValueKind.Array) continue;
+            foreach (var call in calls.EnumerateArray())
+            {
+                if (call.ValueKind != JsonValueKind.Object) continue;
+                if (call.TryGetProperty("sources", out var found) && found.ValueKind == JsonValueKind.Array)
+                    foreach (var source in found.EnumerateArray()) links.Add(source);
+                if (call.TryGetProperty("page", out var page)) links.Add(page);
+            }
+        }
+        return SourceBlock(links);
+    }
+    private static string? SourceBlock(IEnumerable<JsonElement> links)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal); var lines = new List<string>();
+        foreach (var link in links)
+        {
+            if (lines.Count >= 5) break;
+            if (link.ValueKind != JsonValueKind.Object ||
+                !link.TryGetProperty("url", out var urlValue) || urlValue.ValueKind != JsonValueKind.String) continue;
+            string? url = urlValue.GetString();
+            if (string.IsNullOrEmpty(url) || !AiMarkdown.SafeLink(url) || !seen.Add(url)) continue;
+            string? title = link.TryGetProperty("title", out var titleValue) && titleValue.ValueKind == JsonValueKind.String
+                ? titleValue.GetString() : null;
+            // ")" and spaces would end the Markdown link early, so they are escaped as in any URL.
+            lines.Add("- [" + SourceTitle(title, url) + "](" + url.Replace(" ", "%20").Replace("(", "%28").Replace(")", "%29") + ")");
+        }
+        return lines.Count == 0 ? null : "\n\n**Sources**\n" + string.Join("\n", lines);
+    }
+    private static string SourceTitle(string? title, string url)
+    {
+        var clean = new StringBuilder();
+        foreach (char c in (title ?? "").Trim())
+            if (!char.IsControl(c) && c is not '[' and not ']') clean.Append(c);
+        string text = clean.ToString().Trim();
+        if (text.Length > 80) text = text[..80].TrimEnd();
+        if (text.Length == 0 || string.Equals(text, url, StringComparison.Ordinal))
+            text = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : url;
+        return text;
     }
     internal static AiAnswerException ProviderError(JsonElement error, int fallback = 400)
     {
@@ -83,16 +254,22 @@ public static class AiRequestBuilder
     });
 }
 
-public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null, string? apiKeyOverride = null, Func<string>? machineContext = null) : IAiAnswerProvider
+public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null, string? apiKeyOverride = null, Func<string>? machineContext = null, bool webSearch = false, Func<DateTimeOffset>? clock = null) : IAiAnswerProvider
 {
     private static readonly HttpClient SharedHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
+    // A web search can legitimately outlast the normal answer budget.
+    private static readonly HttpClient SharedHttpSearch = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
+    private const int AnswerSeconds = 60, SearchSeconds = 120;
+    internal static TimeSpan RequestTimeout(bool webSearch) => TimeSpan.FromSeconds(webSearch ? SearchSeconds : AnswerSeconds);
+    /// <summary>True only for an ordinary DeepSeek answer with the setting on; never for safe or text actions.</summary>
+    public bool UsesWebSearch => AiRequestBuilder.UsesWebSearch(options, webSearch);
     // One stable id per app run. Never derived from the key or any user data.
     private static readonly string OpenCodeSession = Guid.NewGuid().ToString("D");
     public IAsyncEnumerable<AiChunk> StreamAsync(string question, CancellationToken token) => StreamAsync(question, [], token);
     public async IAsyncEnumerable<AiChunk> StreamAsync(string question, IReadOnlyList<AiTurn> history, [EnumeratorCancellation] CancellationToken token)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(60)); token = timeout.Token;
+        timeout.CancelAfter(RequestTimeout(UsesWebSearch)); token = timeout.Token;
         if (AiRules.Validate(options) is { } error) throw new AiAnswerException(error);
         if (options.SharePcInfo && machineContext is not null)
             question += await Task.Run(machineContext, token).ConfigureAwait(false);
@@ -104,9 +281,12 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
             catch (Exception) { throw new AiAnswerException("Your saved key could not be read. Save it again in AI settings."); }
         }
         if (key.Length == 0 && !AiRules.AllowsEmptyKey(options)) throw new AiAnswerException("Save an API key in AI settings first.");
+        // Optional diagnostics: one env lookup per request, nothing else when unset.
+        string? diagnostics = AiStreamDiagnostics.TryOpen();
+        if (diagnostics is not null) AiStreamDiagnostics.WriteRequest(diagnostics, options.Provider, UsesWebSearch);
         // Catch transport failures at MoveNext, so no SDK exception (which might contain headers)
         // can escape to a caller, logger or crash reporter. Never retain an inner exception.
-        var source = options.Provider == AiProviderKind.Anthropic ? AnthropicStream(question, history, key, token) : OpenAIStream(question, history, key, token);
+        var source = options.Provider == AiProviderKind.Anthropic ? AnthropicStream(question, history, key, token) : OpenAIStream(question, history, key, token, diagnostics);
         await using var iterator = source.GetAsyncEnumerator(token);
         while (true)
         {
@@ -133,20 +313,23 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
             }
         }
     }
-    private async IAsyncEnumerable<AiChunk> OpenAIStream(string question, IReadOnlyList<AiTurn> history, string key, [EnumeratorCancellation] CancellationToken token)
+    private async IAsyncEnumerable<AiChunk> OpenAIStream(string question, IReadOnlyList<AiTurn> history, string key,
+        [EnumeratorCancellation] CancellationToken token, string? diagnostics)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AiRules.BaseUrl(options).TrimEnd('/') + "/chat/completions");
-        request.Content = new StringContent(AiRequestBuilder.OpenAI(options, question, history), Encoding.UTF8, "application/json");
+        DateTimeOffset? today = UsesWebSearch ? clock?.Invoke() : null;
+        request.Content = new StringContent(AiRequestBuilder.OpenAI(options, question, history, UsesWebSearch, today), Encoding.UTF8, "application/json");
         if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         if (AiKeyRules.UsesOpenCodeSession(AiRules.BaseUrl(options))) request.Headers.TryAddWithoutValidation(AiKeyRules.OpenCodeSessionHeader, OpenCodeSession);
-        using var response = await (http ?? SharedHttp).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        using var response = await (http ?? (UsesWebSearch ? SharedHttpSearch : SharedHttp)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode || string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
             throw await ReadErrorAsync(response, token).ConfigureAwait(false);
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         await foreach (string data in AiSseParser.ReadAsync(stream, token).ConfigureAwait(false))
         {
             if (data.Trim() == "[DONE]") yield break;
-            foreach (var chunk in AiRequestBuilder.ParseOpenAI(data)) yield return chunk;
+            Action<string>? shape = diagnostics is null ? null : text => AiStreamDiagnostics.WriteChunk(diagnostics, text);
+            foreach (var chunk in AiRequestBuilder.ParseOpenAI(data, shape)) yield return chunk;
         }
     }
     private static async Task<AiAnswerException> ReadErrorAsync(HttpResponseMessage response, CancellationToken token)

@@ -13,6 +13,7 @@ public sealed class ShortcutRepeatGate
     public bool IsDown(int key) => down.Contains((uint)key);
     public void Observe(uint key, bool isDown)
     {
+        if (!PhysicalKeyRules.IsTrackable((int)key)) return; // vk 0 / packet / mask can strand a down
         if (isDown) { if (down.Add(key)) holds[key] = ++sequence; }
         else down.Remove(key);
     }

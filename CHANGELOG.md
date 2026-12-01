@@ -4,6 +4,16 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-01
+
+### New
+- **AI answers can search the web** with DeepSeek. While it searches, the palette shows **Searching the web…**, and the answer ends with a **Sources** list of links. Turn it off with **Search the web** in AI settings (DeepSeek only). Safe actions and text actions never search.
+
+### Fixed
+- A Windows-key tap sometimes opened Start instead of the command palette, and then kept doing so until you locked the PC or restarted FlowDesk. Keys that other programs send while they type text no longer block the tap. Win taps from key remappers still open the palette.
+- In dark mode, a thin light line no longer shows along the top edge of the FlowDesk window: the window frame now follows the app theme.
+- **Run check-up** on the Calm Windows page now shows that it ran: the progress bar stays visible briefly and the page says **Checked just now**. Before, a click often looked like it did nothing.
+
 ## [1.4.2] - 2026-11-30
 
 ### New

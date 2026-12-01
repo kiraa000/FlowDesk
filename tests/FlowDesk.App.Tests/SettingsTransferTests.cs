@@ -412,6 +412,20 @@ public sealed class SettingsTransferTests
     }
 
     [Fact]
+    public void SearchWebTravelsAndAnOlderExportKeepsTheLocalChoice()
+    {
+        var source = new AppSettings { Ai = new AiOptions { Provider = AiProviderKind.DeepSeek, SearchWeb = false } };
+        string json = SettingsTransfer.Export(new(), source, new(), "test");
+        var exported = JsonNode.Parse(json)!["sections"]!["settings"]!["Ai"]!.AsObject();
+        Assert.False(exported["SearchWeb"]!.GetValue<bool>());
+        var plan = SettingsTransfer.Merge(new(), new AppSettings { Ai = new AiOptions { SearchWeb = true } }, Parse(json), new());
+        Assert.False(plan.Settings.Ai.SearchWeb);
+        var older = SettingsTransfer.Merge(new(), new AppSettings { Ai = new AiOptions { SearchWeb = false } },
+            Parse(Envelope("{\"settings\":{\"Ai\":{\"Provider\":\"DeepSeek\"}}}")), new());
+        Assert.False(older.Settings.Ai.SearchWeb);
+    }
+
+    [Fact]
     public void AiImportMergesTheModelMapButCannotSwitchProviderOrEndpoint()
     {
         var localAi = new AiOptions { Provider = AiProviderKind.OpenAICompatible, BaseUrl = "https://local.example/v1" };

@@ -48,7 +48,7 @@ public static class SettingsTransfer
         // Snippets are user content like custom commands. TextExpansionEnabled is NOT here: the keyboard
         // expansion consent stays per machine, so an import never turns typing replacement on by itself.
         "Snippets"];
-    private static readonly string[] AiAllowed = ["Provider", "BaseUrl", "Model", "ShowFallback",
+    private static readonly string[] AiAllowed = ["Provider", "BaseUrl", "Model", "ShowFallback", "SearchWeb",
         "AnthropicModel", "OpenAICompatibleModel", "OpenRouterModel", "DeepSeekModel", "OpenCodeGoModel"];
     private static JsonObject Object<T>(T value) => JsonSerializer.SerializeToNode(value, ExportOptions)!.AsObject();
     private static T Copy<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, JsonStore.Options), JsonStore.Options)!;
@@ -258,6 +258,7 @@ public static class SettingsTransfer
             settings.Ai = local.Ai with
             {
                 ShowFallback = aiFields?.ContainsKey("ShowFallback") == true ? importedAi.ShowFallback : local.Ai.ShowFallback,
+                SearchWeb = aiFields?.ContainsKey("SearchWeb") == true ? importedAi.SearchWeb : local.Ai.SearchWeb,
                 AnthropicModel = HasModel("AnthropicModel", AiProviderKind.Anthropic) ? importedAi.AnthropicModel : local.Ai.AnthropicModel,
                 OpenAICompatibleModel = HasModel("OpenAICompatibleModel", AiProviderKind.OpenAICompatible) ? importedAi.OpenAICompatibleModel : local.Ai.OpenAICompatibleModel,
                 OpenRouterModel = HasModel("OpenRouterModel", AiProviderKind.OpenRouter) ? importedAi.OpenRouterModel : local.Ai.OpenRouterModel,
