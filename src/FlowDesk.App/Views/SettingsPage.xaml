@@ -3,8 +3,10 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:settings="using:CommunityToolkit.WinUI.Controls"
-    xmlns:local="using:FlowDesk.App.Views">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    xmlns:local="using:FlowDesk.App.Views"
+    xmlns:views="using:FlowDesk.App.Views">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+        <views:PageScrollPanel>
         <StackPanel Margin="32,24" MaxWidth="1000" Spacing="4">
             <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
@@ -436,5 +438,6 @@
                               AutomationProperties.Name="Check for updates" />
             </settings:SettingsCard>
         </StackPanel>
+        </views:PageScrollPanel>
     </ScrollViewer>
 </Page>

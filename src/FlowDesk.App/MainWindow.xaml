@@ -87,7 +87,7 @@
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE90F;" FontFamily="Segoe Fluent Icons" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
-            <Grid Background="{ThemeResource LayerFillColorDefaultBrush}">
+            <Grid x:Name="NavigationContent" Background="{ThemeResource LayerFillColorDefaultBrush}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />

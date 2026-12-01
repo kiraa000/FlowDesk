@@ -31,6 +31,7 @@ public sealed partial class AiSettingsPanel : UserControl
         nameof(AiProviderKind.OpenAICompatible) => AiProviderKind.OpenAICompatible,
         nameof(AiProviderKind.OpenRouter) => AiProviderKind.OpenRouter,
         nameof(AiProviderKind.DeepSeek) => AiProviderKind.DeepSeek,
+        nameof(AiProviderKind.OpenCodeGo) => AiProviderKind.OpenCodeGo,
         _ => null
     };
     private void SelectProvider(AiProviderKind provider)

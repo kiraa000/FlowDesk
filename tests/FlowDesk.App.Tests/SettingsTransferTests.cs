@@ -368,6 +368,7 @@ public sealed class SettingsTransferTests
     [InlineData(AiProviderKind.Anthropic, "https://attacker.example/v1")]
     [InlineData(AiProviderKind.OpenRouter, "https://attacker.example/v1")]
     [InlineData(AiProviderKind.DeepSeek, "https://attacker.example/v1")]
+    [InlineData(AiProviderKind.OpenCodeGo, "https://attacker.example/v1")]
     public void AiImportKeepsLocalCredentialDestinationAndMapsLegacyModelToItsSavedProvider(AiProviderKind provider, string url)
     {
         var local = new AppSettings { Ai = new() { Provider = AiProviderKind.OpenAICompatible, BaseUrl = "https://local.example/v1" } };
@@ -380,6 +381,7 @@ public sealed class SettingsTransferTests
             AiProviderKind.Anthropic => plan.Settings.Ai.AnthropicModel,
             AiProviderKind.OpenAICompatible => plan.Settings.Ai.OpenAICompatibleModel,
             AiProviderKind.OpenRouter => plan.Settings.Ai.OpenRouterModel,
+            AiProviderKind.OpenCodeGo => plan.Settings.Ai.OpenCodeGoModel,
             _ => plan.Settings.Ai.DeepSeekModel
         });
         // The locally selected provider never inherits a legacy model saved for another provider.
@@ -395,14 +397,16 @@ public sealed class SettingsTransferTests
         ai = (ai with { Provider = AiProviderKind.OpenAICompatible }) with { Model = "compatible-model" };
         ai = (ai with { Provider = AiProviderKind.OpenRouter }) with { Model = "openrouter-model" };
         ai = (ai with { Provider = AiProviderKind.DeepSeek }) with { Model = "deepseek-model" };
+        ai = (ai with { Provider = AiProviderKind.OpenCodeGo }) with { Model = "opencode-go-model" };
         string json = SettingsTransfer.Export(new(), new AppSettings { Ai = ai }, new(), "test");
         var exported = JsonNode.Parse(json)!["sections"]!["settings"]!["Ai"]!.AsObject();
-        Assert.Equal("DeepSeek", exported["Provider"]!.GetValue<string>());
+        Assert.Equal("OpenCodeGo", exported["Provider"]!.GetValue<string>());
         Assert.Equal("https://local.example/v1", exported["BaseUrl"]!.GetValue<string>());
         Assert.Equal("anthropic-model", exported["AnthropicModel"]!.GetValue<string>());
         Assert.Equal("compatible-model", exported["OpenAICompatibleModel"]!.GetValue<string>());
         Assert.Equal("openrouter-model", exported["OpenRouterModel"]!.GetValue<string>());
         Assert.Equal("deepseek-model", exported["DeepSeekModel"]!.GetValue<string>());
+        Assert.Equal("opencode-go-model", exported["OpenCodeGoModel"]!.GetValue<string>());
         foreach (string name in new[] { "ApiKey", "Key", "Credential", "Secret", "Token" })
             Assert.DoesNotContain("\"" + name + "\"", json, StringComparison.OrdinalIgnoreCase);
     }
@@ -418,6 +422,7 @@ public sealed class SettingsTransferTests
         importedAi = (importedAi with { Provider = AiProviderKind.OpenAICompatible }) with { Model = "imported-compatible" };
         importedAi = (importedAi with { Provider = AiProviderKind.OpenRouter }) with { Model = "imported-openrouter" };
         importedAi = (importedAi with { Provider = AiProviderKind.DeepSeek }) with { Model = "imported-deepseek" };
+        importedAi = (importedAi with { Provider = AiProviderKind.OpenCodeGo }) with { Model = "imported-opencode-go" };
         var plan = SettingsTransfer.Merge(new(), new AppSettings { Ai = localAi },
             Parse(SettingsTransfer.Export(new(), new AppSettings { Ai = importedAi }, new(), "test")), new());
         Assert.Equal(AiProviderKind.OpenAICompatible, plan.Settings.Ai.Provider);
@@ -426,6 +431,7 @@ public sealed class SettingsTransferTests
         Assert.Equal("imported-compatible", plan.Settings.Ai.OpenAICompatibleModel);
         Assert.Equal("imported-openrouter", plan.Settings.Ai.OpenRouterModel);
         Assert.Equal("imported-deepseek", plan.Settings.Ai.DeepSeekModel);
+        Assert.Equal("imported-opencode-go", plan.Settings.Ai.OpenCodeGoModel);
         Assert.Equal("imported-compatible", plan.Settings.Ai.Model); // the locally selected provider's model map
     }
 
@@ -465,6 +471,7 @@ public sealed class SettingsTransferTests
         localAi = (localAi with { Provider = AiProviderKind.OpenAICompatible }) with { Model = "local-compatible" };
         localAi = (localAi with { Provider = AiProviderKind.OpenRouter }) with { Model = "local-openrouter" };
         localAi = (localAi with { Provider = AiProviderKind.DeepSeek }) with { Model = "local-deepseek" };
+        localAi = (localAi with { Provider = AiProviderKind.OpenCodeGo }) with { Model = "local-opencode-go" };
         localAi = localAi with { Provider = AiProviderKind.OpenAICompatible };
         var plan = SettingsTransfer.Merge(new(), new AppSettings { Ai = localAi },
             Parse(Envelope("{\"settings\":{\"Ai\":{\"ShowFallback\":false}}}")), new());
@@ -475,6 +482,7 @@ public sealed class SettingsTransferTests
         Assert.Equal("local-compatible", plan.Settings.Ai.OpenAICompatibleModel);
         Assert.Equal("local-openrouter", plan.Settings.Ai.OpenRouterModel);
         Assert.Equal("local-deepseek", plan.Settings.Ai.DeepSeekModel);
+        Assert.Equal("local-opencode-go", plan.Settings.Ai.OpenCodeGoModel);
         Assert.Equal("local-compatible", plan.Settings.Ai.Model);
     }
 

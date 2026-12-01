@@ -137,6 +137,7 @@ public sealed partial class MainWindow : Window
         App.ViewModels.NavigationRequested += Navigate;
         App.ViewModels.ThemeChanged += ApplyTheme;
         InitializeTour();
+        InitializeLayoutDiagnostics();
         Root.ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueue(UpdateCaptionColors);
         App.ViewModels.PropertyChanged += (_, args) =>
         {
@@ -302,6 +303,7 @@ public sealed partial class MainWindow : Window
             {
                 if (PageFrame.Content is WorkspacesPage list) list.FocusWorkspace(workspaceId);
             });
+        ScheduleLayoutDump("navigate");
     }
     private void ApplyTheme()
     {

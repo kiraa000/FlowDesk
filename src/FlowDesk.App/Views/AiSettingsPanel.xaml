@@ -10,6 +10,7 @@
             <ComboBoxItem Content="OpenAI-compatible" Tag="OpenAICompatible" />
             <ComboBoxItem Content="OpenRouter" Tag="OpenRouter" />
             <ComboBoxItem Content="DeepSeek" Tag="DeepSeek" />
+            <ComboBoxItem Content="OpenCode Go" Tag="OpenCodeGo" />
         </ComboBox>
         <TextBox x:Name="EndpointBox" Header="Base URL"
                  PlaceholderText="https://api.openai.com/v1"

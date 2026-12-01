@@ -13,6 +13,7 @@ public sealed class PaletteAiProvidersTests
     [InlineData(AiProviderKind.OpenAICompatible, 1)]
     [InlineData(AiProviderKind.OpenRouter, 2)]
     [InlineData(AiProviderKind.DeepSeek, 3)]
+    [InlineData(AiProviderKind.OpenCodeGo, 4)]
     public void ProviderEnumOrderStaysStableForSavedSettings(AiProviderKind provider, int value) => Assert.Equal(value, (int)provider);
 
     [Fact]
@@ -23,8 +24,9 @@ public sealed class PaletteAiProvidersTests
         Assert.Equal("claude-opus-5-5", options.AnthropicModel); Assert.Equal(options.AnthropicModel, options.Model);
         Assert.Equal("gpt-4.1-mini", options.OpenAICompatibleModel);
         Assert.Equal("deepseek-flash", options.DeepSeekModel);
+        Assert.Equal("deepseek-v4.1-flash", options.OpenCodeGoModel);
         Assert.False(string.IsNullOrWhiteSpace(options.OpenRouterModel));
-        Assert.Equal(4, new[] { options.AnthropicModel, options.OpenAICompatibleModel, options.OpenRouterModel, options.DeepSeekModel }.Distinct().Count());
+        Assert.Equal(5, new[] { options.AnthropicModel, options.OpenAICompatibleModel, options.OpenRouterModel, options.DeepSeekModel, options.OpenCodeGoModel }.Distinct().Count());
     }
 
     [Theory]
@@ -39,6 +41,7 @@ public sealed class PaletteAiProvidersTests
         Assert.Equal("old-anthropic", options.AnthropicModel); Assert.Equal("old-anthropic", options.Model);
         Assert.Equal(defaults.OpenAICompatibleModel, options.OpenAICompatibleModel);
         Assert.Equal(defaults.OpenRouterModel, options.OpenRouterModel); Assert.Equal(defaults.DeepSeekModel, options.DeepSeekModel);
+        Assert.Equal(defaults.OpenCodeGoModel, options.OpenCodeGoModel);
         Assert.False(options.ShowFallback);
     }
 
@@ -71,17 +74,20 @@ public sealed class PaletteAiProvidersTests
     [Fact]
     public void RoundTripPreservesEveryProviderModelAndEndpoint()
     {
-        var options = Set(Set(Set(Set(new AiOptions { BaseUrl = "https://custom.example/v1", ShowFallback = false },
+        var options = Set(Set(Set(Set(Set(new AiOptions { BaseUrl = "https://custom.example/v1", ShowFallback = false },
             AiProviderKind.Anthropic, "anthropic-model"), AiProviderKind.OpenAICompatible, "compatible-model"),
-            AiProviderKind.OpenRouter, "openrouter-model"), AiProviderKind.DeepSeek, "deepseek-model");
+            AiProviderKind.OpenRouter, "openrouter-model"), AiProviderKind.DeepSeek, "deepseek-model"),
+            AiProviderKind.OpenCodeGo, "opencode-go-model");
         string json = JsonSerializer.Serialize(options, JsonStore.Options);
         Assert.Contains("\"AnthropicModel\"", json); Assert.Contains("\"OpenAICompatibleModel\"", json);
         Assert.Contains("\"OpenRouterModel\"", json); Assert.Contains("\"DeepSeekModel\"", json);
+        Assert.Contains("\"OpenCodeGoModel\"", json);
         var copy = JsonSerializer.Deserialize<AiOptions>(json, JsonStore.Options)!;
         Assert.Equal(options, copy);
         Assert.Equal(json, JsonSerializer.Serialize(copy, JsonStore.Options));
         Assert.Equal("anthropic-model", copy.AnthropicModel); Assert.Equal("compatible-model", copy.OpenAICompatibleModel);
         Assert.Equal("openrouter-model", copy.OpenRouterModel); Assert.Equal("deepseek-model", copy.DeepSeekModel);
+        Assert.Equal("opencode-go-model", copy.OpenCodeGoModel);
         Assert.Equal("https://custom.example/v1", copy.BaseUrl); Assert.False(copy.ShowFallback);
     }
 
@@ -92,11 +98,12 @@ public sealed class PaletteAiProvidersTests
         foreach (var (provider, model) in new[]
         {
             (AiProviderKind.Anthropic, "a"), (AiProviderKind.OpenAICompatible, "b"),
-            (AiProviderKind.OpenRouter, "c"), (AiProviderKind.DeepSeek, "d")
+            (AiProviderKind.OpenRouter, "c"), (AiProviderKind.DeepSeek, "d"),
+            (AiProviderKind.OpenCodeGo, "e")
         }) options = Set(options, provider, model);
         foreach (var (provider, model) in new[]
         {
-            (AiProviderKind.DeepSeek, "d"), (AiProviderKind.OpenRouter, "c"),
+            (AiProviderKind.OpenCodeGo, "e"), (AiProviderKind.DeepSeek, "d"), (AiProviderKind.OpenRouter, "c"),
             (AiProviderKind.OpenAICompatible, "b"), (AiProviderKind.Anthropic, "a")
         })
         {
@@ -104,6 +111,7 @@ public sealed class PaletteAiProvidersTests
             Assert.Equal(model, switched.Model);
             Assert.Equal(Set(new AiOptions(), AiProviderKind.Anthropic, "a").AnthropicModel, switched.AnthropicModel);
             Assert.Equal("b", switched.OpenAICompatibleModel); Assert.Equal("c", switched.OpenRouterModel); Assert.Equal("d", switched.DeepSeekModel);
+            Assert.Equal("e", switched.OpenCodeGoModel);
             options = switched;
         }
     }
@@ -112,6 +120,7 @@ public sealed class PaletteAiProvidersTests
     [InlineData(AiProviderKind.Anthropic, "https://api.anthropic.com")]
     [InlineData(AiProviderKind.OpenRouter, "https://openrouter.ai/api/v1")]
     [InlineData(AiProviderKind.DeepSeek, "https://api.deepseek.com")]
+    [InlineData(AiProviderKind.OpenCodeGo, "https://opencode.ai/inference/go/openai/v1")]
     public void FixedProvidersIgnoreAStoredBaseUrl(AiProviderKind provider, string expected)
     {
         var options = new AiOptions { Provider = provider, BaseUrl = "https://malicious.example/v1" };
@@ -131,6 +140,7 @@ public sealed class PaletteAiProvidersTests
     [InlineData(AiProviderKind.OpenAICompatible, "https://chatgpt.com/")]
     [InlineData(AiProviderKind.OpenRouter, "https://openrouter.ai/chat")]
     [InlineData(AiProviderKind.DeepSeek, "https://chat.deepseek.com/")]
+    [InlineData(AiProviderKind.OpenCodeGo, "https://opencode.ai/")]
     public void ChatUrlUsesTheChosenProvider(AiProviderKind provider, string expected)
     {
         Assert.Equal(expected, AiRules.ChatUrl(provider));
@@ -141,6 +151,7 @@ public sealed class PaletteAiProvidersTests
     [Theory]
     [InlineData(AiProviderKind.OpenRouter, "https://openrouter.ai/api/v1/chat/completions")]
     [InlineData(AiProviderKind.DeepSeek, "https://api.deepseek.com/chat/completions")]
+    [InlineData(AiProviderKind.OpenCodeGo, "https://opencode.ai/inference/go/openai/v1/chat/completions")]
     public async Task NewProvidersUseTheirFixedUrlSelectedKeyModelAndNoAttributionHeaders(AiProviderKind provider, string expectedUrl)
     {
         var options = Set(new AiOptions { Provider = provider, BaseUrl = "https://malicious.example/v1" }, provider, provider + "-model");
@@ -357,6 +368,37 @@ public sealed class PaletteAiProvidersTests
         Assert.Equal(seen[0], seen[1]);
         Assert.True(Guid.TryParse(seen[0], out _));
         Assert.DoesNotContain("key-", seen[0], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NumericProviderValuesKeepTheirOldMeaningAndOpenCodeGoAppendsAtTheEnd()
+    {
+        // Older stores may hold enum numbers instead of names.
+        Assert.Equal(AiProviderKind.DeepSeek, JsonSerializer.Deserialize<AiOptions>("{\"Provider\":3}", JsonStore.Options)!.Provider);
+        Assert.Equal(AiProviderKind.OpenCodeGo, JsonSerializer.Deserialize<AiOptions>("{\"Provider\":4}", JsonStore.Options)!.Provider);
+        var options = JsonSerializer.Deserialize<AiOptions>("{\"Provider\":\"OpenCodeGo\",\"Model\":\"legacy-go\"}", JsonStore.Options)!;
+        Assert.Equal("legacy-go", options.OpenCodeGoModel); Assert.Equal("legacy-go", options.Model);
+    }
+
+    [Fact]
+    public async Task OpenCodeGoProviderSendsItsSessionHeaderToItsOwnEndpointWithItsOwnKey()
+    {
+        var options = Set(new AiOptions { Provider = AiProviderKind.OpenCodeGo, BaseUrl = "https://malicious.example/v1" }, AiProviderKind.OpenCodeGo, "go-model");
+        var keys = new ProviderKeys();
+        HttpRequestMessage? sent = null; string? body = null;
+        using var http = new HttpClient(new FakeHandler(async (request, token) =>
+        {
+            sent = request; body = await request.Content!.ReadAsStringAsync(token);
+            return Sse("data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n\n");
+        }));
+        var chunks = new List<AiChunk>();
+        await foreach (var chunk in new PaletteAiProvider(options, keys, http).StreamAsync("q", CancellationToken.None)) chunks.Add(chunk);
+        Assert.Equal("ok", Assert.Single(chunks).Text);
+        Assert.Equal("https://opencode.ai/inference/go/openai/v1/chat/completions", sent!.RequestUri!.ToString());
+        Assert.Equal("key-" + AiProviderKind.OpenCodeGo, sent.Headers.Authorization?.Parameter);
+        Assert.True(sent.Headers.Contains(AiKeyRules.OpenCodeSessionHeader));
+        Assert.Equal(new[] { AiProviderKind.OpenCodeGo }, keys.Reads);
+        Assert.DoesNotContain(keys.AllValues, value => body!.Contains(value, StringComparison.Ordinal));
     }
 
     private static AiOptions DeepSeek() => Set(new AiOptions { Provider = AiProviderKind.DeepSeek }, AiProviderKind.DeepSeek, "deepseek-test");

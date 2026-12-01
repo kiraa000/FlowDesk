@@ -53,4 +53,17 @@ public sealed class AppPickerSourceTests
         Task<IReadOnlyList<AppChoice>> NotCalled() => throw new Exception("No provider should run");
         await Assert.ThrowsAsync<InvalidOperationException>(async () => await AppPickerSources.LoadAsync(source, NotCalled, NotCalled));
     }
+
+    [Fact]
+    public async Task Combined_load_runs_both_providers_once_and_keeps_the_lists_apart()
+    {
+        int installedCalls = 0, openCalls = 0;
+        var lists = await AppPickerSources.LoadAllAsync(
+            () => { installedCalls++; return Task.FromResult<IReadOnlyList<AppChoice>>([Choice("Installed")]); },
+            () => { openCalls++; return Task.FromResult<IReadOnlyList<AppChoice>>([Choice("Open")]); });
+        Assert.Equal(1, installedCalls);
+        Assert.Equal(1, openCalls);
+        Assert.Equal("Installed", Assert.Single(lists.Installed).Name);
+        Assert.Equal("Open", Assert.Single(lists.Open).Name);
+    }
 }

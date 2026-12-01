@@ -1,5 +1,6 @@
 using FlowDesk.App.Services;
 using FlowDesk.App.ViewModels;
+using FlowDesk.Core.Apps;
 using FlowDesk.Core.Layout;
 using FlowDesk.Core.Model;
 using FlowDesk.Core.Windows;
@@ -28,11 +29,13 @@ public sealed partial class WorkspaceEditor : UserControl
     private WorkspaceItem? removed;
     private int removedIndex;
     private Button? firstLayoutChoice;
+    private EditorPanelLayout panelLayout = EditorPanelLayout.ForWidth(0);
     private const string DragKey = "FlowDesk.WorkspaceItem";
 
     public WorkspaceEditor()
     {
         InitializeComponent();
+        SearchPanel.ZoneChoiceRequested += OnZoneChoiceRequested;
         Unloaded += (_, _) => { if (workspace is not null) workspace.Items.CollectionChanged -= ItemsChanged; };
     }
 
@@ -44,6 +47,7 @@ public sealed partial class WorkspaceEditor : UserControl
         UndoBar.IsOpen = false; UndoBar.Visibility = Visibility.Collapsed;
         if (workspace is null) return;
         workspace.Items.CollectionChanged += ItemsChanged;
+        _ = SearchPanel.LoadAsync(details.Owner.Ui.LoadAppSourcesAsync);
         MonitorLoading.IsActive = true; MonitorLoading.Visibility = Visibility.Visible;
         try
         {
@@ -100,7 +104,8 @@ public sealed partial class WorkspaceEditor : UserControl
             if (display.Count == 0) { Monitors.Height = 40; ShowStatus("No monitors found. Connect a display and reopen this workspace."); }
             else
             {
-                var layout = MonitorFrameLayout.Arrange(display, Monitors.ActualWidth);
+                double canvasWidth = panelLayout.CanvasWidth > 0 ? panelLayout.CanvasWidth : Monitors.ActualWidth;
+                var layout = MonitorFrameLayout.Arrange(display, canvasWidth);
                 foreach (var placement in layout.Frames)
                 {
                     var frame = BuildMonitor(placement.Monitor, placement.Width, placement.Height);
@@ -187,8 +192,10 @@ public sealed partial class WorkspaceEditor : UserControl
         button.KeyDown += (_, e) => { if (e.Key == VirtualKey.Delete && items.Count > 0) { Remove(items[^1]); e.Handled = true; } }; // last placed (highest Slot)
         button.DragOver += (_, e) =>
         {
-            if (!e.DataView.Properties.ContainsKey(DragKey)) return;
-            e.AcceptedOperation = DataPackageOperation.Move;
+            if (!e.DataView.Properties.ContainsKey(DragKey) &&
+                !e.DataView.Properties.ContainsKey(WorkspaceAppSearch.NewAppDragKey)) return;
+            e.AcceptedOperation = e.DataView.Properties.ContainsKey(DragKey)
+                ? DataPackageOperation.Move : DataPackageOperation.Copy;
             button.BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
         };
         button.DragLeave += (_, _) => button.ClearValue(Control.BorderBrushProperty);
@@ -197,6 +204,9 @@ public sealed partial class WorkspaceEditor : UserControl
             button.ClearValue(Control.BorderBrushProperty);
             if (e.DataView.Properties.TryGetValue(DragKey, out var key) && key is string itemId && workspace.Model.Items.FirstOrDefault(i => i.Id == itemId) is { } item)
             { WorkspacePlanEditor.Place(workspace.Model, item, desktop, monitorId, zoneIndex); Save(); e.AcceptedOperation = DataPackageOperation.Move; }
+            else if (e.DataView.Properties.TryGetValue(WorkspaceAppSearch.NewAppDragKey, out var newKey) &&
+                     newKey is string choiceId && SearchPanel.FindChoice(choiceId) is { } choice)
+            { AddNewApp(choice, monitorId, zoneIndex); e.AcceptedOperation = DataPackageOperation.Copy; }
         };
         return button;
     }
@@ -355,18 +365,65 @@ public sealed partial class WorkspaceEditor : UserControl
         {
             var selected = (await vm.Owner.Ui.PickAppsAsync()).FirstOrDefault();
             if (selected is null || workspace != targetWorkspace) return;
-            var added = selected.Clone(); added.Id = WorkspaceItem.NewId(); added.Window = null;
-            if (FlowDesk.Core.Restore.ShellLauncher.IsBrowser(added.App?.ExePath))
-            {
-                added.ReopenLastTabs = false;
-                added.App!.Arguments = (FlowDesk.Core.Restore.BrowserSession.ProfileArgs(added.App.ExePath, added.App.Arguments) ?? "")
-                    + (AppKeys.ExeName(added.App.ExePath) == "firefox" ? " -new-window about:blank" : " --new-window about:blank");
-            }
+            var added = WorkspaceItemFactory.FromItem(selected);
             workspace.Model.Items.Add(added);
             if (monitorId is not null) WorkspacePlanEditor.Place(workspace.Model, added, desktop, monitorId, zoneIndex);
             workspace.ReloadItems(); Save();
         }
         finally { RestoreFocusAfterDialog(invoker); }
+    }
+
+    /// <summary>Adds a fresh item from the search panel and optionally places it on the current desktop.</summary>
+    private void AddNewApp(AppChoice choice, string? monitorId, int? zoneIndex)
+    {
+        if (workspace is null) return;
+        var added = WorkspaceItemFactory.FromChoice(choice);
+        workspace.Model.Items.Add(added);
+        if (monitorId is not null && zoneIndex is int zone)
+            WorkspacePlanEditor.Place(workspace.Model, added, desktop, monitorId, zone);
+        workspace.ReloadItems(); Save();
+    }
+
+    private void OnZoneChoiceRequested(AppChoice choice, FrameworkElement anchor)
+    {
+        if (workspace is null) return;
+        var menu = new MenuFlyout();
+        foreach (var destination in ZoneChoiceList.Build(workspace.Model, desktop, monitors))
+        {
+            var item = new MenuFlyoutItem { Text = destination.Label };
+            AutomationProperties.SetName(item, destination.Label);
+            item.Click += (_, _) =>
+            {
+                AddNewApp(choice, destination.MonitorStableId, destination.ZoneIndex);
+                DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low,
+                    () => SearchPanel.FocusChoice(choice.Id));
+            };
+            menu.Items.Add(item);
+        }
+        menu.ShowAt(anchor);
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (menu.Items.FirstOrDefault() is Control first) first.Focus(FocusState.Keyboard);
+        });
+    }
+
+    private void Tray_DragOver(object sender, DragEventArgs e)
+    {
+        if (!e.DataView.Properties.ContainsKey(WorkspaceAppSearch.NewAppDragKey)) return;
+        e.AcceptedOperation = DataPackageOperation.Copy;
+        TrayArea.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
+    }
+    private void Tray_DragLeave(object sender, DragEventArgs e) =>
+        TrayArea.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+    private void Tray_Drop(object sender, DragEventArgs e)
+    {
+        TrayArea.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        if (e.DataView.Properties.TryGetValue(WorkspaceAppSearch.NewAppDragKey, out var key) &&
+            key is string choiceId && SearchPanel.FindChoice(choiceId) is { } choice)
+        {
+            AddNewApp(choice, null, null);
+            e.AcceptedOperation = DataPackageOperation.Copy;
+        }
     }
 
     // ContentDialog restores the focus it saw when it opened; a UI Automation click can leave that on the
@@ -453,6 +510,20 @@ public sealed partial class WorkspaceEditor : UserControl
         desktop = DesktopCount; workspace.Model.Desktops.Add(new() { Index = desktop }); Save();
     }
     private void Monitors_SizeChanged(object sender, SizeChangedEventArgs e) { if (Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 1) Render(); }
+    private void EditorContent_SizeChanged(object sender, SizeChangedEventArgs e) => ApplyLayout(e.NewSize.Width);
+    // Right of the canvas when there is room; below it on a narrow editor. One control, no re-parenting.
+    private void ApplyLayout(double width)
+    {
+        var layout = EditorPanelLayout.ForWidth(width);
+        panelLayout = layout;
+        EditorContent.ColumnSpacing = layout.PanelBeside ? EditorPanelLayout.Gap : 0;
+        EditorContent.RowSpacing = layout.PanelBeside ? 0 : EditorPanelLayout.Gap;
+        SearchColumn.Width = new GridLength(layout.PanelBeside ? layout.PanelWidth : 0);
+        Grid.SetColumn(SearchPanel, layout.PanelBeside ? 1 : 0);
+        Grid.SetRow(SearchPanel, layout.PanelBeside ? 0 : 1);
+        Grid.SetColumnSpan(SearchPanel, layout.PanelBeside ? 1 : 2);
+        SearchPanel.SetListHeight(layout.AppListHeight);
+    }
     private void Editor_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         bool control = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;

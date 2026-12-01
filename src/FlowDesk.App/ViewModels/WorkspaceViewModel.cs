@@ -44,6 +44,8 @@ public partial class WorkspaceViewModel : ObservableObject
         }
     }
     public bool IsEmpty => Items.Count == 0;
+    /// <summary>Automation name for the card's visible layout-editor button.</summary>
+    public string EditLayoutAutomationName => "Edit layout for " + Name;
     public string AutosaveText { get; private set; } = "";
     /// <summary>Every row carries an autosave state, including inactive workspaces.</summary>
     public bool AutosaveVisible => true;
@@ -68,6 +70,7 @@ public partial class WorkspaceViewModel : ObservableObject
     {
         if (!initializing && !string.IsNullOrWhiteSpace(value)) { Model.Name = value.Trim(); owner.Services.Changed(); }
         if (!initializing) owner.RefreshDuplicateNames();
+        OnPropertyChanged(nameof(EditLayoutAutomationName));
     }
     public void CommitName() { if (string.IsNullOrWhiteSpace(Name)) Name = Model.Name; }
     partial void OnDescriptionChanged(string value)

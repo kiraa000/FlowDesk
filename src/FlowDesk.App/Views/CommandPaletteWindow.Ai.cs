@@ -14,6 +14,9 @@ namespace FlowDesk.App.Views;
 internal sealed partial class CommandPaletteWindow
 {
     private readonly AiAnswerSession answer = new();
+    private readonly PaletteAnswerScrollPolicy answerScroll = new();
+    private double? answerScrollRequestOffset;
+    private long answerScrollRequestAt;
     private IAiAnswerProvider? threadProvider;
     private bool answerWasVisible;
     private long answerFocusVersion;
@@ -36,6 +39,7 @@ internal sealed partial class CommandPaletteWindow
         if (HandleAiSafeRequest is { } handler && await handler(question)) return;
         threadProvider = provider;
         answerFocusVersion++;
+        answerScroll.SubmissionStarted();
         ClosePreview?.Invoke(); CancelConfirmation(); CloseActions(); query?.Cancel(); generation++;
         _ = LoadAnswerAsync(provider, question);
         // the launcher execution gate must not wait for network I/O
@@ -144,7 +148,13 @@ internal sealed partial class CommandPaletteWindow
         if (visible && !localContentPreview) SearchBox.PlaceholderText = "Ask a follow-up…";
         if (visible && panel is null)
         {
-            bool follow = AnswerScroll.ScrollableHeight - AnswerScroll.VerticalOffset < 24;
+            // First question: follow only while the reader is near the end (today's behaviour).
+            // A follow-up: pin its own top across streamed chunks (ApplyAnswerPin).
+            int completedTurns = answer.Turns.Count;
+            PaletteAnswerScrollPlan firstScroll = completedTurns == 0
+                ? answerScroll.Step(0, 0, AnswerScroll.ScrollableHeight, AnswerScroll.VerticalOffset,
+                    AnswerScroll.ScrollableHeight - AnswerScroll.VerticalOffset < 24)
+                : PaletteAnswerScrollPlan.None;
             AnswerQuestion.Text = localContentPreview ? answer.Question : "Conversation";
             if (AnswerStatus.Text != answer.Status)
             {
@@ -173,7 +183,9 @@ internal sealed partial class CommandPaletteWindow
                 AnswerBody.Blocks.Add(paragraph);
             }
             ResizeForAnswer();
-            if (follow) DispatcherQueue.TryEnqueue(() => { if (answer.Visible && panel is null) AnswerScroll.ChangeView(null, AnswerScroll.ScrollableHeight, null, true); });
+            if (completedTurns > 0) DispatcherQueue.TryEnqueue(() => ApplyAnswerPin(completedTurns));
+            else if (firstScroll.Action == PaletteAnswerScrollAction.FollowEnd)
+                DispatcherQueue.TryEnqueue(() => { if (answer.Visible && panel is null) ScrollAnswerTo(AnswerScroll.ScrollableHeight); });
         }
         if (visible != answerWasVisible && IsOpen)
         {
@@ -185,6 +197,43 @@ internal sealed partial class CommandPaletteWindow
             }
         }
         answerWasVisible = visible; UpdateHint();
+    }
+    /// <summary>After layout, moves the view to the new turn's top. While the reply is too short to
+    /// reach the top it stops at the end, then pins the top once there is room and never moves again.</summary>
+    private void ApplyAnswerPin(int turnIndex)
+    {
+        if (!answer.Visible || panel is not null || localContentPreview) return;
+        if (answerScroll.Pin is PaletteAnswerScrollPin.Reached or PaletteAnswerScrollPin.Cancelled) return;
+        if (turnIndex < 0 || turnIndex >= AnswerThread.Children.Count) return;
+        if (AnswerThread.Children[turnIndex] is not FrameworkElement turn || AnswerScroll.Content is not UIElement content) return;
+        Root.UpdateLayout();
+        double turnTop = turn.TransformToVisual(content).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+        PaletteAnswerScrollPlan plan = answerScroll.Step(turnIndex, turnTop,
+            AnswerScroll.ScrollableHeight, AnswerScroll.VerticalOffset,
+            AnswerScroll.ScrollableHeight - AnswerScroll.VerticalOffset < 24);
+        if (plan.Action == PaletteAnswerScrollAction.Change) ScrollAnswerTo(plan.Offset);
+    }
+    /// <summary>A programmatic answer scroll: remembered so a ViewChanged it causes is not mistaken for a reader scroll.</summary>
+    private void ScrollAnswerTo(double offset)
+    {
+        answerScrollRequestOffset = offset;
+        answerScrollRequestAt = Environment.TickCount64;
+        AnswerScroll.ChangeView(null, offset, null, true);
+    }
+    private void AnswerScroll_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    {
+        if (answerScrollRequestOffset is { } requested)
+        {
+            double landing = Math.Clamp(requested, 0, AnswerScroll.ScrollableHeight);
+            if (Environment.TickCount64 - answerScrollRequestAt <= 250 && Math.Abs(AnswerScroll.VerticalOffset - landing) <= 2)
+            {
+                if (!e.IsIntermediate) answerScrollRequestOffset = null;
+                return;
+            }
+            if (e.IsIntermediate) return;
+            answerScrollRequestOffset = null;
+        }
+        if (!e.IsIntermediate) answerScroll.ReaderScrolled();
     }
     private void ResizeForAnswer()
     {

@@ -4,6 +4,18 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-11-30
+
+### New
+- **New workspace** opens the layout editor straight away: choose a layout per monitor, then add apps.
+- An **Add apps** panel sits beside the layout with installed apps and open windows. Drag an app onto a zone, or select it and press Enter to choose a zone from a menu.
+- Click a workspace card, or its new **Edit layout** button, to open the layout editor.
+- **OpenCode Go** is its own AI provider, with its own key and model (default `deepseek-v4.1-flash`).
+
+### Fixed
+- An AI follow-up answer stays at the top of the palette while it streams, so you no longer have to scroll up to read it. Scrolling with the mouse wheel stops the automatic scroll.
+- On wide or maximized windows, page content is centred again. Before, it moved to the right, and the workspace page cut off **Open workspace** and the app panel.
+
 ## [1.4.1] - 2026-11-30
 
 ### Fixed

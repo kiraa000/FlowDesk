@@ -86,6 +86,11 @@ internal sealed partial class CommandPaletteWindow : Window
         // BEFORE the answer is rendered, so the two panes can never be visible together.
         answer.Changed += CloseOutputForAnswer;
         answer.Changed += QueueAnswerRender;
+        // A wheel move belongs to the reader: it cancels a pin that has not reached yet, never the reverse.
+        AnswerScroll.AddHandler(UIElement.PointerWheelChangedEvent,
+            new PointerEventHandler((_, _) => answerScroll.ReaderScrolled()), true);
+        // Scrollbar drags, clicks and keyboard scrolling arrive as ViewChanged; our own ChangeView is ignored.
+        AnswerScroll.ViewChanged += AnswerScroll_ViewChanged;
         Root.AddHandler(UIElement.CharacterReceivedEvent,
             new Windows.Foundation.TypedEventHandler<UIElement, CharacterReceivedRoutedEventArgs>(Answer_CharacterReceived), true);
         answerRenderTimer.Tick += (_, _) => { answerRenderTimer.Stop(); if (!shutdown) RenderAnswer(); };

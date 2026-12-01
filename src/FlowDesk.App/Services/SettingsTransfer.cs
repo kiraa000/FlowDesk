@@ -49,7 +49,7 @@ public static class SettingsTransfer
         // expansion consent stays per machine, so an import never turns typing replacement on by itself.
         "Snippets"];
     private static readonly string[] AiAllowed = ["Provider", "BaseUrl", "Model", "ShowFallback",
-        "AnthropicModel", "OpenAICompatibleModel", "OpenRouterModel", "DeepSeekModel"];
+        "AnthropicModel", "OpenAICompatibleModel", "OpenRouterModel", "DeepSeekModel", "OpenCodeGoModel"];
     private static JsonObject Object<T>(T value) => JsonSerializer.SerializeToNode(value, ExportOptions)!.AsObject();
     private static T Copy<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, JsonStore.Options), JsonStore.Options)!;
     private static JsonObject Filter(JsonObject source)
@@ -261,7 +261,8 @@ public static class SettingsTransfer
                 AnthropicModel = HasModel("AnthropicModel", AiProviderKind.Anthropic) ? importedAi.AnthropicModel : local.Ai.AnthropicModel,
                 OpenAICompatibleModel = HasModel("OpenAICompatibleModel", AiProviderKind.OpenAICompatible) ? importedAi.OpenAICompatibleModel : local.Ai.OpenAICompatibleModel,
                 OpenRouterModel = HasModel("OpenRouterModel", AiProviderKind.OpenRouter) ? importedAi.OpenRouterModel : local.Ai.OpenRouterModel,
-                DeepSeekModel = HasModel("DeepSeekModel", AiProviderKind.DeepSeek) ? importedAi.DeepSeekModel : local.Ai.DeepSeekModel
+                DeepSeekModel = HasModel("DeepSeekModel", AiProviderKind.DeepSeek) ? importedAi.DeepSeekModel : local.Ai.DeepSeekModel,
+                OpenCodeGoModel = HasModel("OpenCodeGoModel", AiProviderKind.OpenCodeGo) ? importedAi.OpenCodeGoModel : local.Ai.OpenCodeGoModel
             };
             // Snippets: Add keeps every local snippet and skips imported ones whose id or keyword clash; Replace
             // takes the imported list. An older file without the field leaves local snippets untouched.

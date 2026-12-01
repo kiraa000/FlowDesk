@@ -6,7 +6,8 @@
     xmlns:settings="using:CommunityToolkit.WinUI.Controls"
     xmlns:views="using:FlowDesk.App.Views"
     xmlns:vm="using:FlowDesk.App.ViewModels">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+        <views:PageScrollPanel>
         <StackPanel Margin="32,24" MaxWidth="1280" Spacing="24">
             <BreadcrumbBar ItemsSource="{Binding Breadcrumbs}" ItemClicked="Breadcrumbs_ItemClicked" />
             <Grid>
@@ -231,5 +232,6 @@
                 TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
         </StackPanel>
+        </views:PageScrollPanel>
     </ScrollViewer>
 </Page>

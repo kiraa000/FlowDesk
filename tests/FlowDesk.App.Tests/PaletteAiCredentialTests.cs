@@ -47,8 +47,9 @@ public sealed class PaletteAiCredentialTests
             Assert.Equal("FlowDesk/ai/" + provider, AiCredentialStore.Target(provider));
             store.Save(provider, "key-" + provider);
         }
-        Assert.Equal(4, backend.Values.Count);
+        Assert.Equal(5, backend.Values.Count);
         Assert.Contains("FlowDesk/ai/OpenRouter", backend.Values.Keys); Assert.Contains("FlowDesk/ai/DeepSeek", backend.Values.Keys);
+        Assert.Contains("FlowDesk/ai/OpenCodeGo", backend.Values.Keys);
         foreach (var provider in Enum.GetValues<AiProviderKind>()) Assert.Equal("key-" + provider, store.Read(provider));
         store.Remove(AiProviderKind.OpenRouter);
         Assert.Null(store.Read(AiProviderKind.OpenRouter)); Assert.Equal("key-DeepSeek", store.Read(AiProviderKind.DeepSeek));
@@ -64,8 +65,10 @@ public sealed class PaletteAiCredentialTests
         Assert.Equal("my-deepseek", settings.Ai.DeepSeekModel); Assert.Equal("my-deepseek", settings.Ai.Model);
         Assert.Equal(new AiOptions().AnthropicModel, settings.Ai.AnthropicModel);
         Assert.Equal(new AiOptions().OpenRouterModel, settings.Ai.OpenRouterModel);
+        Assert.Equal(new AiOptions().OpenCodeGoModel, settings.Ai.OpenCodeGoModel);
         string json = settings.ToJson();
         Assert.Contains("\"DeepSeekModel\"", json); Assert.Contains("\"OpenRouterModel\"", json);
+        Assert.Contains("\"OpenCodeGoModel\"", json);
         foreach (string name in new[] { "ApiKey", "Key", "Credential", "Secret" }) Assert.DoesNotContain("\"" + name + "\"", json, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -73,13 +76,14 @@ public sealed class PaletteAiCredentialTests
     {
         string root = Path.Combine(AppContext.BaseDirectory, "AppSources", "Views");
         string markup = File.ReadAllText(Path.Combine(root, "AiSettingsPanel.xaml"));
-        foreach (string provider in new[] { "Anthropic", "OpenAICompatible", "OpenRouter", "DeepSeek" })
+        foreach (string provider in new[] { "Anthropic", "OpenAICompatible", "OpenRouter", "DeepSeek", "OpenCodeGo" })
             Assert.Contains("Tag=\"" + provider + "\"", markup);
         Assert.Contains("Each provider keeps its own model.", markup);
         string source = File.ReadAllText(Path.Combine(root, "AiSettingsPanel.xaml.cs"));
         Assert.Contains("((item as ComboBoxItem)?.Tag as string) switch", source);
         Assert.Contains("nameof(AiProviderKind.OpenRouter) => AiProviderKind.OpenRouter", source);
         Assert.Contains("nameof(AiProviderKind.DeepSeek) => AiProviderKind.DeepSeek", source);
+        Assert.Contains("nameof(AiProviderKind.OpenCodeGo) => AiProviderKind.OpenCodeGo", source);
         Assert.DoesNotContain("(AiProviderKind)ProviderBox.SelectedIndex", source);
         Assert.DoesNotContain("SelectedIndex =", source);
         Assert.Contains("draft = draft with { Model = ModelBox.Text.Trim() }", source);

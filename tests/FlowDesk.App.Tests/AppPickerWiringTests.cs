@@ -81,7 +81,7 @@ public sealed class AppPickerWiringTests
         var service = Source("Services", "UserInteraction.cs");
         Assert.Contains("dialog.Opened += (_, _) => picker.FocusSearch()", service);
         Assert.Contains("Task.Run<IReadOnlyList<AppChoice>>", service);
-        Assert.Contains("ShellLauncher.StableApp(item.App!)", service);
+        Assert.Contains("ShellLauncher.StableApp(item.App!)", Source("Services", "OpenWindowAppChoices.cs"));
     }
 
     [Fact]

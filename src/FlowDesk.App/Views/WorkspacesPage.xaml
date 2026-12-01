@@ -2,8 +2,10 @@
     x:Class="FlowDesk.App.Views.WorkspacesPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:vm="using:FlowDesk.App.ViewModels">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+    xmlns:vm="using:FlowDesk.App.ViewModels"
+    xmlns:views="using:FlowDesk.App.Views">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+        <views:PageScrollPanel>
         <StackPanel Margin="32,24" MaxWidth="1000" Spacing="24">
             <TextBlock Text="Workspaces" Style="{StaticResource TitleTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
@@ -25,8 +27,8 @@
                          Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}">
                 <SplitButton.Flyout>
                     <MenuFlyout>
-                        <MenuFlyoutItem Text="Empty workspace"
-                                        Command="{Binding NewEmptyCommand}" />
+                        <MenuFlyoutItem Text="From open windows"
+                                        Command="{Binding NewFromWindowsCommand}" />
                     </MenuFlyout>
                 </SplitButton.Flyout>
             </SplitButton>
@@ -41,10 +43,10 @@
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="EmptyStateButton" Content="Save open windows"
-                            Command="{Binding NewFromWindowsCommand}"
+                    <Button x:Name="EmptyStateButton" Content="New workspace"
+                            Command="{Binding NewEmptyCommand}"
                             Style="{StaticResource AccentButtonStyle}" />
-                    <Button Content="Start empty" Command="{Binding NewEmptyCommand}" />
+                    <Button Content="Save open windows" Command="{Binding NewFromWindowsCommand}" />
                 </StackPanel>
             </StackPanel>
             <ItemsControl ItemsSource="{Binding Workspaces}"
@@ -54,11 +56,13 @@
                         <Border Padding="16" Margin="0,0,0,8"
                                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}">
+                                BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}"
+                                Tapped="WorkspaceCard_Tapped">
                             <Grid ColumnSpacing="12">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
@@ -100,7 +104,9 @@
                                               Width="24" Height="24" />
                                 <Button Grid.Column="3" Content="Open" Command="{Binding OpenCommand}"
                                         MinWidth="64" />
-                                <Button Grid.Column="4" MinWidth="32" ToolTipService.ToolTip="More workspace actions"
+                                <Button Grid.Column="4" Content="Edit layout" Command="{Binding EditCommand}"
+                                        AutomationProperties.Name="{x:Bind EditLayoutAutomationName, Mode=OneWay}" />
+                                <Button Grid.Column="5" MinWidth="32" ToolTipService.ToolTip="More workspace actions"
                                         AutomationProperties.Name="Workspace actions">
                                     <Button.Content><FontIcon Glyph="&#xE712;" FontSize="16" /></Button.Content>
                                     <Button.Flyout>
@@ -121,5 +127,6 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </StackPanel>
+        </views:PageScrollPanel>
     </ScrollViewer>
 </Page>

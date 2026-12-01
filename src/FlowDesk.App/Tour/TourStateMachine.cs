@@ -23,12 +23,13 @@ public sealed class TourStateMachine
         new("welcome", "Welcome to FlowDesk",
             "FlowDesk saves your open apps, files and websites as a workspace and brings them back in one click. " +
             "This short tour shows the main places you will use.", null, null),
-        new("new-workspace", "Save what is open",
-            "Start here: save the windows you have open now as a new workspace.", TourPage.Workspaces, "NewWorkspace"),
+        new("new-workspace", "Create a workspace",
+            "Start here: create a new workspace. Choose a layout for each monitor, then drag apps onto the zones.",
+            TourPage.Workspaces, "NewWorkspace"),
         new("open-workspace", "Open a workspace",
             "Open relaunches the workspace's apps and puts every window back where it was. " +
             "Switch between workspaces as often as you like.", TourPage.Workspaces, "OpenWorkspace",
-            "No workspace exists yet. Save the windows you have open here; Open will bring them back later."),
+            "No workspace exists yet. Create a workspace here; Open will bring it back later."),
         new("layouts", "Arrange windows",
             "Choose a layout for each monitor inside a workspace. Arrange open windows applies Full, Halves, Thirds, Main + side or Grid to windows that are open now.",
             TourPage.Workspaces, "ArrangeWindows"),

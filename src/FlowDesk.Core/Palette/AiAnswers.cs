@@ -2,14 +2,15 @@ using System.Runtime.CompilerServices;
 
 namespace FlowDesk.Core.Palette;
 
-public enum AiProviderKind { Anthropic, OpenAICompatible, OpenRouter, DeepSeek }
+public enum AiProviderKind { Anthropic, OpenAICompatible, OpenRouter, DeepSeek, OpenCodeGo }
 public sealed record AiOptions
 {
     // Bind the legacy Model only after Provider has been read, regardless of JSON property order.
     [System.Text.Json.Serialization.JsonConstructor]
     public AiOptions(AiProviderKind provider = AiProviderKind.Anthropic, string? baseUrl = "https://api.openai.com/v1",
         string? model = null, bool showFallback = true, string? anthropicModel = null,
-        string? openAICompatibleModel = null, string? openRouterModel = null, string? deepSeekModel = null, bool sharePcInfo = true)
+        string? openAICompatibleModel = null, string? openRouterModel = null, string? deepSeekModel = null,
+        string? openCodeGoModel = null, bool sharePcInfo = true)
     {
         Provider = provider; BaseUrl = baseUrl ?? "https://api.openai.com/v1"; ShowFallback = showFallback;
         SharePcInfo = sharePcInfo;
@@ -18,6 +19,7 @@ public sealed record AiOptions
         if (openAICompatibleModel is not null) OpenAICompatibleModel = openAICompatibleModel;
         if (openRouterModel is not null) OpenRouterModel = openRouterModel;
         if (deepSeekModel is not null) DeepSeekModel = deepSeekModel;
+        if (openCodeGoModel is not null) OpenCodeGoModel = openCodeGoModel;
     }
     public AiProviderKind Provider { get; init; }
     public string BaseUrl { get; init; } = "https://api.openai.com/v1";
@@ -25,6 +27,8 @@ public sealed record AiOptions
     public string OpenAICompatibleModel { get; init; } = "gpt-4.1-mini";
     public string OpenRouterModel { get; init; } = "openai/gpt-4.1-mini";
     public string DeepSeekModel { get; init; } = "deepseek-flash";
+    /// <summary>OpenCode Go's inference gateway uses the OpenAI chat-completions shape.</summary>
+    public string OpenCodeGoModel { get; init; } = "deepseek-v4.1-flash";
     public string Model
     {
         get => Provider switch
@@ -32,6 +36,7 @@ public sealed record AiOptions
             AiProviderKind.OpenAICompatible => OpenAICompatibleModel,
             AiProviderKind.OpenRouter => OpenRouterModel,
             AiProviderKind.DeepSeek => DeepSeekModel,
+            AiProviderKind.OpenCodeGo => OpenCodeGoModel,
             _ => AnthropicModel
         };
         init
@@ -41,6 +46,7 @@ public sealed record AiOptions
                 case AiProviderKind.OpenAICompatible: OpenAICompatibleModel = value; break;
                 case AiProviderKind.OpenRouter: OpenRouterModel = value; break;
                 case AiProviderKind.DeepSeek: DeepSeekModel = value; break;
+                case AiProviderKind.OpenCodeGo: OpenCodeGoModel = value; break;
                 default: AnthropicModel = value; break;
             }
         }
@@ -78,6 +84,7 @@ public static class AiRules
         AiProviderKind.Anthropic => "https://api.anthropic.com",
         AiProviderKind.OpenRouter => "https://openrouter.ai/api/v1",
         AiProviderKind.DeepSeek => "https://api.deepseek.com",
+        AiProviderKind.OpenCodeGo => "https://opencode.ai/inference/go/openai/v1",
         _ => options.BaseUrl
     };
     public static string ChatUrl(AiProviderKind provider) => provider switch
@@ -85,6 +92,7 @@ public static class AiRules
         AiProviderKind.Anthropic => "https://claude.ai/new",
         AiProviderKind.OpenRouter => "https://openrouter.ai/chat",
         AiProviderKind.DeepSeek => "https://chat.deepseek.com/",
+        AiProviderKind.OpenCodeGo => "https://opencode.ai/",
         _ => "https://chatgpt.com/"
     };
     public static string? StopNote(string reason)

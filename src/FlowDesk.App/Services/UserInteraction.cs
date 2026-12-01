@@ -68,20 +68,7 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
         if (!TryBeginDialog()) return [];
         try
         {
-            var picker = new AppPicker(multiple, async () =>
-            {
-                return await Task.Run<IReadOnlyList<AppChoice>>(() =>
-                {
-                    var candidates = App.ViewModels.Services.Capture.CaptureOpenWindows();
-                    int? currentDesktop = DesktopLabels.CurrentDesktopIndex(candidates.Select(c => c.Window));
-                    return candidates.Where(c => c.Problem is null && c.Item.App is not null).Select(c =>
-                    {
-                        var item = c.Item.Clone(); item.App = ShellLauncher.StableApp(item.App!);
-                        return new AppChoice("window:" + c.Window.Handle, item, c.Window.ExePath,
-                            DesktopLabels.Prefix(c.Window, c.Window.Title, currentDesktop));
-                    }).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
-                });
-            }, () => PickPathAsync(ItemKind.App));
+            var picker = new AppPicker(multiple, OpenWindowChoicesAsync, () => PickPathAsync(ItemKind.App));
             var dialog = Dialog(multiple ? "Add apps" : "Add app", picker, multiple ? "Add apps" : "Add app");
             dialog.IsPrimaryButtonEnabled = false;
             dialog.Opened += (_, _) => picker.FocusSearch();
@@ -95,6 +82,11 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
         catch (Exception ex) { new CrashLog().TryWrite(CrashSource.UiThread, ex); return []; }
         finally { EndDialog(); }
     }
+    /// <summary>The picker's two providers, loaded together for the editor's persistent app panel.</summary>
+    public Task<AppSourceLists> LoadAppSourcesAsync() =>
+        AppPickerSources.LoadAllAsync(PaletteShellIndex.InstalledAppsAsync, OpenWindowChoicesAsync);
+    private static Task<IReadOnlyList<AppChoice>> OpenWindowChoicesAsync() =>
+        Task.Run<IReadOnlyList<AppChoice>>(() => OpenWindowAppChoices.Read(App.ViewModels.Services.Capture));
     public async Task<WorkspaceItem?> NewWebsiteAsync()
     {
         if (!TryBeginDialog()) return null;

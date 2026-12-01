@@ -2,6 +2,7 @@ using FlowDesk.App.ViewModels;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
 namespace FlowDesk.App.Views;
@@ -49,7 +50,22 @@ public sealed partial class WorkspacesPage : Page
     private void NewWorkspace_Click(SplitButton sender, SplitButtonClickEventArgs e)
     {
         if (DataContext is FlowDesk.App.ViewModels.WorkspacesViewModel vm &&
-            vm.NewFromWindowsCommand.CanExecute(null))
-            vm.NewFromWindowsCommand.Execute(null);
+            vm.NewEmptyCommand.CanExecute(null))
+            vm.NewEmptyCommand.Execute(null);
+    }
+
+    /// <summary>Clicking a workspace card opens its layout editor; buttons and their menus keep their own action.</summary>
+    private void WorkspaceCard_Tapped(object sender, TappedRoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: WorkspaceViewModel workspace }) return;
+        if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+        if (workspace.EditCommand.CanExecute(null)) workspace.EditCommand.Execute(null);
+    }
+
+    private static bool IsInsideButton(DependencyObject? node)
+    {
+        for (; node is not null; node = VisualTreeHelper.GetParent(node))
+            if (node is Button) return true;
+        return false;
     }
 }

@@ -1,3 +1,4 @@
+using FlowDesk.Core.Apps;
 using FlowDesk.Core.Capture;
 using FlowDesk.Core.Model;
 using FlowDesk.Core.Restore;
@@ -12,6 +13,7 @@ public interface IUserInteraction
     Task<bool> ConfirmAsync(string title, string message, string primary);
     Task<string?> PickPathAsync(ItemKind kind);
     Task<IReadOnlyList<WorkspaceItem>> PickAppsAsync(bool multiple = false);
+    Task<AppSourceLists> LoadAppSourcesAsync();
     Task<string?> PickFileAsync(string extension);
     Task<WorkspaceItem?> NewWebsiteAsync();
     Task<WorkspaceItem?> EditItemAsync(WorkspaceItem item);
