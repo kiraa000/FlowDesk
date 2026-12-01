@@ -1,5 +1,6 @@
 using FlowDesk.App.ViewModels;
 using FlowDesk.App.Views;
+using FlowDesk.Core.Hotkeys;
 using FlowDesk.Core.Palette;
 using Microsoft.UI.Dispatching;
 
@@ -103,6 +104,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         window.ModeEnabled = ModeEnabled;
         window.ClipboardEnabled = () => clipboard.History.Enabled;
         window.ClipboardQuery = QueryClipboardV3;
+        window.KeysQuery = QueryShortcutSheet;
         window.ClearClipboard = ClearClipboardHistory;
         vm.Settings.ApplyClipboardHistory = SetClipboardAsync;
         vm.Settings.ClearClipboardHistory = ClearClipboardHistory;
@@ -182,6 +184,7 @@ internal sealed partial class CommandPaletteService : IDisposable
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
             dispatcher.TryEnqueue(() => Toggle(target, started, mode: PaletteMode.Clipboard));
         });
+        services.Hotkeys.AppCommand = RunAppShortcut;
         try { await services.Hotkeys.SetPaletteWindowsKeyAsync(services.Settings.PaletteWindowsKey); }
         catch (Exception ex) { Log(ex); notify("Windows-key option unavailable. The regular palette shortcut still works."); }
         if (services.Settings.ClipboardHistoryEnabled)
@@ -230,7 +233,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         if (mode == PaletteMode.Clipboard && !clipboard.History.Enabled) return;
         if (window.IsOpen)
         {
-            if (mode == PaletteMode.Clipboard && window.Mode != mode) window.SetMode(mode);
+            if (mode is PaletteMode.Clipboard or PaletteMode.Keys && window.Mode != mode) window.SetMode(mode);
             else if (!onlyOpen) window.HidePalette();
             return;
         }
@@ -238,7 +241,45 @@ internal sealed partial class CommandPaletteService : IDisposable
         StartFileDetection();
         StartSourceSnapshots(mode);
         Snapshot(capturedTarget, capturedProcess);
-        window.Open(target, services.Settings.Theme, started, mode);
+        window.Open(target, services.Settings.Theme, started, mode, services.Settings.PaletteMonitor);
+    }
+    /// <summary>Hotkey-thread entry for app shortcuts. Captures the foreground before dispatch, like the palette.</summary>
+    private void RunAppShortcut(string id)
+    {
+        nint target = CommandPaletteWindow.Foreground;
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (id == HotkeyCatalog.ShortcutSheetId) { dispatcher.TryEnqueue(() => Toggle(target, started, onlyOpen: true, mode: PaletteMode.Keys)); return; }
+        int slot = HotkeyCatalog.WorkspaceSlot(id);
+        if (slot > 0) dispatcher.TryEnqueue(() => _ = OpenWorkspaceSlotAsync(slot));
+    }
+    private async Task OpenWorkspaceSlotAsync(int slot)
+    {
+        try
+        {
+            if (disposed || !available()) return;
+            if (vm.IsBusy) { notify("FlowDesk is busy. Try again when the current operation finishes."); return; }
+            if (slot > vm.WorkspacesCollection.Count)
+            {
+                notify(vm.WorkspacesCollection.Count == 0 ? "No workspaces yet. Create one on the Workspaces page."
+                    : $"There is no workspace {slot}. You have {FlowDesk.Core.CountText.Format(vm.WorkspacesCollection.Count, "workspace")}.");
+                return;
+            }
+            await vm.OpenAsync(vm.WorkspacesCollection[slot - 1]);
+            NotifyProblem();
+        }
+        catch (Exception ex) { Log(ex); notify("The workspace could not be opened. Try again."); }
+    }
+    private IReadOnlyList<CommandMatch> QueryShortcutSheet(string text)
+    {
+        var settings = services.Settings;
+        var disabled = new HashSet<string>(settings.DisabledShortcuts, StringComparer.Ordinal);
+        bool Enabled(string id) => !disabled.Contains(id) && (id == HotkeyCatalog.GameModeToggleId || id == HotkeyCatalog.PaletteId ||
+            (id == HotkeyCatalog.ClipboardId ? settings.ClipboardHistoryEnabled : settings.WindowShortcutsEnabled));
+        var rows = ShortcutSheet.Rows(ShortcutRebinding.Effective(settings.ShortcutOverrides), Enabled, text);
+        Func<Task> openHotkeys = () => { EnsureIdle(); showMain(); vm.Navigate(vm.IsHotkeysVisible ? AppPage.Hotkeys : AppPage.Settings); return Task.CompletedTask; };
+        return rows.Select((row, index) => new CommandMatch(new CommandItem("shortcut:" + row.Id, row.Title,
+            row.Enabled ? $"{row.Shortcut} · {row.Group}" : $"{row.Shortcut} · {row.Group} · Off",
+            CommandKind.Help, "", openHotkeys, ActionHint: "Change in FlowDesk", RecordUsage: false), 1000 - index, [])).ToArray();
     }
     private bool ModeEnabled(PaletteMode mode) => mode switch
     {

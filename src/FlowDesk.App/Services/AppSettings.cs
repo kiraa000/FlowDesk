@@ -1,4 +1,5 @@
 using FlowDesk.Core.Palette;
+using FlowDesk.Core.Placement;
 
 namespace FlowDesk.App.Services;
 
@@ -55,6 +56,8 @@ public sealed class AppSettings
     public DateTimeOffset? AdvancedModeAgreedAt { get; set; }
     /// <summary>Advanced tool ids the user opens with FlowDesk at startup. Off for every tool in older files.</summary>
     public List<string> AutoStartTools { get; set; } = [];
+    /// <summary>Startup app ids (Calm Windows) FlowDesk opens 1 minute after a sign-in launch instead of Windows.</summary>
+    public List<string> DelayedStartup { get; set; } = [];
     public List<string> DisabledShortcuts { get; set; } = [];
     [System.Text.Json.Serialization.JsonConverter(typeof(ShortcutOverridesConverter))]
     public Dictionary<string, string> ShortcutOverrides { get; set; } = [];
@@ -77,6 +80,8 @@ public sealed class AppSettings
     /// <summary>Opt-in, memory-only clipboard history; absent in old files means off.</summary>
     public bool ClipboardHistoryEnabled { get; set; }
     public bool PaletteWindowsKey { get; set; }
+    /// <summary>Which monitor the palette opens on. Active matches the window that had focus; older files use it.</summary>
+    public FlowDesk.Core.Palette.PaletteMonitorMode PaletteMonitor { get; set; } = FlowDesk.Core.Palette.PaletteMonitorMode.Active;
     public bool PaletteWindowsEnabled { get; set; } = true;
     public bool PaletteFilesEnabled { get; set; } = true;
     public bool PaletteEdgeBookmarks { get; set; } = true;
@@ -94,6 +99,10 @@ public sealed class AppSettings
     public List<string> EmojiRecent { get; set; } = [];
     /// <summary>Emoji ids the user pinned.</summary>
     public List<string> EmojiPinned { get; set; } = [];
+    /// <summary>Workspaces that open when their saved monitor set connects (workspace id -> match key). Empty on old files.</summary>
+    public Dictionary<string, string> WorkspaceMonitorSignatures { get; set; } = [];
+    /// <summary>Per-app placement rules. Empty on old files; the UI caps the list and drops unusable entries.</summary>
+    public List<PlacementRule> PlacementRules { get; set; } = [];
     public bool PaletteCalculatorEnabled { get; set; } = true;
     public bool PaletteSystemEnabled { get; set; } = true;
     public bool PaletteWebEnabled { get; set; } = true;
@@ -133,8 +142,42 @@ public sealed class AppSettings
         settings.Snippets = NormalizeSnippets(settings.Snippets);
         settings.EmojiRecent = NormalizeEmojiIds(settings.EmojiRecent, MaxEmojiRecent);
         settings.EmojiPinned = NormalizeEmojiIds(settings.EmojiPinned, MaxEmojiPinned);
+        settings.PlacementRules = NormalizePlacementRules(settings.PlacementRules);
+        settings.WorkspaceMonitorSignatures = NormalizeMonitorSignatures(settings.WorkspaceMonitorSignatures);
         settings.Theme ??= "System"; settings.TerminalProgram ??= ""; settings.PaletteWebTemplate ??= "";
         return settings;
+    }
+
+    /// <summary>Drops unusable rules from damaged/shared files; a missing list stays empty.</summary>
+    internal static List<PlacementRule> NormalizePlacementRules(List<PlacementRule>? source)
+    {
+        var result = new List<PlacementRule>(Math.Min(source?.Count ?? 0, 200));
+        if (source is null) return result;
+        foreach (var stored in source)
+        {
+            if (result.Count >= 200) break;
+            if (stored is null || string.IsNullOrWhiteSpace(stored.AppKey)) continue;
+            if (!Enum.IsDefined(stored.Zone)) continue;
+            stored.AppKey = stored.AppKey.Trim();
+            stored.ExePath ??= "";
+            stored.DisplayName ??= "";
+            stored.MonitorId ??= "";
+            if (stored.MonitorIndex < 0) stored.MonitorIndex = 0;
+            result.Add(stored);
+        }
+        return result;
+    }
+
+    private static Dictionary<string, string> NormalizeMonitorSignatures(Dictionary<string, string>? source)
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (source is null) return result;
+        foreach (var pair in source)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value)) continue;
+            result[pair.Key] = pair.Value;
+        }
+        return result;
     }
 
     /// <summary>

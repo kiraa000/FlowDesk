@@ -5,11 +5,84 @@
     xmlns:services="using:FlowDesk.App.Services"
     xmlns:vm="using:FlowDesk.App.ViewModels"
     xmlns:views="using:FlowDesk.App.Views">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
-        <views:PageScrollPanel>
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled"
+                  HorizontalContentAlignment="Stretch">
+        <views:PageScrollPanel HorizontalAlignment="Stretch">
         <StackPanel Margin="32,24" MaxWidth="1000" Spacing="24">
             <TextBlock Text="Focus" Style="{StaticResource TitleTextBlockStyle}"
                        Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+
+            <Border Padding="16"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}">
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Your focus" Style="{StaticResource BodyStrongTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="No Focus sessions yet."
+                               Visibility="{Binding NoFocusStats, Converter={StaticResource BoolVisibility}}"
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                    <StackPanel Spacing="12"
+                                Visibility="{Binding HasFocusStats, Converter={StaticResource BoolVisibility}}">
+                        <Grid ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" Spacing="2">
+                                <TextBlock Text="{Binding TodayFocusText}" Style="{StaticResource BodyLargeTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="Today" Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Spacing="2">
+                                <TextBlock Text="{Binding WeekFocusText}" Style="{StaticResource BodyLargeTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="This week" Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Spacing="2">
+                                <TextBlock Text="{Binding StreakText}" Style="{StaticResource BodyLargeTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="Streak" Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="3" Spacing="2">
+                                <TextBlock Text="{Binding BlockedTodayText}" Style="{StaticResource BodyLargeTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                <TextBlock Text="Blocked today" Style="{StaticResource CaptionTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+                        </Grid>
+                        <ItemsControl ItemsSource="{Binding FocusBars}" IsTabStop="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:FocusBarRow">
+                                    <StackPanel Spacing="4" Width="28">
+                                        <Grid Height="56">
+                                            <Rectangle Width="16" Height="{Binding Height}" VerticalAlignment="Bottom"
+                                                       HorizontalAlignment="Center" RadiusX="2" RadiusY="2"
+                                                       Fill="{ThemeResource AccentFillColorDefaultBrush}" />
+                                        </Grid>
+                                        <TextBlock Text="{Binding Label}" Style="{StaticResource CaptionTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   AutomationProperties.Name="{Binding AutomationName}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
 
             <Border Padding="24"
                     Visibility="{Binding IsRunning, Converter={StaticResource BoolVisibility}}"
@@ -58,6 +131,18 @@
                         </StackPanel>
                         <Button Content="Allow 5 minutes" Command="{Binding AllowLastBlockedCommand}"
                                 AutomationProperties.Name="Allow last blocked app for 5 minutes" />
+                    </StackPanel>
+                    <StackPanel Spacing="8" Visibility="{Binding CanAllowLastBlockedSite, Converter={StaticResource BoolVisibility}}">
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                            <FontIcon Glyph="&#xE774;" FontSize="16"
+                                      Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                      VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding LastBlockedSite}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" TextWrapping="Wrap"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button Content="Allow 5 minutes" Command="{Binding AllowLastBlockedSiteCommand}"
+                                AutomationProperties.Name="Allow last blocked website for 5 minutes" />
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -110,6 +195,11 @@
                                   OnContent="Only allowed apps stay open"
                                   OffContent="Only the blocked list is enforced"
                                   IsOn="{Binding BlockAll, Mode=TwoWay}" />
+                    <ToggleSwitch Header="Take a 5-minute break after each session"
+                                  OnContent="FlowDesk reminds you when the break is over"
+                                  OffContent="No break reminder"
+                                  AutomationProperties.Name="Take a 5-minute break after each session"
+                                  IsOn="{Binding TakeBreak, Mode=TwoWay}" />
                 </StackPanel>
 
                 <StackPanel Spacing="8">
@@ -125,6 +215,10 @@
                         <Button Grid.Column="1" Content="Add apps" AutomationProperties.Name="Add blocked apps"
                                 Command="{Binding AddAppsCommand}" CommandParameter="Blocked" />
                     </Grid>
+                    <TextBlock Text="FlowDesk closes these apps during a Focus session."
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap" />
                     <TextBlock Text="No blocked apps yet. Add the apps you want to keep out of a session."
                                Visibility="{Binding BlockedEmpty, Converter={StaticResource BoolVisibility}}"
                                Style="{StaticResource BodyTextBlockStyle}"
@@ -166,6 +260,61 @@
                                         <Button Grid.Column="2" Content="Remove"
                                                 Click="RemoveBlocked_Click"
                                                 AutomationProperties.Name="Remove blocked app" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+                <StackPanel Spacing="8">
+                    <TextBlock Text="Blocked websites"
+                               Style="{StaticResource BodyStrongTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Text="Tabs on these sites close during a Focus session. Works in Chrome, Edge, Brave, Vivaldi, Opera and Firefox."
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" PlaceholderText="youtube.com"
+                                 Text="{Binding SiteInput, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 KeyDown="SiteBox_KeyDown"
+                                 AutomationProperties.Name="Website to block" />
+                        <Button Grid.Column="1" Content="Add" Command="{Binding AddSiteCommand}"
+                                AutomationProperties.Name="Add blocked website" />
+                    </Grid>
+                    <TextBlock Text="No blocked websites yet."
+                               Visibility="{Binding BlockedSitesEmpty, Converter={StaticResource BoolVisibility}}"
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding BlockedSites}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <Border Padding="12" Margin="0,0,0,8"
+                                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <FontIcon Grid.Column="0" Glyph="&#xE774;" FontSize="16"
+                                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                  VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding}"
+                                                   Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                        <Button Grid.Column="2" Content="Remove"
+                                                Click="RemoveSite_Click"
+                                                AutomationProperties.Name="Remove blocked website" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>

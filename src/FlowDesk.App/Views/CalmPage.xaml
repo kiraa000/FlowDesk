@@ -152,7 +152,11 @@
                             <DataTemplate>
                                 <controls:SettingsCard IsTabStop="False" AutomationProperties.Name="{Binding Name}">
                                     <controls:SettingsCard.Header>
-                                        <StackPanel Orientation="Horizontal" Spacing="12">
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="20" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
                                             <Grid Width="20" Height="20" VerticalAlignment="Center">
                                                 <FontIcon x:Name="StartupIconFallback" Glyph="&#xE7C3;" FontSize="16"
                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -162,10 +166,14 @@
                                                        services:IconSource.Fallback="{Binding ElementName=StartupIconFallback}"
                                                        Width="20" Height="20" />
                                             </Grid>
-                                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                            <!-- The entry name is user data and can be extremely long; trim it
+                                                 inside the header so it never pushes the toggles past the edge. -->
+                                            <TextBlock Grid.Column="1" Text="{Binding Name}" VerticalAlignment="Center"
                                                        Style="{StaticResource BodyTextBlockStyle}"
-                                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                                        </StackPanel>
+                                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                                       ToolTipService.ToolTip="{Binding RawName}" />
+                                        </Grid>
                                     </controls:SettingsCard.Header>
                                     <controls:SettingsCard.Description>
                                         <TextBlock Text="{Binding Caption}"
@@ -175,7 +183,13 @@
                                                    ToolTipService.ToolTip="{Binding Command}" />
                                     </controls:SettingsCard.Description>
                                     <StackPanel Orientation="Horizontal" Spacing="8"
-                                                VerticalAlignment="Center">
+                                                VerticalAlignment="Center" HorizontalAlignment="Right">
+                                        <CheckBox Content="1 min later"
+                                                  MinWidth="0"
+                                                  IsChecked="{Binding IsDelayed, Mode=TwoWay}"
+                                                  IsEnabled="{Binding CanDelay}"
+                                                  AutomationProperties.Name="{Binding DelayName}"
+                                                  ToolTipService.ToolTip="FlowDesk opens this app 1 minute after you sign in, so your PC is ready sooner" />
                                         <ToggleSwitch IsOn="{Binding IsOn, Mode=TwoWay}"
                                                       IsEnabled="{Binding CanChange}"
                                                       AutomationProperties.Name="{Binding Name}" />

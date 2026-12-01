@@ -48,6 +48,26 @@ public sealed class Win32WindowOps(Func<long>? mainWindow = null) : IWindowOps
             Math.Max(0, min.MinTrack.X - insets.Left - insets.Right), Math.Max(0, min.MinTrack.Y - insets.Top - insets.Bottom), fixedWindow);
     }
 
+    [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref uint value, int size);
+    private const long WS_EX_TOPMOST = 0x00000008;
+    private const int DWMWA_BORDER_COLOR = 34;
+    private const uint DwmColorDefault = 0xFFFFFFFF, PinnedBorder = 0x0000B4FF; // COLORREF 0x00BBGGRR: amber
+
+    public bool? ToggleTopmost(long handle)
+    {
+        nint h = (nint)handle;
+        if (!IsWindow(h)) return null;
+        bool onTop = (GetWindowLongPtr(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        // HWND_TOPMOST = -1, HWND_NOTOPMOST = -2; NOSIZE | NOMOVE | NOACTIVATE | NOOWNERZORDER.
+        if (!SetWindowPos(h, onTop ? -2 : -1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200)) return null;
+        bool now = (GetWindowLongPtr(h, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        if (now == onTop) return null;
+        // Optional visible mark (Windows 11): an amber frame while pinned, the default frame after.
+        uint color = now ? PinnedBorder : DwmColorDefault;
+        _ = DwmSetWindowAttribute(h, DWMWA_BORDER_COLOR, ref color, sizeof(uint));
+        return now;
+    }
+
     public PixelRect? GetVisibleFrame(long handle)
     {
         nint h = (nint)handle;

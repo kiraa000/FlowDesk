@@ -5,6 +5,7 @@ using FlowDesk.App.Autosave;
 using FlowDesk.App.Services;
 using FlowDesk.App.Tour;
 using FlowDesk.Core;
+using FlowDesk.Core.Docking;
 using FlowDesk.Core.Model;
 using FlowDesk.Core.Restore;
 using FlowDesk.Core.Hotkeys;
@@ -80,6 +81,16 @@ public partial class AppViewModels : ObservableObject
         Hotkeys = new(this); Calm = new(this); Advanced = new(this);
         Services.StateChanged += Workspaces.InvalidateDeleteUndo;
         Services.SaveFailed += message => Ui.Enqueue(() => ShowStatus(message, StatusKind.Error));
+        Services.SettingsReplaced += () => Ui.Enqueue(() =>
+        {
+            RefreshMonitorSettings();
+            Workspaces.Placement.Reload();
+        });
+        Services.Docking.MonitorsChanged += () => Ui.Enqueue(() =>
+        {
+            RefreshMonitorSettings();
+            Workspaces.Placement.Reload();
+        });
         Tour.Finished += () =>
         {
             Services.Data.TourCompleted = true;
@@ -97,6 +108,7 @@ public partial class AppViewModels : ObservableObject
         await Services.LoadAsync();
         foreach (var workspace in Services.Data.Workspaces) WorkspacesCollection.Add(new(workspace, this));
         Workspaces.UpdateEmpty(); Settings.Load(); Focus.Load();
+        Workspaces.Placement.Reload();
         RefreshInputPages();
         RefreshAdvancedPages();
         if (IsAdvancedVisible) await Advanced.RefreshAsync();
@@ -219,6 +231,29 @@ public partial class AppViewModels : ObservableObject
         Services.Settings.SetAlwaysAddNewWindows(workspace.Model.Id, always);
         Services.Changed();
         if (activeWorkspace?.Model.Id == workspace.Model.Id) AutoSave.Coordinator.SetAlwaysAdd(always);
+    }
+
+    internal void SetOpenOnMonitors(WorkspaceViewModel workspace, bool open)
+    {
+        var signature = Services.Docking.RefreshCurrentSignature();
+        if (open && signature.MatchKey.Length == 0)
+        {
+            workspace.SetOpenOnMonitorsFromSettings(false);
+            ShowStatus("No monitors were found, so this workspace cannot open on connect.", StatusKind.Warning);
+            return;
+        }
+        IReadOnlyList<string> moved = [];
+        if (open) moved = DockingSignatureOwnership.Claim(Services.Settings.WorkspaceMonitorSignatures,
+            workspace.Model.Id, signature.MatchKey);
+        else DockingSignatureOwnership.Release(Services.Settings.WorkspaceMonitorSignatures, workspace.Model.Id);
+        Services.Changed();
+        RefreshMonitorSettings();
+        if (moved.Count > 0) ShowStatus("Another workspace was moved to open on these monitors.");
+    }
+
+    internal void RefreshMonitorSettings()
+    {
+        foreach (var workspace in WorkspacesCollection) workspace.RefreshMonitorSettings();
     }
 
     internal void PersistAlwaysAdd(string workspaceId, bool always)
@@ -450,6 +485,7 @@ public partial class AppViewModels : ObservableObject
         Services.Tracker.ForgetWorkspace(workspace.Model.Id);
         Services.Switcher.ResetSession(workspace.Model.Id);
         Services.Settings.ClearActiveWorkspaceIfMatches(workspace.Model.Id);
+        DockingSignatureOwnership.Release(Services.Settings.WorkspaceMonitorSignatures, workspace.Model.Id);
         if (Services.Switcher.ActiveWorkspaceId == workspace.Model.Id) Services.Switcher.ClearActive();
         if (activeWorkspace == workspace)
         {

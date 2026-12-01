@@ -35,6 +35,6 @@ public sealed class FocusFixWiringTests
     public void Focus_timer_errors_use_the_app_log_path()
     {
         var services = Source("Services", "AppServices.cs");
-        Assert.Contains("Focus = new(Windows, onError: LogContextFailure);", services);
+        Assert.Contains("Focus = new(Windows, onError: LogContextFailure, foreground: focusSites", services);
     }
 }

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FlowDesk.Core;
+using FlowDesk.Core.Focus;
 using FlowDesk.Core.Hotkeys;
 using FlowDesk.Core.Model;
 using FlowDesk.Core.Palette;
@@ -41,10 +42,10 @@ public static class SettingsTransfer
         "Theme", "MinimizePrevious", "LaunchTimeoutSeconds", "CheckForUpdates", "WindowShortcutsEnabled", "ResizeTouchingWindowsTogether",
         "DisabledShortcuts", "ShortcutOverrides",
         "AutoGameMode", "WindowMaximized", "LastPage",
-        "QuickLookEnabled", "ClipboardHistoryEnabled", "PaletteWindowsKey", "PaletteWindowsEnabled", "PaletteFilesEnabled",
+        "QuickLookEnabled", "ClipboardHistoryEnabled", "PaletteWindowsKey", "PaletteMonitor", "PaletteWindowsEnabled", "PaletteFilesEnabled",
         "PaletteEdgeBookmarks", "PaletteChromeBookmarks", "PaletteFirefoxBookmarks", "PaletteCalculatorEnabled", "PaletteSystemEnabled",
         "PaletteWebEnabled", "PaletteWebFallback", "PaletteWebEngine", "PaletteWebTemplate", "HotCornersEnabled", "HotCornerTopLeft",
-        "HotCornerTopRight", "HotCornerBottomLeft", "HotCornerBottomRight", "TerminalProgram",
+        "HotCornerTopRight", "HotCornerBottomLeft", "HotCornerBottomRight", "TerminalProgram", "PlacementRules",
         // Snippets are user content like custom commands. TextExpansionEnabled is NOT here: the keyboard
         // expansion consent stays per machine, so an import never turns typing replacement on by itself.
         "Snippets"];
@@ -154,8 +155,10 @@ public static class SettingsTransfer
             Read("focus", node =>
             {
                 var value = node.Deserialize<FocusSettings>(JsonStore.Options) ?? throw new JsonException();
-                if (value.Blocked is null || value.Allowed is null || value.Blocked.Concat(value.Allowed).Any(r => r is null || r.Name is null) ||
+                if (value.Blocked is null || value.Allowed is null || value.BlockedSites is null ||
+                    value.Blocked.Concat(value.Allowed).Any(r => r is null || r.Name is null) ||
                     !Enum.IsDefined(value.Strictness) || !FocusSettings.DurationChoices.Contains(value.DurationMinutes)) throw new JsonException();
+                value.BlockedSites = FocusSites.NormalizeAll(value.BlockedSites);
                 preview.Focus = value; return new("focus", "Focus settings");
             });
             Read("settings", node =>
@@ -165,7 +168,9 @@ public static class SettingsTransfer
                 var value = safe.Deserialize<AppSettings>(JsonStore.Options) ?? throw new JsonException();
                 if (value.LastPage is not ("Workspaces" or "Capture" or "Settings" or "Layouts" or "Advanced" or "Focus" or "Calm" or "Hotkeys" or "Details")) throw new JsonException();
                 if (value.Theme is not ("System" or "Light" or "Dark") || value.DisabledShortcuts is null || value.ShortcutOverrides is null || value.Ai is null ||
-                    !Enum.IsDefined(value.PaletteWebEngine) || !Enum.IsDefined(value.Ai.Provider) || value.TerminalProgram is null || value.PaletteWebTemplate is null ||
+                    value.PlacementRules is null || value.PlacementRules.Any(r => r is null || string.IsNullOrWhiteSpace(r.AppKey) ||
+                        !Enum.IsDefined(r.Zone) || r.ExePath is null || r.DisplayName is null || r.MonitorId is null) ||
+                    !Enum.IsDefined(value.PaletteMonitor) || !Enum.IsDefined(value.PaletteWebEngine) || !Enum.IsDefined(value.Ai.Provider) || value.TerminalProgram is null || value.PaletteWebTemplate is null ||
                     !Enum.IsDefined(value.HotCornerTopLeft) || !Enum.IsDefined(value.HotCornerTopRight) || !Enum.IsDefined(value.HotCornerBottomLeft) || !Enum.IsDefined(value.HotCornerBottomRight) ||
                     AiRules.Validate(value.Ai with { Provider = AiProviderKind.OpenAICompatible, Model = value.Ai.Model }) is not null) throw new JsonException();
                 preview.Settings = safe; int changes = value.ShortcutOverrides.Count + value.DisabledShortcuts.Count;
@@ -271,6 +276,7 @@ public static class SettingsTransfer
                 AppSettings.NormalizeSnippets(selection.Replace ? settings.Snippets : local.Snippets.Concat(settings.Snippets ?? []).ToList());
             settings.TextExpansionEnabled = local.TextExpansionEnabled;
             settings.LaunchTimeoutSeconds = AppSettings.ClampLaunchTimeout(settings.LaunchTimeoutSeconds);
+            settings.PlacementRules = AppSettings.NormalizePlacementRules(settings.PlacementRules);
             settings.DisabledShortcuts = new ShortcutPolicy(settings.DisabledShortcuts).DisabledIds.ToList();
             settings.ShortcutOverrides = ResolveShortcuts(importedSettings["ShortcutOverrides"] as JsonObject ?? Object(settings)["ShortcutOverrides"] as JsonObject, settings, warnings);
         }

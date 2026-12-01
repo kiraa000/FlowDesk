@@ -19,6 +19,9 @@ public sealed record FocusRuleRow(FocusAppRule Rule, string ExePath)
     public string Detail => Rule.ExeName is { Length: > 0 } exe ? exe + ".exe" : "Packaged app";
 }
 
+/// <summary>One bar in the seven-day row; Height is in device-independent pixels.</summary>
+public sealed record FocusBarRow(string Label, double Height, string AutomationName);
+
 // UI state is dispatcher-owned. Even watcher state reads run on a worker: its lock covers enumeration.
 public partial class FocusViewModel : ObservableObject, IContextFocus
 {
@@ -28,12 +31,16 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     private double totalSeconds;
     public ObservableCollection<FocusRuleRow> Blocked { get; } = [];
     public ObservableCollection<FocusRuleRow> Allowed { get; } = [];
+    public ObservableCollection<string> BlockedSites { get; } = [];
     public bool BlockedEmpty => Blocked.Count == 0;
     public bool AllowedEmpty => Allowed.Count == 0;
+    public bool BlockedSitesEmpty => BlockedSites.Count == 0;
+    [ObservableProperty] public partial string SiteInput { get; set; } = "";
     public int[] Durations { get; } = [25, 50, 90];
     [ObservableProperty] public partial int Duration { get; set; } = 25;
     [ObservableProperty] public partial int StrictnessIndex { get; set; }
     [ObservableProperty] public partial bool BlockAll { get; set; }
+    [ObservableProperty] public partial bool TakeBreak { get; set; }
     [ObservableProperty] public partial bool IsRunning { get; set; }
     [ObservableProperty] public partial bool CanPause { get; set; }
     [ObservableProperty] public partial string PauseLabel { get; set; } = "Pause";
@@ -52,10 +59,23 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     [ObservableProperty] public partial string LastBlockedExeName { get; set; } = "";
     [ObservableProperty] public partial string LastBlockedAumid { get; set; } = "";
     [ObservableProperty] public partial bool CanAllowLastBlocked { get; set; }
+    [ObservableProperty] public partial string LastBlockedSite { get; set; } = "";
+    [ObservableProperty] public partial bool CanAllowLastBlockedSite { get; set; }
+    [ObservableProperty] public partial bool HasFocusStats { get; set; }
+    [ObservableProperty] public partial string TodayFocusText { get; set; } = "0 min";
+    [ObservableProperty] public partial string WeekFocusText { get; set; } = "0 min";
+    [ObservableProperty] public partial string StreakText { get; set; } = "0 days";
+    [ObservableProperty] public partial string BlockedTodayText { get; set; } = "0";
+    public bool NoFocusStats => !HasFocusStats;
+    public ObservableCollection<FocusBarRow> FocusBars { get; } = [];
+    /// <summary>Keeps the WinEvent hook (and its delegate) alive for the app lifetime.</summary>
+    internal FocusSiteEvents SiteEvents { get; }
+    private string? lastBlockedDomain;
     public FocusViewModel(AppViewModels owner)
     {
         this.owner = owner;
         Blocked.CollectionChanged += (_, _) => UpdateStart();
+        BlockedSites.CollectionChanged += (_, _) => OnPropertyChanged(nameof(BlockedSitesEmpty));
         SessionChanged += ClearLastBlocked;
         owner.Services.Focus.AppBlocked += (_, e) =>
         {
@@ -72,6 +92,50 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
                 CanAllowLastBlocked = e.CanAllowTemporarily;
             });
         };
+        owner.Services.Focus.SiteBlocked += (_, e) =>
+        {
+            int generation = Volatile.Read(ref allowanceGeneration);
+            owner.Ui.Enqueue(() =>
+            {
+                if (generation != allowanceGeneration) return;
+                lastBlockedDomain = e.CanAllowTemporarily ? e.Domain : null;
+                LastBlockedSite = $"{e.Domain} is blocked during Focus";
+                CanAllowLastBlockedSite = e.CanAllowTemporarily;
+            });
+        };
+        owner.Services.Focus.SessionCompleted += (_, session) =>
+        {
+            owner.Services.RecordFocusSession(session);
+            owner.Ui.Enqueue(RefreshStats);
+        };
+        // Foreground and window-title changes only set a flag; the watcher's timer does the UIA read.
+        SiteEvents = new(owner.Services.Focus.NotifySiteCheckNeeded);
+    }
+
+    partial void OnHasFocusStatsChanged(bool value) => OnPropertyChanged(nameof(NoFocusStats));
+
+    /// <summary>Recomputes the compact history card from the in-memory day totals.</summary>
+    public void RefreshStats()
+    {
+        var summary = FocusStats.Summarize(owner.Services.Stats, DateOnly.FromDateTime(DateTime.Now));
+        HasFocusStats = summary.HasSessions;
+        TodayFocusText = MinutesText(summary.TodayMinutes);
+        WeekFocusText = MinutesText(summary.WeekMinutes);
+        StreakText = summary.StreakDays == 1 ? "1 day" : summary.StreakDays + " days";
+        BlockedTodayText = summary.BlockedToday.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        int max = summary.Bars.Count == 0 ? 0 : summary.Bars.Max(b => b.Minutes);
+        FocusBars.Clear();
+        foreach (var bar in summary.Bars)
+            FocusBars.Add(new(bar.Label, BarHeight(bar.Minutes, max), bar.AutomationName));
+    }
+
+    private static string MinutesText(int minutes) => minutes + " min";
+
+    private static double BarHeight(int minutes, int max)
+    {
+        if (minutes <= 0) return 2;
+        if (max <= 0) return 2;
+        return 4 + 52.0 * minutes / max;
     }
     private void ClearLastBlocked()
     {
@@ -82,6 +146,25 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
         LastBlockedExeName = "";
         LastBlockedAumid = "";
         CanAllowLastBlocked = false;
+        lastBlockedDomain = null;
+        LastBlockedSite = "";
+        CanAllowLastBlockedSite = false;
+    }
+    [RelayCommand]
+    private async Task AllowLastBlockedSiteAsync()
+    {
+        var domain = lastBlockedDomain;
+        ClearLastBlocked();
+        int generation = allowanceGeneration;
+        await operations.WaitAsync();
+        try
+        {
+            bool allowed = generation == allowanceGeneration && domain is not null &&
+                await Task.Run(() => owner.Services.Focus.AllowSiteTemporarily(domain));
+            owner.ShowStatus(allowed ? $"{domain} is allowed for 5 minutes." : "That allowance is no longer available.");
+        }
+        catch (Exception ex) { owner.ShowStatus("The website could not be allowed: " + ex.Message, StatusKind.Warning); }
+        finally { operations.Release(); }
     }
     [RelayCommand]
     private async Task AllowLastBlockedAsync()
@@ -102,16 +185,18 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     internal void Load()
     {
         loading = true; var s = owner.Services.Data.Focus;
-        Blocked.Clear(); Allowed.Clear();
+        Blocked.Clear(); Allowed.Clear(); BlockedSites.Clear(); SiteInput = "";
         Duration = FocusSettings.DurationChoices.Contains(s.DurationMinutes) ? s.DurationMinutes : 25;
-        StrictnessIndex = s.Strictness == FocusStrictness.Strict ? 1 : 0; BlockAll = s.BlockAllExceptAllowed;
+        StrictnessIndex = s.Strictness == FocusStrictness.Strict ? 1 : 0; BlockAll = s.BlockAllExceptAllowed; TakeBreak = s.BreakAfterSession;
         foreach (var r in s.Blocked) Blocked.Add(new(r, owner.Services.Settings.FocusIconPaths.GetValueOrDefault(RuleKey(r), "")));
         foreach (var r in s.Allowed) Allowed.Add(new(r, owner.Services.Settings.FocusIconPaths.GetValueOrDefault(RuleKey(r), "")));
-        loading = false; UpdateEmpty();
+        foreach (var site in FocusSites.NormalizeAll(s.BlockedSites)) BlockedSites.Add(site);
+        loading = false; UpdateEmpty(); RefreshStats();
     }
     partial void OnDurationChanged(int value) => Persist();
     partial void OnStrictnessIndexChanged(int value) => Persist();
     partial void OnBlockAllChanged(bool value) { Persist(); UpdateStart(); }
+    partial void OnTakeBreakChanged(bool value) => Persist();
     partial void OnIsRunningChanged(bool value) { OnPropertyChanged(nameof(IsIdle)); UpdateStart(); }
     private void UpdateStart()
     {
@@ -122,11 +207,12 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     {
         if (loading) return;
         owner.Services.Data.Focus = new() { DurationMinutes = Duration,
-            Strictness = StrictnessIndex == 1 ? FocusStrictness.Strict : FocusStrictness.Normal, BlockAllExceptAllowed = BlockAll,
-            Blocked = Blocked.Select(r => r.Rule).ToList(), Allowed = Allowed.Select(r => r.Rule).ToList() };
+            Strictness = StrictnessIndex == 1 ? FocusStrictness.Strict : FocusStrictness.Normal, BlockAllExceptAllowed = BlockAll, BreakAfterSession = TakeBreak,
+            Blocked = Blocked.Select(r => r.Rule).ToList(), Allowed = Allowed.Select(r => r.Rule).ToList(),
+            BlockedSites = BlockedSites.ToList() };
         owner.Services.Changed();
     }
-    private void UpdateEmpty() { OnPropertyChanged(nameof(BlockedEmpty)); OnPropertyChanged(nameof(AllowedEmpty)); }
+    private void UpdateEmpty() { OnPropertyChanged(nameof(BlockedEmpty)); OnPropertyChanged(nameof(AllowedEmpty)); OnPropertyChanged(nameof(BlockedSitesEmpty)); }
     private static string RuleKey(FocusAppRule rule) => !string.IsNullOrEmpty(rule.Aumid)
         ? "aumid:" + rule.Aumid.ToLowerInvariant() : "exe:" + rule.ExeName?.ToLowerInvariant();
     [RelayCommand] private async Task RefreshIconsAsync()
@@ -166,6 +252,20 @@ public partial class FocusViewModel : ObservableObject, IContextFocus
     }
     [RelayCommand] private void RemoveBlocked(FocusRuleRow row) { if (!IsRunning) { Blocked.Remove(row); UpdateEmpty(); Persist(); } }
     [RelayCommand] private void RemoveAllowed(FocusRuleRow row) { if (!IsRunning) { Allowed.Remove(row); UpdateEmpty(); Persist(); } }
+    [RelayCommand] private void AddSite()
+    {
+        if (IsRunning) return;
+        if (FocusSites.Normalize(SiteInput) is not { } site)
+        {
+            owner.ShowStatus("Enter a website like youtube.com.", StatusKind.Warning);
+            return;
+        }
+        SiteInput = "";
+        if (BlockedSites.Contains(site, StringComparer.Ordinal)) return;
+        BlockedSites.Add(site);
+        Persist();
+    }
+    [RelayCommand] private void RemoveSite(string site) { if (!IsRunning) { BlockedSites.Remove(site); Persist(); } }
     [RelayCommand(CanExecute = nameof(CanStart))] private async Task StartAsync() => await owner.ExecuteAsync(async () =>
     {
         await operations.WaitAsync();

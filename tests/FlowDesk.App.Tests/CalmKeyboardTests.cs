@@ -36,6 +36,30 @@ public sealed class CalmKeyboardTests
         Assert.Equal(0, writes); Assert.Equal(0, collectionChanges);
     }
 
+    [Fact] public void StartupRowShowsFriendlyNameButKeepsTheRawEntryIdentity()
+    {
+        var raw = "MicrosoftEdgeAutoLaunch_0123456789ABCDEF0123456789ABCDEF";
+        var entry = new StartupEntry("startup-run:" + raw, raw, @"C:\Apps\edge.exe", new("startup", raw), true);
+        var row = new CalmStartupRow(entry, false, (_, _) => Task.CompletedTask,
+            display: new StartupAppDisplay("Microsoft Edge", @"C:\Apps\edge.exe", "edge"));
+        Assert.Equal("Microsoft Edge", row.Name);
+        Assert.Equal(raw, row.RawName);
+        Assert.Equal(raw, row.Entry.Name);
+        Assert.Equal(@"C:\Apps\edge.exe", row.IconPath);
+        Assert.Equal("edge", row.IconExeName);
+        row.Update(entry, false, display: new StartupAppDisplay("Microsoft Edge", "", ""));
+        Assert.Equal("Microsoft Edge", row.Name);
+        Assert.Equal("", row.IconPath);
+    }
+
+    [Fact] public void StartupRowCleansTheRawNameWhenNoDisplayIsResolved()
+    {
+        var entry = new StartupEntry("startup-folder:Daily Notes.lnk", "Daily Notes.lnk", @"C:\Startup\Daily Notes.lnk", new("startup", "Daily Notes.lnk"), true);
+        var row = new CalmStartupRow(entry, false, (_, _) => Task.CompletedTask);
+        Assert.Equal("Daily Notes", row.Name);
+        Assert.Equal("Daily Notes.lnk", row.RawName);
+    }
+
     [Fact] public void StartupAddRemoveAndReorderKeepSurvivingRows()
     {
         var groups = new ObservableCollection<CalmGroup>(); var apps = new ObservableCollection<CalmStartupRow>();

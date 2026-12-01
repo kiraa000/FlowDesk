@@ -25,6 +25,8 @@ public partial class App : Application
     }
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
+        // Opt-in self check before any window or single-instance work.
+        if (FocusReadTest.TryRun(Environment.GetCommandLineArgs())) return;
         try
         {
             var dispatcher = DispatcherQueue.GetForCurrentThread();
@@ -63,6 +65,7 @@ public partial class App : Application
             if (hiddenStart && ViewModels.StatusOpen && ViewModels.StatusKind is
                 FlowDesk.App.ViewModels.StatusKind.Warning or FlowDesk.App.ViewModels.StatusKind.Error)
                 window.BringForward();
+            if (hiddenStart) _ = OpenDelayedStartupAppsAsync();
         }
         catch (Exception ex)
         {
@@ -71,5 +74,22 @@ public partial class App : Application
             instance?.Dispose();
             Exit();
         }
+    }
+
+    /// <summary>Sign-in launch only: open the startup apps set to "Start 1 minute later", then forget
+    /// entries that were removed or turned back on in Windows. Continues on the UI thread.</summary>
+    private static async Task OpenDelayedStartupAppsAsync()
+    {
+        try
+        {
+            var services = ViewModels.Services;
+            var stale = await FlowDesk.App.Services.StartupDelayHost.RunAsync(services.Settings.DelayedStartup.ToArray(),
+                message => System.Diagnostics.Debug.WriteLine(message));
+            if (stale.Count == 0) return;
+            services.Settings.DelayedStartup.RemoveAll(stale.Contains);
+            services.Changed();
+            ViewModels.Calm.RefreshDelayedStartup();
+        }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine("Delayed startup failed: " + ex.Message); }
     }
 }

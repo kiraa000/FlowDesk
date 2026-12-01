@@ -27,7 +27,7 @@ public sealed class ShortcutPolicy
         (desktopsAvailable || gesture is not (WheelGesture.Desktop or WheelGesture.MoveDesktop));
 }
 
-public enum ShortcutGroup { Desktops, Snap, Focus, WindowCommands, Tools, MouseWheel, CommandPalette }
+public enum ShortcutGroup { Desktops, Snap, Focus, WindowCommands, Tools, MouseWheel, CommandPalette, Workspaces }
 public enum ShortcutStatus { Active, Off, Conflict, Unavailable, Suspended }
 public sealed record ShortcutGroupInfo(ShortcutGroup Group, string Title);
 public sealed record ShortcutRegistrationSnapshot(IReadOnlySet<string> Registered, IReadOnlySet<string> Conflicts)
@@ -40,9 +40,10 @@ public static class ShortcutPresentation
 {
     public static IReadOnlyList<ShortcutGroupInfo> Groups { get; } = Array.AsReadOnly(new[] {
         new ShortcutGroupInfo(ShortcutGroup.CommandPalette, "Command palette"),
-        new ShortcutGroupInfo(ShortcutGroup.Desktops, "Desktops"), new(ShortcutGroup.Snap, "Snap"), new(ShortcutGroup.Focus, "Focus"),
+        new ShortcutGroupInfo(ShortcutGroup.Desktops, "Desktops"), new(ShortcutGroup.Workspaces, "Workspaces"), new(ShortcutGroup.Snap, "Snap"), new(ShortcutGroup.Focus, "Focus"),
         new(ShortcutGroup.WindowCommands, "Window commands"), new(ShortcutGroup.Tools, "Terminal, reload and pause"), new(ShortcutGroup.MouseWheel, "Mouse wheel") });
-    public static ShortcutGroup Group(HotkeyBinding binding) => binding.Id is HotkeyCatalog.PaletteId or HotkeyCatalog.ClipboardId or HotkeyCatalog.GameModeToggleId ? ShortcutGroup.CommandPalette : binding.IsMouseWheel ? ShortcutGroup.MouseWheel : binding.IsDesktop ? ShortcutGroup.Desktops :
+    public static ShortcutGroup Group(HotkeyBinding binding) => binding.Id is HotkeyCatalog.PaletteId or HotkeyCatalog.ClipboardId or HotkeyCatalog.GameModeToggleId or HotkeyCatalog.ShortcutSheetId ? ShortcutGroup.CommandPalette :
+        HotkeyCatalog.WorkspaceSlot(binding.Id) > 0 ? ShortcutGroup.Workspaces : binding.IsMouseWheel ? ShortcutGroup.MouseWheel : binding.IsDesktop ? ShortcutGroup.Desktops :
         binding.Id.StartsWith("snap-", StringComparison.Ordinal) ? ShortcutGroup.Snap : binding.Id.StartsWith("focus-", StringComparison.Ordinal) ? ShortcutGroup.Focus :
         binding.Id is "terminal-open" or "engine-reload" or "pause" or HotkeyCatalog.PauseToggleId ? ShortcutGroup.Tools : ShortcutGroup.WindowCommands;
     public static bool Matches(HotkeyBinding binding, string? filter) => string.IsNullOrWhiteSpace(filter) ||

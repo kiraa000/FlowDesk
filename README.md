@@ -7,7 +7,7 @@ with one click: it relaunches the apps, files, folders and websites, and moves e
 
 Built with C#, .NET 10 and WinUI 3 (Windows App SDK), unpackaged and self-contained.
 
-Development version: **FlowDesk 1.4.3**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
+Development version: **FlowDesk 1.4.4**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
 See [the changelog](CHANGELOG.md) for changes not yet released.
 
 ## Features
@@ -20,7 +20,11 @@ See [the changelog](CHANGELOG.md) for changes not yet released.
   zones or use the keyboard. Missing monitors fold onto connected ones when you open the workspace.
 - **Arrange open windows:** apply the same five presets immediately from Workspaces or the palette.
 - **Focus:** 25 / 50 / 90 minute sessions with blocked and allowed apps. Normal (closes the
-  app, "Allow 5 minutes" from the notification) or Strict (closes it every time). Keeps running in the tray.
+  app, "Allow 5 minutes" from the notification) or Strict (closes it every time). Blocked websites close their
+  tab in Chrome, Edge, Brave, Vivaldi, Opera and Firefox. A **Your focus** card shows minutes, streak and blocked
+  attempts. Keeps running in the tray.
+- **Docking and app placement:** a workspace can open by itself when its monitors connect, and placement rules
+  send an app to the same monitor zone every time it opens.
 - **Onboarding tour:** eight teaching tips through workspaces, layouts, focus, the palette and Calm Windows. It opens on first run
   and can be replayed from Settings; Back, Next, Skip and Escape work throughout.
 - **Settings:** system/light/dark theme, minimize on switch, 10-60 second launch timeout, start with Windows,
@@ -35,7 +39,8 @@ See [the changelog](CHANGELOG.md) for changes not yet released.
   commands, search the web or explicitly submit an AI question. **Window actions** switch to a window, snap it,
   move it to another monitor or desktop, or end its process after a confirmation. **Content tools** convert
   colours, find emoji and symbols, run offline developer tools (Base64, URL, hashes, JSON, case, timestamps) and
-  search registry keys. **Pins and aliases** keep favourite rows on top.
+  search registry keys. **Pins and aliases** keep favourite rows on top. **Ctrl+Y** previews a selected file
+  result before you open it.
 - **Snippets and text expansion:** save named text snippets, search them in the palette, and expand a keyword into
   its text in the focused app when you type the keyword and press Space (off by default).
 - **AI answer providers:** Anthropic, OpenAI-compatible, OpenRouter and DeepSeek, each with its own model, endpoint
@@ -73,6 +78,9 @@ active window. Dragging a shared border with the mouse updates the touching wind
 | Alt+M | Minimize the active window |
 | Alt+Q | Minimize the active window and focus the next one |
 | Alt+Shift+Space | Center the active window |
+| Alt+Shift+T | Keep the active window on top, or stop keeping it on top |
+| Ctrl+Alt+1 … Ctrl+Alt+9 | Open workspace 1–9 (the order on the Workspaces page) |
+| Alt+Shift+K | Show all FlowDesk shortcuts in the palette |
 | Alt+Enter | Open a terminal in your profile folder |
 | Alt+Shift+R | Reload the shortcut engine and re-check the desktop library |
 | Alt+Shift+E | Pause window shortcuts |

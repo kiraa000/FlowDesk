@@ -105,6 +105,9 @@ public sealed class HotkeyService(string dataDirectory, VirtualDesktopService? s
     private IReadOnlyDictionary<string, string> _overrides = new Dictionary<string, string>();
     public Func<string?>? TerminalProgram { get; set; }
 
+    /// <summary>App-level shortcut (shortcut sheet, workspace slots); raised on the hotkey thread.</summary>
+    public Action<string>? AppCommand { get; set; }
+
     /// <summary>Toast callback; set by the window once notifications are initialized.</summary>
     public Action<string>? Notify { get; set; }
 
@@ -315,6 +318,8 @@ public sealed class HotkeyService(string dataDirectory, VirtualDesktopService? s
             () => RequestReload(host!), _shortcutsRequested, _quickLook, _hotCorners, EffectiveDisabled(), _palette, _clipboard, _overrides,
             () => ToggleGameModeRequested?.Invoke(), GameMode, diagnostics);
         host.SetPaletteWindowsKey(_paletteWindowsKey);
+        host.AppCommand = id => AppCommand?.Invoke(id);
+        host.TopmostChanged = onTop => Notify?.Invoke(onTop ? "Kept on top" : "No longer kept on top");
         host.SetTextExpansion(Volatile.Read(ref _textExpansion));
         host.SetResizeTouchingWindowsTogether(Volatile.Read(ref _resizeTogether));
         try

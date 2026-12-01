@@ -56,6 +56,10 @@ public interface IWindowOps
     /// <summary>SetWindowPos with the outer rect, NOZORDER | NOACTIVATE.</summary>
     bool Move(long handle, PixelRect rect);
 
+    /// <summary>Flips the window between topmost and normal z-order without activating it. Returns the
+    /// new state: true = now on top, false = no longer on top, null = it could not be changed.</summary>
+    bool? ToggleTopmost(long handle) => null;
+
     /// <summary>Restore if minimized, then SetForegroundWindow with one AttachThreadInput retry.</summary>
     bool Activate(long handle);
 

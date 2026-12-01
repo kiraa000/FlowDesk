@@ -127,6 +127,13 @@
                     </InfoBar.ActionButton>
                 </InfoBar>
                 </Border>
+                <InfoBar x:Name="DockingBar" AutomationProperties.AutomationId="DockingBar"
+                    IsOpen="False" IsClosable="False" Severity="Informational">
+                    <InfoBar.ActionButton>
+                        <Button Content="Cancel" Click="DockingCancel_Click"
+                                AutomationProperties.Name="Cancel opening the workspace" />
+                    </InfoBar.ActionButton>
+                </InfoBar>
                 <StackPanel x:Name="TransferStatusHost" />
                 </StackPanel>
                 <InfoBar AutomationProperties.AutomationId="NewWindowBar" Grid.Row="1" Margin="32,8,32,0"

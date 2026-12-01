@@ -12,8 +12,11 @@ public static class CalmRowRefresh
 {
     public static void Apply(ObservableCollection<CalmGroup> groups, ObservableCollection<CalmStartupRow> apps,
         IReadOnlyList<CalmReading> readings, IReadOnlyList<StartupEntry> startup, Func<string, bool> hasUndo,
-        Func<CalmRow, bool, Task> change, Func<CalmStartupRow, bool, Task> changeStartup, Func<bool> canInteract)
+        Func<CalmRow, bool, Task> change, Func<CalmStartupRow, bool, Task> changeStartup, Func<bool> canInteract,
+        Func<string, bool>? isDelayed = null, Func<CalmStartupRow, bool, Task>? delayStartup = null,
+        Func<StartupEntry, StartupAppDisplay?>? describe = null)
     {
+        isDelayed ??= _ => false;
         var desiredGroups = readings.GroupBy(r => r.Setting.Group).ToArray();
         Reconcile(groups, desiredGroups, g => g.Title, g => GroupTitle(g.Key),
             g => new CalmGroup(GroupTitle(g.Key), []), (group, fresh) =>
@@ -21,8 +24,8 @@ public static class CalmRowRefresh
                     r => new CalmRow(r, hasUndo(r.Setting.Id), change, canInteract),
                     (row, r) => row.Update(r, hasUndo(r.Setting.Id))));
         Reconcile(apps, startup, r => r.Entry.Id, r => r.Id,
-            r => new CalmStartupRow(r, hasUndo(r.Id), changeStartup, canInteract),
-            (row, r) => row.Update(r, hasUndo(r.Id)));
+            r => new CalmStartupRow(r, hasUndo(r.Id), changeStartup, canInteract, isDelayed(r.Id), delayStartup, describe?.Invoke(r)),
+            (row, r) => row.Update(r, hasUndo(r.Id), isDelayed(r.Id), describe?.Invoke(r)));
     }
     private static string GroupTitle(string key) => key switch
     { "Start" => "Start menu & suggestions", "Lock" => "Lock screen", "Explorer" => "File Explorer", _ => key };
@@ -106,12 +109,31 @@ public sealed class CalmRow : ObservableObject
 public sealed class CalmStartupRow : ObservableObject
 {
     public StartupEntry Entry { get; private set; }
-    public string Name => Entry.Name;
+    public string RawName => Entry.Name;
+    public string Name => display.Name;
     public string Command => Entry.Command;
-    public string IconPath => IconIdentity(Entry.Command).Path;
-    public string IconExeName => IconIdentity(Entry.Command).Name;
-    public string Caption => Entry.Enabled is null ? "Custom startup state — open Windows Settings" : "Takes effect at next sign-in";
+    public string IconPath => display.IconPath;
+    public string IconExeName => display.IconExeName;
+    private StartupAppDisplay display;
+    public string Caption => Entry.Enabled is null ? "Custom startup state — open Windows Settings"
+        : isDelayed ? StartupDelay.Caption : "Takes effect at next sign-in";
     public bool CanChange => Entry.Enabled is not null;
+    /// <summary>"Start 1 minute later" is offered for an app that starts (or already starts later).</summary>
+    public bool CanDelay => StartupDelay.CanDelay(Entry) && delay is not null && (isOn || isDelayed);
+    public string DelayName => "Start " + Name + " 1 minute after sign-in";
+    private bool isDelayed;
+    public bool IsDelayed
+    {
+        get => isDelayed;
+        set
+        {
+            if (isDelayed == value) return;
+            if (!canInteract() || !CanDelay || delay is null) { OnPropertyChanged(); return; }
+            isDelayed = value; OnPropertyChanged(); OnPropertyChanged(nameof(Caption));
+            _ = delay(this, value);
+        }
+    }
+    private readonly Func<CalmStartupRow, bool, Task>? delay;
     public bool HasUndo { get; private set; }
     public string UndoName => "Undo " + Name;
     private bool isOn;
@@ -122,41 +144,33 @@ public sealed class CalmStartupRow : ObservableObject
         {
             if (isOn == value) return;
             if (!canInteract()) { OnPropertyChanged(); return; }
-            if (CanChange && SetProperty(ref isOn, value)) ChangeCommand.Execute(null);
+            if (CanChange && SetProperty(ref isOn, value)) { OnPropertyChanged(nameof(CanDelay)); ChangeCommand.Execute(null); }
         }
     }
     public IAsyncRelayCommand ChangeCommand { get; }
     public IAsyncRelayCommand UndoCommand { get; }
     private readonly Func<bool> canInteract;
-    public CalmStartupRow(StartupEntry entry, bool undo, Func<CalmStartupRow, bool, Task> change, Func<bool>? canInteract = null)
+    public CalmStartupRow(StartupEntry entry, bool undo, Func<CalmStartupRow, bool, Task> change, Func<bool>? canInteract = null,
+        bool delayed = false, Func<CalmStartupRow, bool, Task>? delay = null, StartupAppDisplay? display = null)
     {
         this.canInteract = canInteract ?? (() => true);
-        Entry = entry; HasUndo = undo; isOn = entry.Enabled == true;
+        this.delay = delay;
+        Entry = entry; HasUndo = undo; isDelayed = delayed && entry.Enabled == false; isOn = entry.Enabled == true || isDelayed;
+        this.display = display ?? DefaultDisplay(entry);
         ChangeCommand = new AsyncRelayCommand(() => change(this, false), AsyncRelayCommandOptions.AllowConcurrentExecutions);
         UndoCommand = new AsyncRelayCommand(() => change(this, true), AsyncRelayCommandOptions.AllowConcurrentExecutions);
     }
-    internal static (string Path, string Name) IconIdentity(string command)
+    internal static (string Path, string Name) IconIdentity(string command) => StartupNaming.CommandToken(command);
+    private static StartupAppDisplay DefaultDisplay(StartupEntry entry)
     {
-        string text = command.Trim(), token;
-        if (text.StartsWith('"'))
-        {
-            int end = text.IndexOf('"', 1);
-            token = end > 1 ? text[1..end] : "";
-        }
-        else
-        {
-            int space = text.IndexOf(' ');
-            token = space < 0 ? text : text[..space];
-        }
-        // Registry commands commonly use %ProgramFiles%; expand before deciding whether a real path exists.
-        string expanded = Environment.ExpandEnvironmentVariables(token);
-        string name = Path.GetFileNameWithoutExtension(expanded);
-        return Path.IsPathFullyQualified(expanded) ? (expanded, name) : ("", name);
+        var identity = IconIdentity(entry.Command);
+        return new StartupAppDisplay(StartupNaming.Clean(entry.Name), identity.Path, identity.Name);
     }
-    public void Update(StartupEntry entry, bool undo)
+    public void Update(StartupEntry entry, bool undo, bool delayed = false, StartupAppDisplay? display = null)
     {
         if (entry.Id != Entry.Id) throw new ArgumentException("Cannot change row identity.", nameof(entry));
-        Entry = entry; HasUndo = undo; isOn = entry.Enabled == true;
+        Entry = entry; HasUndo = undo; isDelayed = delayed && entry.Enabled == false; isOn = entry.Enabled == true || isDelayed;
+        this.display = display ?? DefaultDisplay(entry);
         OnPropertyChanged(nameof(IconPath)); OnPropertyChanged(nameof(IconExeName));
         OnPropertyChanged(string.Empty);
     }

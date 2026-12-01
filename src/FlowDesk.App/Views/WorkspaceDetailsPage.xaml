@@ -67,6 +67,20 @@
                            Style="{StaticResource CaptionTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            TextWrapping="Wrap" />
+                <StackPanel Spacing="4" Margin="0,8,0,0">
+                    <CheckBox Content="Open when these monitors connect"
+                              IsChecked="{Binding Workspace.OpenOnMonitors, Mode=TwoWay}"
+                              AutomationProperties.Name="Open when these monitors connect" />
+                    <TextBlock Text="{Binding Workspace.MonitorSetCaption}"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding Workspace.MonitorSetNote}"
+                               Visibility="{Binding Workspace.HasMonitorSetNote, Converter={StaticResource BoolVisibility}}"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                               TextWrapping="Wrap" />
+                </StackPanel>
             </StackPanel>
             <StackPanel Spacing="4" Margin="0,8,0,0">
                 <TextBlock Text="When this workspace opens"

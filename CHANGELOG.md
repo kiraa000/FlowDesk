@@ -4,6 +4,30 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.4] - 2026-12-01
+
+### New
+- **Block websites during Focus.** Add sites under **Blocked websites** on the Focus page. In Chrome, Edge, Brave, Vivaldi, Opera and Firefox, a tab on a blocked site closes and a notification says why. In Normal mode, **Allow 5 minutes** lets the site through for a while; Strict mode never allows it. Typing in the address bar never closes a tab.
+- **Your focus card** on the Focus page: focused minutes today and this week, a streak of days with a finished session, blocked attempts today, and a seven-day bar row.
+- **Open a workspace when you dock.** Turn on **Open when these monitors connect** for a workspace, and FlowDesk opens it a few seconds after that set of monitors connects. A notification lets you cancel; game mode skips it.
+- **App placement rules** on the Workspaces page: send an app to the same monitor and zone (for example the right half of monitor 2) every time it opens. **Apply now** moves its open windows straight away.
+- **Choose where the palette opens:** active monitor, main monitor, or the monitor with the mouse pointer (Settings > **Show the palette on**).
+- **Preview a file from the palette:** select a file result and press **Ctrl+Y** to see it in Quick Look before you open it. Ctrl+Y or Esc closes the preview.
+- **Keep a window on top** with **Alt+Shift+T** (press again to stop). The window gets an amber frame while it stays on top.
+- **Open a workspace by number** with **Ctrl+Alt+1** to **Ctrl+Alt+9**, in the order of the Workspaces page.
+- **Shortcut sheet:** press **Alt+Shift+K**, or type **keys** in the palette, to see and search every FlowDesk shortcut.
+- **Focus breaks:** turn on **Take a 5-minute break after each session** on the Focus page, and FlowDesk reminds you when the break is over.
+- **Start apps later:** on Calm Windows, tick **1 min later** on a startup app and FlowDesk opens it one minute after you sign in, so your PC is ready sooner. Needs **Start with Windows**.
+
+### Changed
+- **Focus the window above / left / below / right** (Alt+Shift+W/A/S/D or arrows) now picks the nearest window by its edges in that direction. The Hotkeys page shows each direction once, with both key sets.
+- Long shortcut names on the Hotkeys page are shorter, with the details on a second line, so nothing is cut off.
+- Startup apps on Calm Windows show the app's real name and icon (for example "Firefox" instead of "Mozilla-Firefox-308046B0AF4A39CB").
+
+### Fixed
+- On the Focus page, the blocked and allowed app lists no longer touch the left edge, and **Blocked apps** has a description line.
+- On Calm Windows, the On/Off switches of startup apps are no longer cut off at the right edge.
+
 ## [1.4.3] - 2026-12-01
 
 ### New

@@ -112,12 +112,15 @@ public sealed class DirectionalFocusTests
             Window(9, new(0, 0, 100, 100), cls: "WorkerW"),
             Window(10, new(0, 0, 100, 100), cls: "Shell_TrayWnd"),
             Window(11, new(0, 0, 100, 100), cls: "Shell_SecondaryTrayWnd"),
+            Window(12, new(0, 0, 0, 100)),
+            Window(13, new(0, 0, 100, 0)),
         };
 
         var usable = DirectionalFocus.Usable(windows, active.Handle);
 
         Assert.Single(usable);
         Assert.Equal(8, usable[0].Handle);
+        Assert.False(DirectionalFocus.IsUsable(Window(14, new(0, 0, 0, 0))));
     }
 
     [Fact]
@@ -139,21 +142,76 @@ public sealed class DirectionalFocusTests
     }
 
     [Fact]
-    public void RankFiltersByDirectionAndWeightsSecondaryByOnePointFive()
+    public void RankUsesTheNearestFacingEdgeNotTheCentreDistance()
     {
-        var active = new PixelRect(0, 0, 100, 100); // centre (50,50)
+        var active = new PixelRect(0, 0, 100, 100);
         var windows = new List<FocusWindow>
         {
-            Window(10, new PixelRect(100, 0, 100, 100)),   // dx 100, dy 0  -> 100
-            Window(11, new PixelRect(60, 150, 100, 100)),  // dx 60, dy 150 -> 285
-            Window(12, new PixelRect(10, 130, 100, 100)),  // dx 10, dy 130 -> 205
-            Window(13, new PixelRect(-150, 0, 100, 100)),  // left: excluded
+            Window(10, new PixelRect(110, 0, 100, 100)),   // gap 10, centre 160
+            Window(11, new PixelRect(400, 0, 50, 100)),    // gap 300
+            Window(12, new PixelRect(300, 200, 600, 100)), // gap 200, far centre
         };
 
-        var ranked = DirectionalFocus.Rank(active, windows, WindowDirection.Right);
+        Assert.Equal(new long[] { 10, 12, 11 },
+            DirectionalFocus.Rank(active, windows, WindowDirection.Right).Select(window => window.Handle));
+    }
 
-        Assert.Equal(new long[] { 10, 12, 11 }, ranked.Select(window => window.Handle));
-        Assert.Empty(DirectionalFocus.Rank(active, windows, WindowDirection.Up));
+    [Fact]
+    public void RankPrefersCrossAxisOverlapWhenTheEdgeGapIsEqual()
+    {
+        var active = new PixelRect(0, 0, 100, 100);
+        var windows = new List<FocusWindow>
+        {
+            Window(20, new PixelRect(100, 200, 100, 100)), // aligned gap, no overlap
+            Window(21, new PixelRect(100, 10, 100, 100)),  // aligned gap, 90 px overlap
+            Window(22, new PixelRect(100, 90, 100, 100)),  // aligned gap, 10 px overlap
+        };
+
+        Assert.Equal(new long[] { 21, 22, 20 },
+            DirectionalFocus.Rank(active, windows, WindowDirection.Right).Select(window => window.Handle));
+    }
+
+    [Fact]
+    public void RankIgnoresABackgroundWindowThatOnlyHasItsCentreOnThePressedSide()
+    {
+        var active = new PixelRect(100, 100, 400, 400);
+        var windows = new List<FocusWindow>
+        {
+            Window(30, new PixelRect(0, 0, 1920, 1080)),  // full screen behind the active window
+            Window(31, new PixelRect(700, 100, 300, 400)), // a real window to the right
+            Window(32, new PixelRect(50, 100, 600, 400)),  // contains the active window, centre right
+        };
+
+        Assert.Equal(new long[] { 31 },
+            DirectionalFocus.Rank(active, windows, WindowDirection.Right).Select(window => window.Handle));
+    }
+
+    [Fact]
+    public void RankFindsAWindowOnTheNextMonitorToTheRight()
+    {
+        var active = new PixelRect(200, 100, 400, 300);
+        var windows = new List<FocusWindow>
+        {
+            Window(40, new PixelRect(1920, 0, 800, 600)),
+            Window(41, new PixelRect(0, 500, 800, 400)), // only down
+        };
+
+        Assert.Equal(new long[] { 40 },
+            DirectionalFocus.Rank(active, windows, WindowDirection.Right).Select(window => window.Handle));
+    }
+
+    [Fact]
+    public void RankUsesZOrderWhenGapAndOverlapTie()
+    {
+        var active = new PixelRect(0, 0, 100, 100);
+        var windows = new List<FocusWindow>
+        {
+            Window(50, new PixelRect(100, 0, 100, 100), z: 3),
+            Window(51, new PixelRect(100, 0, 100, 100), z: 1),
+        };
+
+        Assert.Equal(new long[] { 51, 50 },
+            DirectionalFocus.Rank(active, windows, WindowDirection.Right).Select(window => window.Handle));
     }
 
     [Fact]
@@ -288,13 +346,13 @@ public sealed class HotkeyCatalogTests
     {
         var all = HotkeyCatalog.All;
 
-        Assert.Equal(45, all.Count);
+        Assert.Equal(56, all.Count); // 1.4.4: shortcut sheet, 9 workspace slots, always on top
         Assert.Equal(10, all.Count(binding => binding.IsDesktop));
         Assert.Equal(8, all.Count(binding => binding.Id.StartsWith("snap-", StringComparison.Ordinal)));
         Assert.Equal(8, all.Count(binding => binding.Id.StartsWith("focus-", StringComparison.Ordinal)));
         Assert.Equal(4, all.Count(binding => binding.Id.StartsWith("edge-resize-", StringComparison.Ordinal)));
         Assert.Equal(4, all.Count(binding => binding.IsMouseWheel));
-        Assert.Equal(41, HotkeyCatalog.Registerable.Count());
+        Assert.Equal(52, HotkeyCatalog.Registerable.Count());
         Assert.Equal(all.Count, all.Select(binding => binding.Id).Distinct().Count());
     }
 
@@ -308,6 +366,7 @@ public sealed class HotkeyCatalogTests
             (HotkeyCatalog.PaletteId, alt | HotkeyCatalog.ModWin, 0x20, false, false),
             (HotkeyCatalog.ClipboardId, alt | HotkeyCatalog.ModWin, 0x56, false, false),
             (HotkeyCatalog.GameModeToggleId, alt | HotkeyCatalog.ModControl, 0x47, false, false),
+            (HotkeyCatalog.ShortcutSheetId, both, 0x4B, false, false),
             ("desktop-switch-1", alt, 0x31, false, false),
             ("desktop-switch-2", alt, 0x32, false, false),
             ("desktop-switch-3", alt, 0x33, false, false),
@@ -318,6 +377,15 @@ public sealed class HotkeyCatalogTests
             ("desktop-move-3", both, 0x33, false, false),
             ("desktop-move-4", both, 0x34, false, false),
             ("desktop-move-5", both, 0x35, false, false),
+            ("workspace-open-1", alt | HotkeyCatalog.ModControl, 0x31, false, false),
+            ("workspace-open-2", alt | HotkeyCatalog.ModControl, 0x32, false, false),
+            ("workspace-open-3", alt | HotkeyCatalog.ModControl, 0x33, false, false),
+            ("workspace-open-4", alt | HotkeyCatalog.ModControl, 0x34, false, false),
+            ("workspace-open-5", alt | HotkeyCatalog.ModControl, 0x35, false, false),
+            ("workspace-open-6", alt | HotkeyCatalog.ModControl, 0x36, false, false),
+            ("workspace-open-7", alt | HotkeyCatalog.ModControl, 0x37, false, false),
+            ("workspace-open-8", alt | HotkeyCatalog.ModControl, 0x38, false, false),
+            ("workspace-open-9", alt | HotkeyCatalog.ModControl, 0x39, false, false),
             ("snap-up", alt, 0x57, true, true),
             ("snap-left", alt, 0x41, true, true),
             ("snap-down", alt, 0x53, true, true),
@@ -342,6 +410,7 @@ public sealed class HotkeyCatalogTests
             ("minimize", alt, 0x4D, false, true),
             ("next-window", alt, 0x51, false, true),
             ("center", both, 0x20, false, true),
+            (HotkeyCatalog.AlwaysOnTopId, both, 0x54, false, true),
             ("terminal-open", alt, 0x0D, false, false),
             ("engine-reload", both, 0x52, false, false),
             ("pause", both, 0x45, false, false),
@@ -369,7 +438,7 @@ public sealed class HotkeyCatalogTests
                 || binding.Id.StartsWith("edge-resize-", StringComparison.Ordinal);
             Assert.Equal(directional || binding.IsMouseWheel, binding.Repeat);
             Assert.Equal(directional
-                || binding.Id is "maximize-toggle" or "minimize" or "next-window" or "center" or "search-wheel", binding.Pausable);
+                || binding.Id is "maximize-toggle" or "minimize" or "next-window" or "center" or "search-wheel" or HotkeyCatalog.AlwaysOnTopId, binding.Pausable);
             Assert.Equal(0u, binding.Modifiers & 0x4000u);
         }
     }
@@ -649,6 +718,18 @@ public sealed class WindowShortcutActionsTests
 
         Assert.Equal(second, ops.Activated);
         Assert.NotEqual(first, ops.Activated);
+    }
+
+    [Fact]
+    public void FocusWithNoCandidateLeavesTheActiveWindowAlone()
+    {
+        var (actions, ops, _, _) = Build();
+        long active = ops.AddWindow(new PixelRect(100, 100, 400, 300));
+        ops.Foreground = active;
+
+        actions.Focus(WindowDirection.Right, 1, CancellationToken.None);
+
+        Assert.Null(ops.Activated);
     }
 
     [Fact]

@@ -14,6 +14,7 @@ public partial class SettingsViewModel
     [ObservableProperty] public partial string PaletteStatus { get; set; } = "";
     [ObservableProperty] public partial bool ClipboardHistory { get; set; }
     [ObservableProperty] public partial string ClipboardStatus { get; set; } = "Off";
+    [ObservableProperty] public partial int PaletteMonitorIndex { get; set; }
     [ObservableProperty] public partial bool PaletteWindowsEnabled { get; set; } = true;
     [ObservableProperty] public partial bool PaletteFilesEnabled { get; set; } = true;
     [ObservableProperty] public partial bool PaletteEdgeBookmarks { get; set; } = true;
@@ -33,6 +34,12 @@ public partial class SettingsViewModel
     internal Action? PaletteSourcesChanged { get; set; }
     internal Action? AiSettingsChanged { get; set; }
     internal void NotifyAiSettingsChanged() => AiSettingsChanged?.Invoke();
+    partial void OnPaletteMonitorIndexChanged(int value)
+    {
+        if (loading || paletteLoading || !Enum.IsDefined((PaletteMonitorMode)value)) return;
+        owner.Services.Settings.PaletteMonitor = (PaletteMonitorMode)value;
+        owner.Services.Changed();
+    }
     partial void OnPaletteWindowsEnabledChanged(bool value) => SavePaletteSources();
     partial void OnPaletteFilesEnabledChanged(bool value) => SavePaletteSources();
     partial void OnPaletteEdgeBookmarksChanged(bool value) => SavePaletteSources();
@@ -91,6 +98,7 @@ public partial class SettingsViewModel
         PaletteWindowsKey = owner.Services.Settings.PaletteWindowsKey;
         ClipboardHistory = owner.Services.Settings.ClipboardHistoryEnabled;
         var s = owner.Services.Settings;
+        PaletteMonitorIndex = Enum.IsDefined(s.PaletteMonitor) ? (int)s.PaletteMonitor : (int)PaletteMonitorMode.Active;
         PaletteWindowsEnabled = s.PaletteWindowsEnabled;
         PaletteFilesEnabled = s.PaletteFilesEnabled;
         PaletteEdgeBookmarks = s.PaletteEdgeBookmarks;

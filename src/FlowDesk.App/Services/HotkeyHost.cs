@@ -186,6 +186,12 @@ public sealed class HotkeyHost : IDisposable
 
     public bool IsRunning { get; private set; }
 
+    /// <summary>App-level bindings (shortcut sheet, workspace slots), raised on the hotkey thread.</summary>
+    public Action<string>? AppCommand { get; set; }
+
+    /// <summary>Raised after Alt+Shift+T changed the active window (true = now on top).</summary>
+    public Action<bool>? TopmostChanged { set => _actions.TopmostChanged = value; }
+
     /// <summary>Shortcuts Windows refused because another app already owns them.</summary>
     public IReadOnlyList<string> Conflicts
     {
@@ -635,6 +641,7 @@ public sealed class HotkeyHost : IDisposable
         if (binding.Id == HotkeyCatalog.PaletteId) { _palette?.Invoke(); return; }
         if (binding.Id == HotkeyCatalog.GameModeToggleId) { _toggleGameMode?.Invoke(); return; }
         if (binding.Id == HotkeyCatalog.ClipboardId) { _clipboard?.Invoke(); return; }
+        if (HotkeyCatalog.IsAppCommand(binding.Id)) { SendAltMenuMask(); AppCommand?.Invoke(binding.Id); return; }
         SendAltMenuMask();
         Enqueue(() => HandleBinding(binding, policy));
     }

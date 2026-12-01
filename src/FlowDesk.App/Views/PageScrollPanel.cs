@@ -1,5 +1,7 @@
+using FlowDesk.Core.Layout;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
 namespace FlowDesk.App.Views;
@@ -27,19 +29,28 @@ public sealed class PageScrollPanel : Grid
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        // A disabled horizontal ScrollMode still measures the content with infinity on some
+        // Windows builds. finalSize is then the content extent, not the visible width; use the
+        // ScrollViewer's viewport so the same MaxWidth panel stays centred on wide windows.
+        double available = ViewportWidth() ?? finalSize.Width;
         foreach (var child in Children.OfType<FrameworkElement>())
         {
-            double slot = SlotWidth(child, finalSize.Width);
-            double left = (finalSize.Width - slot) / 2;
+            double slot = PageScrollLayout.SlotWidth(available, child.MaxWidth, child.Margin.Left, child.Margin.Right);
+            double left = PageScrollLayout.Left(available, slot);
             child.Arrange(new Rect(left, 0, slot, Math.Max(child.DesiredSize.Height, finalSize.Height)));
         }
         return finalSize;
     }
 
-    private static double SlotWidth(FrameworkElement child, double available)
+    private double? ViewportWidth()
     {
-        double max = child.MaxWidth;
-        if (double.IsNaN(max) || double.IsInfinity(max)) return available;
-        return Math.Min(available, max + child.Margin.Left + child.Margin.Right);
+        DependencyObject? node = this;
+        while (node is not null)
+        {
+            if (node is ScrollViewer scroll && double.IsFinite(scroll.ViewportWidth) && scroll.ViewportWidth > 0)
+                return scroll.ViewportWidth;
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return null;
     }
 }

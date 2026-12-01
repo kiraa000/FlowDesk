@@ -34,6 +34,14 @@ internal sealed class FakeWindowOps : IWindowOps
 
     public long GetForeground() => Foreground;
 
+    public HashSet<long> Topmost { get; } = [];
+    public bool? ToggleTopmost(long handle)
+    {
+        Log.Add($"topmost:{handle}");
+        if (!Metrics.ContainsKey(handle)) return null;
+        return Topmost.Add(handle) || !Topmost.Remove(handle);
+    }
+
     public bool IsShellWindow(long handle) => ShellHandles.Contains(handle);
 
     public WindowMetrics GetMetrics(long handle) =>

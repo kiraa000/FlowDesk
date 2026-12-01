@@ -184,7 +184,9 @@ public sealed class ShortcutRebindingTests
     [Fact] public void PauseHelpUsesEffectiveResumeKeys()
     {
         var table = ShortcutRebinding.Effective(new Dictionary<string, string> { [HotkeyCatalog.PauseToggleId] = "Ctrl+Alt+J" });
-        Assert.Contains("Ctrl+Alt+J", table.Single(b => b.Id == "pause").Label);
-        Assert.DoesNotContain(HotkeyCatalog.Find(HotkeyCatalog.PauseToggleId)!.Shortcut, table.Single(b => b.Id == "pause").Label);
+        var pause = table.Single(b => b.Id == "pause");
+        Assert.Equal("Pause window shortcuts", pause.Label);
+        Assert.Contains("Ctrl+Alt+J", pause.Description);
+        Assert.DoesNotContain(HotkeyCatalog.Find(HotkeyCatalog.PauseToggleId)!.Shortcut, pause.Label);
     }
 }

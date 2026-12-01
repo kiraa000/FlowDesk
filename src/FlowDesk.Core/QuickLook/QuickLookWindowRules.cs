@@ -23,4 +23,11 @@ public static class QuickLookWindowRules
 
     public static (nint InsertAfter, uint Flags) ZOrder(bool show) =>
         (show ? -1 : -2, 0x0001u | 0x0002u | 0x0010u | (show ? 0x0040u : 0u)); // NOMOVE | NOSIZE | NOACTIVATE | SHOWWINDOW
+
+    /// <summary>
+    /// The preview opened by the palette must not tell the user to press Space: Space keeps typing
+    /// in the palette search box. Explorer or desktop previews keep the Space hint.
+    /// </summary>
+    public static string CloseHint(bool fromPalette) =>
+        fromPalette ? "Ctrl+Y or Esc to close · Enter to open" : "Space or Esc to close · Enter to open";
 }

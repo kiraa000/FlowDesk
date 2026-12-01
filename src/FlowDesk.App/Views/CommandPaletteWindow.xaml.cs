@@ -74,6 +74,8 @@ internal sealed partial class CommandPaletteWindow : Window
     public Func<bool>? ClipboardEnabled { get; set; }
     public Func<PaletteMode, bool> ModeEnabled { get; set; } = _ => true;
     public Func<string, CancellationToken, Task<IReadOnlyList<CommandMatch>>>? ClipboardQuery { get; set; }
+    /// <summary>Shortcut sheet rows (Alt+Shift+K or "keys").</summary>
+    public Func<string, IReadOnlyList<CommandMatch>>? KeysQuery { get; set; }
     public Action? ClearClipboard { get; set; }
     public static nint Foreground => GetForegroundWindow();
     public static uint ProcessOf(nint window) { GetWindowThreadProcessId(window, out uint process); return process; }
@@ -144,7 +146,8 @@ internal sealed partial class CommandPaletteWindow : Window
         AppWindow.Hide();
         TraceSurface("constructed-hidden");
     }
-    public void Open(nint previous, string theme, long started, PaletteMode mode = PaletteMode.Commands)
+    public void Open(nint previous, string theme, long started, PaletteMode mode = PaletteMode.Commands,
+        PaletteMonitorMode monitorMode = PaletteMonitorMode.Active)
     {
         if (shutdown || running) return;
         opening = true;
@@ -156,7 +159,7 @@ internal sealed partial class CommandPaletteWindow : Window
         {
             Root.RequestedTheme = theme switch { "Dark" => ElementTheme.Dark, "Light" => ElementTheme.Light, _ => ElementTheme.Default };
             TraceSurface("opening");
-            nint monitor = previous == 0 ? CursorMonitor() : MonitorFromWindow(previous, 2);
+            nint monitor = ChooseMonitor(previous, monitorMode);
             var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
             if (!GetMonitorInfoW(monitor, ref info)) throw new InvalidOperationException("Display unavailable.");
             double scale = GetDpiForMonitor(monitor, 0, out uint dpi, out _) >= 0 ? dpi / 96.0 : 1;
@@ -258,6 +261,7 @@ internal sealed partial class CommandPaletteWindow : Window
         if (Mode == PaletteMode.Commands && PalettePrefixes.Match(text) is { } prefix && ModeEnabled(prefix.Mode))
             SetMode(prefix.Mode, text[prefix.Prefix.Length..].TrimStart());
         else if (Mode == PaletteMode.Commands && text.Equals("help", StringComparison.OrdinalIgnoreCase)) SetMode(PaletteMode.Help);
+        else if (Mode == PaletteMode.Commands && text.Equals("keys", StringComparison.OrdinalIgnoreCase) && KeysQuery is not null) SetMode(PaletteMode.Keys);
         else QueueQuery();
     }
     public void SetMode(PaletteMode requested)
@@ -275,9 +279,9 @@ internal sealed partial class CommandPaletteWindow : Window
         Results.ItemsSource = null;
         ClipboardModeLabel.Visibility = Mode == PaletteMode.Commands ? Visibility.Collapsed : Visibility.Visible;
         ClearClipboardButton.Visibility = Mode == PaletteMode.Clipboard ? Visibility.Visible : Visibility.Collapsed;
-        ClipboardModeLabel.Text = prefix?.Label ?? (Mode == PaletteMode.Help ? "Help" : "Clipboard");
+        ClipboardModeLabel.Text = prefix?.Label ?? (Mode switch { PaletteMode.Help => "Help", PaletteMode.Keys => "Shortcuts", _ => "Clipboard" });
         SearchBox.PlaceholderText = prefix?.Placeholder ?? (Mode switch { PaletteMode.Clipboard => "Search clipboard history…",
-            PaletteMode.Help => "Choose a search mode…", _ => "Search workspaces, apps, actions…" });
+            PaletteMode.Help => "Choose a search mode…", PaletteMode.Keys => "Search FlowDesk shortcuts…", _ => "Search workspaces, apps, actions…" });
         changingMode = true;
         try { SearchBox.Text = text; SearchBox.SelectionStart = text.Length; }
         finally { changingMode = false; }
@@ -331,7 +335,8 @@ internal sealed partial class CommandPaletteWindow : Window
                         PaletteMode.Web when text.Length == 0 => "Type a search or website address",
                         PaletteMode.Windows when text.Length == 0 => "No open windows found",
                         PaletteMode.Files when text.Length == 0 => "Type a file or folder name",
-                        PaletteMode.Help => "Search modes are off in Settings", _ => "No results"
+                        PaletteMode.Help => "Search modes are off in Settings",
+                        PaletteMode.Keys => "No matching shortcuts", _ => "No results"
                     }) : (queryMode == PaletteMode.Commands && string.IsNullOrWhiteSpace(text) ? "Recent · " : "") +
                     CountText.Format(rows.Length, "result"));
                 // A pin/alias change reports its own result once the refreshed rows are on screen.
@@ -346,6 +351,7 @@ internal sealed partial class CommandPaletteWindow : Window
     {
         if (mode == PaletteMode.Clipboard) yield return ClipboardQuery is null ? [] : await ClipboardQuery(text, token);
         else if (mode == PaletteMode.Help) yield return PalettePrefixes.Help(ModeEnabled, requested => { SetMode(requested); return Task.CompletedTask; });
+        else if (mode == PaletteMode.Keys) yield return KeysQuery?.Invoke(text) ?? [];
         else await foreach (var batch in search.QueryAsync(text, mode, token)) yield return batch;
     }
     private bool MoveSelection(VirtualKey key)
@@ -395,11 +401,14 @@ internal sealed partial class CommandPaletteWindow : Window
         if (ctrl && e.Key == VirtualKey.Y)
         {
             e.Handled = true;
-            if (!e.KeyStatus.WasKeyDown && ClosePreview?.Invoke() != true && panel is null && Results.SelectedItem is PaletteResultRow previewRow)
-            {
-                int previewIndex = previewRow.Match.Item.Actions.ToList().FindIndex(a => a.Title == "Quick Look");
-                if (previewIndex >= 0) _ = RunAsync(previewRow, previewIndex, PaletteInvocation.ModifiedEnter);
-            }
+            // A second Ctrl+Y closes the open preview and leaves the same row selected.
+            if (ClosePreview?.Invoke() == true) return;
+            if (panel is not null || Results.SelectedItem is not PaletteResultRow previewRow) return;
+            var previewItem = previewRow.Match.Item;
+            if (!PaletteFilePreviewRules.ShouldPreview(ctrl, e.KeyStatus.WasKeyDown, previewItem.Kind, previewItem.Icon,
+                File.Exists, Directory.Exists)) return;
+            int previewIndex = previewItem.Actions.ToList().FindIndex(a => a.Title == "Quick Look");
+            if (previewIndex >= 0) _ = RunAsync(previewRow, previewIndex, PaletteInvocation.ModifiedEnter);
             return;
         }
         if (e.Key == VirtualKey.Escape && ClosePreview?.Invoke() == true) { e.Handled = true; return; }
@@ -442,26 +451,34 @@ internal sealed partial class CommandPaletteWindow : Window
         UpdatePrefixHint();
         if (aliasEditorOpen)
         {
-            KeyboardHint.Text = "Enter · Save   Esc · Cancel";
+            SetKeyboardHint("Enter · Save   Esc · Cancel");
             ActionsButton.IsEnabled = false; HelpButton.Visibility = Visibility.Collapsed; return;
         }
         if (outputVisible)
         {
             if (StatusText.Text != "Command output") SetStatus("Command output");
-            KeyboardHint.Text = outputRunning ? "Esc - Cancel" : "Esc - Back to results";
+            SetKeyboardHint(outputRunning ? "Esc - Cancel" : "Esc - Back to results");
             ActionsButton.IsEnabled = false; HelpButton.Visibility = Visibility.Collapsed; return;
         }
         if (answer.Visible && panel is null)
         {
             if (StatusText.Text != "AI answer") SetStatus("AI answer");
-            KeyboardHint.Text = answer.Streaming ? "Esc · Cancel" : localContentPreview ? "Enter · Copy   Esc · Results" : "Enter · Send   Ctrl+N · New   Esc · Results";
+            SetKeyboardHint(answer.Streaming ? "Esc · Cancel" : localContentPreview ? "Enter · Copy   Esc · Results" : "Enter · Send   Ctrl+N · New   Esc · Results");
             ActionsButton.IsEnabled = true; HelpButton.Visibility = Visibility.Collapsed; return;
         }
         var row = Results.SelectedItem as PaletteResultRow;
-        KeyboardHint.Text = panel is not null ? "Enter · Run   Esc · Back" : resultsCurrent && row is not null
+        string hint = panel is not null ? "Enter · Run   Esc · Back" : resultsCurrent && row is not null
             ? row.Match.Item.KeyboardHint : Mode == PaletteMode.Commands ? "↑ ↓ to select" : "Backspace on empty search · Commands";
+        if (panel is null && resultsCurrent && row is not null)
+            hint = PaletteFilePreviewRules.FooterHint(row.Match.Item.Kind, row.Match.Item.Icon, hint, File.Exists, Directory.Exists);
+        SetKeyboardHint(hint);
         ActionsButton.IsEnabled = panel is not null || (resultsCurrent && row?.Match.Item.Actions.Count > 0);
         HelpButton.Visibility = panel is null && Mode == PaletteMode.Commands && SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+    private void SetKeyboardHint(string text)
+    {
+        KeyboardHint.Text = text;
+        AutomationProperties.SetName(KeyboardHint, text);
     }
     private void UpdatePrefixHint()
     {
@@ -673,6 +690,35 @@ internal sealed partial class CommandPaletteWindow : Window
 #endif
     }
     private static nint CursorMonitor() { GetCursorPos(out var point); return MonitorFromPoint(point, 2); }
+    /// <summary>One monitor choice for every mode; the pure rule lives in PaletteMonitorChoice.</summary>
+    private static nint ChooseMonitor(nint previous, PaletteMonitorMode mode)
+    {
+        var handles = new List<nint>();
+        var monitors = new List<PaletteMonitorRect>();
+        bool Collect(nint monitor, nint hdc, ref Rect rect, nint data)
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            if (GetMonitorInfoW(monitor, ref info))
+            {
+                handles.Add(monitor);
+                monitors.Add(new(info.Monitor.Left, info.Monitor.Top,
+                    info.Monitor.Right - info.Monitor.Left, info.Monitor.Bottom - info.Monitor.Top,
+                    (info.Flags & 1) != 0));
+            }
+            return true;
+        }
+        try { EnumDisplayMonitors(0, 0, Collect, 0); }
+        catch (Exception) { /* Keep the previous MonitorFromWindow fallback below. */ }
+        GetCursorPos(out var point);
+        PaletteRect? window = null;
+        if (previous != 0 && GetWindowRect(previous, out var bounds) &&
+            bounds.Right > bounds.Left && bounds.Bottom > bounds.Top)
+            window = new(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
+        int index = PaletteMonitorChoice.Pick(monitors, mode, point.X, point.Y, window);
+        if (index >= 0 && index < handles.Count) return handles[index];
+        return previous == 0 ? CursorMonitor() : MonitorFromWindow(previous, 2);
+    }
+    private delegate bool MonitorEnumProc(nint monitor, nint hdc, ref Rect rect, nint data);
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct PowerStatus
     {
@@ -692,6 +738,7 @@ internal sealed partial class CommandPaletteWindow : Window
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] private static extern nint MonitorFromPoint(Point point, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromWindow(nint window, uint flags);
+    [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(nint hdc, nint clip, MonitorEnumProc callback, nint data);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern nint GetWindowLongPtrW(nint window, int index);

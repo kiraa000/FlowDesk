@@ -33,7 +33,7 @@ public static class DirectionalFocus
 
     /// <summary>
     /// Usable windows: not the active one, visible, not DWM-cloaked (on the current desktop),
-    /// not minimized, non-empty title, not a shell window, no WS_EX_TOOLWINDOW.
+    /// not minimized, non-empty title, not a shell window, no WS_EX_TOOLWINDOW, non-zero size.
     /// </summary>
     public static IReadOnlyList<FocusWindow> Usable(IReadOnlyList<FocusWindow> windows, long activeHandle)
     {
@@ -49,40 +49,45 @@ public static class DirectionalFocus
     /// <summary>
     /// One window's own usability, ignoring which window is active: visible, not DWM-cloaked
     /// (so it lives on the current desktop), not minimized, non-empty title, not a shell window,
-    /// no WS_EX_TOOLWINDOW. Geometry thresholds are the caller's.
+    /// no WS_EX_TOOLWINDOW, not zero-sized. Geometry thresholds are the caller's.
     /// </summary>
     public static bool IsUsable(FocusWindow window) =>
         window.IsVisible && !window.IsCloaked && !window.IsMinimized &&
+        window.Rect.Width > 0 && window.Rect.Height > 0 &&
         !string.IsNullOrEmpty(window.Title) && !window.IsToolWindow &&
         !ShellClasses.Contains(window.ClassName);
 
     /// <summary>
-    /// Directional candidates sorted by score = primary + 1.5 * secondary. Left/right use |dx| as
-    /// primary and |dy| as secondary; up/down use |dy| as primary and |dx| as secondary.
-    /// OrderBy is stable, so equal scores keep their incoming z-order.
+    /// Directional candidates: the window must extend past the active window in the pressed
+    /// direction, must not start behind it on the same axis (a full-screen background window is not
+    /// "to the right"), and its centre must be on that side. Ranked by the gap between the facing
+    /// edges, then the overlap on the cross axis (more overlap wins), then z-order.
     /// </summary>
     public static IReadOnlyList<FocusWindow> Rank(
         PixelRect activeRect, IEnumerable<FocusWindow> usable, WindowDirection direction)
     {
         double ax = CenterX(activeRect), ay = CenterY(activeRect);
-        var scored = new List<(FocusWindow Window, double Score)>();
+        var scored = new List<(FocusWindow Window, double Gap, double Overlap)>();
         foreach (var window in usable)
         {
-            double dx = CenterX(window.Rect) - ax;
-            double dy = CenterY(window.Rect) - ay;
-            double? primary = direction switch
+            double cx = CenterX(window.Rect), cy = CenterY(window.Rect);
+            bool inDirection = direction switch
             {
-                WindowDirection.Left => dx < 0 ? -dx : null,
-                WindowDirection.Right => dx > 0 ? dx : null,
-                WindowDirection.Up => dy < 0 ? -dy : null,
-                WindowDirection.Down => dy > 0 ? dy : null,
-                _ => null,
+                WindowDirection.Right => cx > ax && window.Rect.Right > activeRect.Right && window.Rect.X >= activeRect.X,
+                WindowDirection.Left => cx < ax && window.Rect.X < activeRect.X && window.Rect.Right <= activeRect.Right,
+                WindowDirection.Down => cy > ay && window.Rect.Bottom > activeRect.Bottom && window.Rect.Y >= activeRect.Y,
+                WindowDirection.Up => cy < ay && window.Rect.Y < activeRect.Y && window.Rect.Bottom <= activeRect.Bottom,
+                _ => false,
             };
-            if (primary is null) continue;
-            double secondary = direction is WindowDirection.Left or WindowDirection.Right ? Math.Abs(dy) : Math.Abs(dx);
-            scored.Add((window, primary.Value + 1.5 * secondary));
+            if (!inDirection) continue;
+            scored.Add((window, Gap(activeRect, window.Rect, direction), Overlap(activeRect, window.Rect, direction)));
         }
-        return scored.OrderBy(item => item.Score).Select(item => item.Window).ToList();
+        return scored
+            .OrderBy(item => item.Gap)
+            .ThenByDescending(item => item.Overlap)
+            .ThenBy(item => item.Window.ZIndex)
+            .Select(item => item.Window)
+            .ToList();
     }
 
     /// <summary>The min(steps, count)-th ranked window (1-based), or null when none qualifies.</summary>
@@ -93,6 +98,27 @@ public static class DirectionalFocus
         var ranked = Rank(activeRect, usable, direction);
         if (ranked.Count == 0) return null;
         return ranked[Math.Min(steps, ranked.Count) - 1].Handle;
+    }
+
+    private static double Gap(PixelRect active, PixelRect window, WindowDirection direction)
+    {
+        double gap = direction switch
+        {
+            WindowDirection.Left => active.X - window.Right,
+            WindowDirection.Right => window.X - active.Right,
+            WindowDirection.Up => active.Y - window.Bottom,
+            WindowDirection.Down => window.Y - active.Bottom,
+            _ => 0,
+        };
+        return Math.Max(0, gap);
+    }
+
+    private static double Overlap(PixelRect active, PixelRect window, WindowDirection direction)
+    {
+        double overlap = direction is WindowDirection.Left or WindowDirection.Right
+            ? Math.Min(active.Bottom, window.Bottom) - Math.Max(active.Y, window.Y)
+            : Math.Min(active.Right, window.Right) - Math.Max(active.X, window.X);
+        return Math.Max(0, overlap);
     }
 
     private static double CenterX(PixelRect rect) => rect.X + rect.Width / 2.0;

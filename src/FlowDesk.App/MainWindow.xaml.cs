@@ -17,6 +17,26 @@ public sealed partial class MainWindow : Window
     private readonly AppServices services = new();
     private bool loaded, closing, allowClose, navigating, initializing = true;
     private readonly FocusNotifications notifications;
+    private DockingPrompt? dockingPrompt;
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? focusBreak;
+
+    /// <summary>One break at a time; a new focus session cancels it. Runs on the UI thread.</summary>
+    private void StartFocusBreak()
+    {
+        focusBreak?.Stop();
+        focusBreak = DispatcherQueue.CreateTimer();
+        focusBreak.IsRepeating = false;
+        focusBreak.Interval = FlowDesk.Core.Model.FocusSettings.BreakLength;
+        focusBreak.Tick += (timer, _) =>
+        {
+            timer.Stop();
+            if (closing || exitRequested || App.ViewModels.Focus.IsRunning) return;
+            const string message = "Break over. Start your next focus session when you are ready.";
+            if (!services.Hotkeys.GameMode) notifications.ShowMessage(message);
+            App.ViewModels.ShowStatus(message);
+        };
+        focusBreak.Start();
+    }
     private readonly DispatcherTimer focusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer autosaveTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private bool sampling;
@@ -48,6 +68,9 @@ public sealed partial class MainWindow : Window
         try { if (File.Exists(iconPath)) TrayIcon.UpdateIcon(new System.Drawing.Icon(iconPath, 32, 32)); }
         catch (Exception) { }
         App.ViewModels = new(services, new UserInteraction(this, Root));
+        services.Docking.ShowPrompt = prompt => DispatcherQueue.TryEnqueue(() => ShowDockingPrompt(prompt));
+        services.Docking.WorkspaceOpenRequested += workspace =>
+            DispatcherQueue.TryEnqueue(() => _ = OpenDockingWorkspaceAsync(workspace));
         InitializeUpdater();
         InitializeTransfer();
         advancedDialogs = new(Root);
@@ -63,20 +86,33 @@ public sealed partial class MainWindow : Window
                 if (await Task.Run(() => services.Focus.AllowTemporarily(window)))
                     App.ViewModels.ShowStatus("App allowed for 5 minutes. Open it again to continue.");
                 else App.ViewModels.ShowStatus("That allowance is no longer available.");
-            }, BringForward);
+            }, BringForward, async domain =>
+            {
+                if (await Task.Run(() => services.Focus.AllowSiteTemporarily(domain)))
+                    App.ViewModels.ShowStatus($"{domain} is allowed for 5 minutes.");
+                else App.ViewModels.ShowStatus("That allowance is no longer available.");
+            });
         services.Hotkeys.Notify = message => DispatcherQueue.TryEnqueue(() => { if (!services.Hotkeys.GameMode) notifications.ShowMessage(message); });
         services.Focus.AppBlocked += (_, e) => DispatcherQueue.TryEnqueue(() =>
         {
             if (!services.Hotkeys.GameMode) notifications.Blocked(e);
             App.ViewModels.ShowStatus($"{e.AppName} was closed for this focus session.");
         });
+        services.Focus.SiteBlocked += (_, e) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!services.Hotkeys.GameMode) notifications.BlockedSite(e);
+            App.ViewModels.ShowStatus($"{e.Domain} is blocked during Focus.");
+        });
         services.Focus.SessionEnded += (_, _) => DispatcherQueue.TryEnqueue(async () =>
         {
-            if (!services.Hotkeys.GameMode) notifications.Complete(); else notifications.ClearSession();
-            App.ViewModels.ShowStatus("Focus session complete", StatusKind.Success);
+            bool takeBreak = services.Data.Focus.BreakAfterSession;
+            if (!services.Hotkeys.GameMode) notifications.Complete(takeBreak); else notifications.ClearSession();
+            App.ViewModels.ShowStatus(takeBreak ? "Focus session complete. Take a 5-minute break." : "Focus session complete", StatusKind.Success);
+            if (takeBreak) StartFocusBreak();
             await UpdateFocusAsync();
         });
         App.ViewModels.Focus.SessionChanged += notifications.ClearSession;
+        App.ViewModels.Focus.SessionChanged += () => { if (App.ViewModels.Focus.IsRunning) focusBreak?.Stop(); };
         TrayOpen.Command = new CommunityToolkit.Mvvm.Input.RelayCommand(BringForward);
         TrayIcon.LeftClickCommand = TrayOpen.Command;
         TrayPause.Command = App.ViewModels.Focus.PauseCommand;
@@ -176,6 +212,8 @@ public sealed partial class MainWindow : Window
         {
             await App.ViewModels.LoadAsync(); loaded = true;
             notifications.Initialize();
+            services.Docking.Start();
+            services.Placement.Start();
             palette = new(services, App.ViewModels, DispatcherQueue, BringForward, ExitFromTrayAsync,
                 notice => { App.ViewModels.ShowPaletteNotice(notice); if (!services.Hotkeys.GameMode && !notifications.ShowMessage(notice.Message)) BringForward(); },
                 () => !initializing && !closing && !endingSession && !exitRequested);
@@ -240,6 +278,46 @@ public sealed partial class MainWindow : Window
         }
         finally { initializing = false; UpdateTrayFocus(); RefreshTrayWorkspaces(); }
     }
+    private void ShowDockingPrompt(DockingPrompt prompt)
+    {
+        // One surface only: a Windows toast while hidden/minimized, the in-app bar while visible.
+        bool visible = AppWindow.IsVisible &&
+            AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        if (!visible)
+        {
+            var toast = notifications.ShowPrompt(prompt.Message, prompt.Cancel);
+            if (toast is not null)
+            {
+                prompt.Dismissed += () => DispatcherQueue.TryEnqueue(toast.Dispose);
+                return;
+            }
+            // Notifications unavailable: make the cancel surface reachable instead of opening blindly.
+            BringForward();
+        }
+        dockingPrompt = prompt;
+        DockingBar.Message = prompt.Message;
+        DockingBar.IsOpen = true;
+        prompt.Dismissed += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!ReferenceEquals(dockingPrompt, prompt)) return;
+            dockingPrompt = null;
+            DockingBar.IsOpen = false;
+        });
+    }
+
+    private void DockingCancel_Click(object sender, RoutedEventArgs e)
+    {
+        dockingPrompt?.Cancel();
+        dockingPrompt = null;
+        DockingBar.IsOpen = false;
+    }
+
+    private async Task OpenDockingWorkspaceAsync(FlowDesk.Core.Model.Workspace workspace)
+    {
+        var vm = App.ViewModels.WorkspacesCollection.FirstOrDefault(w => w.Model.Id == workspace.Id);
+        if (vm is not null) await App.ViewModels.OpenAsync(vm);
+    }
+
     private bool browserHelpOpen;
     private async void BrowserHelp_Click(object sender, RoutedEventArgs e)
     {

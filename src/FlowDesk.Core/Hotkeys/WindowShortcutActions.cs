@@ -63,6 +63,7 @@ public sealed class WindowShortcutActions(
             case "minimize": Minimize(); break;
             case "next-window": NextWindow(token); break;
             case "center": Center(token); break;
+            case HotkeyCatalog.AlwaysOnTopId: ToggleTopmost(); break;
             case "resize-wheel": ResizeWindow(grow: true, token); break;
         }
     }
@@ -296,6 +297,16 @@ public sealed class WindowShortcutActions(
         if (!metrics.Exists) return;
         if (metrics.IsMaximized) windows.Restore(handle);
         else windows.Maximize(handle);
+    }
+
+    /// <summary>Raised after Alt+Shift+T with the new state (true = pinned on top).</summary>
+    public Action<bool>? TopmostChanged { get; set; }
+
+    private void ToggleTopmost()
+    {
+        long handle = ActiveWindow();
+        if (handle == 0) return;
+        if (windows.ToggleTopmost(handle) is bool onTop) TopmostChanged?.Invoke(onTop);
     }
 
     private void Minimize()

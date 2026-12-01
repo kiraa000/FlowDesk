@@ -126,6 +126,73 @@
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <Expander x:Name="PlacementExpander" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                      AutomationProperties.Name="App placement rules">
+                <Expander.Header>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="App placement rules" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                        <TextBlock Text="{Binding Placement.CountText}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </Expander.Header>
+                <StackPanel Spacing="12">
+                    <TextBlock Text="Send an app to the same spot on a monitor every time it opens."
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    <TextBlock Text="No app placement rules yet." Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Visibility="{Binding Placement.IsEmpty, Converter={StaticResource BoolVisibility}}" />
+                    <ItemsControl ItemsSource="{Binding Placement.Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PlacementRuleRow">
+                                <Grid ColumnSpacing="12" Padding="0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Summary}" VerticalAlignment="Center"
+                                               Style="{StaticResource BodyTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <ToggleSwitch Grid.Column="1" IsOn="{Binding Enabled, Mode=TwoWay}"
+                                                  OnContent="On" OffContent="Off"
+                                                  AutomationProperties.Name="{Binding ToggleAutomationName}" />
+                                    <Button Grid.Column="2" Content="Apply now" Command="{Binding ApplyNowCommand}"
+                                            AutomationProperties.Name="{Binding ApplyAutomationName}" />
+                                    <Button Grid.Column="3" MinWidth="32" ToolTipService.ToolTip="Remove rule"
+                                            Command="{Binding RemoveCommand}"
+                                            AutomationProperties.Name="{Binding RemoveAutomationName}">
+                                        <Button.Content><FontIcon Glyph="&#xE74D;" FontSize="16" /></Button.Content>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <Grid ColumnSpacing="8" Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" HorizontalAlignment="Stretch" Content="{Binding Placement.PickedAppName}"
+                                Command="{Binding Placement.ChooseAppCommand}"
+                                AutomationProperties.Name="Choose app for placement rule" />
+                        <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" MinWidth="0"
+                                  ItemsSource="{Binding Placement.Monitors}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding Placement.SelectedMonitor, Mode=TwoWay}"
+                                  AutomationProperties.Name="Monitor for placement rule" />
+                        <ComboBox Grid.Column="2" HorizontalAlignment="Stretch" MinWidth="0"
+                                  ItemsSource="{Binding Placement.Zones}" DisplayMemberPath="Label"
+                                  SelectedItem="{Binding Placement.SelectedZone, Mode=TwoWay}"
+                                  AutomationProperties.Name="Zone for placement rule" />
+                    </Grid>
+                    <Button Content="Add rule" Command="{Binding Placement.AddRuleCommand}"
+                            AutomationProperties.Name="Add placement rule" />
+                </StackPanel>
+            </Expander>
         </StackPanel>
         </views:PageScrollPanel>
     </ScrollViewer>

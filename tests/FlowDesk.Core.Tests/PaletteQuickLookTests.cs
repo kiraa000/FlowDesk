@@ -4,6 +4,12 @@ namespace FlowDesk.Core.Tests;
 
 public sealed class PaletteQuickLookTests
 {
+    [Fact] public void PalettePreviewClosesWithCtrlYWhileExplorerKeepsSpace()
+    {
+        Assert.Equal("Ctrl+Y or Esc to close · Enter to open", QuickLookWindowRules.CloseHint(true));
+        Assert.Equal("Space or Esc to close · Enter to open", QuickLookWindowRules.CloseHint(false));
+    }
+
     [Fact] public void ExplicitPreviewRequiresEnabledFeatureAndCurrentOwner()
     {
         var preview = new QuickLookPathSession();

@@ -13,6 +13,7 @@ public partial class WorkspacesViewModel(AppViewModels owner) : ObservableObject
 {
     internal Func<Task>? ArrangeWindows { get; set; }
     [RelayCommand] private Task ArrangeWindowsAsync() => ArrangeWindows?.Invoke() ?? Task.CompletedTask;
+    public PlacementRulesViewModel Placement { get; } = new(owner);
     public ObservableCollection<WorkspaceViewModel> Workspaces => owner.WorkspacesCollection;
     public bool IsEmpty => Workspaces.Count == 0;
     public bool HasWorkspaces => !IsEmpty;
@@ -70,6 +71,8 @@ public partial class WorkspaceDetailsViewModel(AppViewModels owner) : Observable
     {
         if (oldValue is not null) oldValue.PropertyChanged -= WorkspaceChanged;
         if (newValue is not null) newValue.PropertyChanged += WorkspaceChanged;
+        owner.Services.Docking.RefreshCurrentSignature();
+        owner.RefreshMonitorSettings();
         OnPropertyChanged(nameof(Breadcrumbs));
         owner.RefreshBrowserNotice(newValue);
     }

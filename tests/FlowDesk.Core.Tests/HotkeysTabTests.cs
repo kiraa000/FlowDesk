@@ -28,7 +28,7 @@ public sealed class HotkeysTabTests
         var grouped = ShortcutPresentation.Groups.SelectMany(g => HotkeyCatalog.All.Where(b => ShortcutPresentation.Group(b) == g.Group)).ToArray();
         Assert.Equal(HotkeyCatalog.All.Select(b => b.Id), grouped.Select(b => b.Id));
         Assert.Equal(HotkeyCatalog.All.Count, grouped.Select(b => b.Id).Distinct().Count());
-        Assert.Equal(new[] { "Command palette", "Desktops", "Snap", "Focus", "Window commands", "Terminal, reload and pause", "Mouse wheel" }, ShortcutPresentation.Groups.Select(g => g.Title));
+        Assert.Equal(new[] { "Command palette", "Desktops", "Workspaces", "Snap", "Focus", "Window commands", "Terminal, reload and pause", "Mouse wheel" }, ShortcutPresentation.Groups.Select(g => g.Title));
     }
     [Fact] public void DisabledIdsAreKnownDistinctOrdinalAndDefensivelyCopied()
     {
@@ -138,6 +138,35 @@ public sealed class HotkeysTabTests
         Assert.Equal("Hotkeys", OptionalNavigation.Resolve("Hotkeys", "Workspaces", rules));
         Assert.False(OptionalNavigation.Visible("Advanced", rules));
     }
+    [Fact] public void LongHotkeyLabelsAreShortAndKeepDetailInTheDescription()
+    {
+        var workspace = HotkeyCatalog.Find(HotkeyCatalog.WorkspaceOpenPrefix + "1")!;
+        Assert.Equal("Open workspace 1", workspace.Label);
+        Assert.Equal("In the order shown on the Workspaces page", workspace.Description);
+        var snap = HotkeyCatalog.Find("snap-up")!;
+        Assert.Equal("Snap the active window up", snap.Label);
+        Assert.Contains("cycle", snap.Description);
+        var edge = HotkeyCatalog.Find("edge-resize-left")!;
+        Assert.Equal("Move the window's left border", edge.Label);
+        Assert.NotEmpty(edge.Description);
+        var pause = ShortcutRebinding.Effective(null).Single(binding => binding.Id == "pause");
+        Assert.Equal("Pause window shortcuts", pause.Label);
+        Assert.EndsWith("resumes", pause.Description);
+    }
+
+    [Fact] public void HotkeyRowsMergeFocusTwinsAndKeepBothBindings()
+    {
+        var rows = ShortcutSheet.BindingRows(HotkeyCatalog.All);
+        var focus = rows.Where(row => row.Group == "Focus").ToArray();
+        Assert.Equal(4, focus.Length);
+        Assert.All(focus, row => Assert.Equal(2, row.Bindings.Count));
+        Assert.Equal(new[] { "focus-up", "focus-up-arrow" }, focus[0].Bindings.Select(binding => binding.Id));
+        Assert.Equal(new[] { "focus-left", "focus-left-arrow" }, focus[1].Bindings.Select(binding => binding.Id));
+        Assert.Equal(new[] { "focus-down", "focus-down-arrow" }, focus[2].Bindings.Select(binding => binding.Id));
+        Assert.Equal(new[] { "focus-right", "focus-right-arrow" }, focus[3].Bindings.Select(binding => binding.Id));
+        Assert.Equal(8, focus.Sum(row => row.Bindings.Count));
+    }
+
     private sealed class Scheduler : IOneShotScheduler
     {
         public List<Action> Callbacks { get; } = [];

@@ -92,6 +92,18 @@ public sealed class Task037IconWiringTests
     }
 
     [Fact]
+    public void StartupResolverSkipsHostVersionTextAndResolvesSquirrelProcess()
+    {
+        var source = Source("Services", "StartupAppResolver.cs");
+        Assert.Contains("StartupNaming.IsHost(exeName)", source);
+        Assert.Contains("if (!host && exePath.Length > 0) VersionText", source);
+        Assert.Contains("StartupNaming.SquirrelProcessName(entry.Command)", source);
+        Assert.Contains("FindSquirrelAppExe", source);
+        Assert.Contains("app-*", source);
+        Assert.Contains("StartupNaming.Clean(squirrelProcess!)", source);
+    }
+
+    [Fact]
     public void CalmStartupIconIdentityExpandsVariablesAndKeepsQuotedArguments()
     {
         string expected = Path.Combine(Environment.ExpandEnvironmentVariables("%ProgramFiles%"), "App", "app.exe");

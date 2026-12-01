@@ -20,6 +20,7 @@ public sealed partial class CalmViewModel : ObservableObject
     private DateTimeOffset? lastCheckedAt;
     private IReadOnlyList<CalmReading> readings = [];
     private IReadOnlyList<StartupEntry> startup = [];
+    private IReadOnlyDictionary<string, StartupAppDisplay> startupDisplay = new Dictionary<string, StartupAppDisplay>();
     public ObservableCollection<CalmGroup> Groups { get; } = [];
     public ObservableCollection<CalmStartupRow> StartupApps { get; } = [];
     [ObservableProperty] public partial bool Busy { get; set; }
@@ -74,9 +75,14 @@ public sealed partial class CalmViewModel : ObservableObject
         // A check-up takes well under a second and usually finds the same things, so a click looked like it did
         // nothing. A clicked check-up keeps the progress bar visible briefly and confirms it ran.
         Task minimum = manual ? Task.Delay(ManualCheckMinimumMilliseconds) : Task.CompletedTask;
-        var result = await Task.Run(() => (Rows: CalmEvaluator.Scan(registry, CalmWindows.Build(registry)), Startup: StartupCatalog.Scan(registry, folder), Hours: CalmWindows.ActiveHours(registry)));
+        var result = await Task.Run(() =>
+        {
+            var startupEntries = StartupCatalog.Scan(registry, folder);
+            return (Rows: CalmEvaluator.Scan(registry, CalmWindows.Build(registry)), Startup: startupEntries,
+                Hours: CalmWindows.ActiveHours(registry), Display: StartupAppResolver.Describe(startupEntries));
+        });
         await minimum;
-        readings = result.Rows; startup = result.Startup; ActiveHours = result.Hours;
+        readings = result.Rows; startup = result.Startup; startupDisplay = result.Display; ActiveHours = result.Hours;
         RefreshRows();
         var now = DateTimeOffset.Now;
         lastCheckedAt = now;
@@ -85,7 +91,8 @@ public sealed partial class CalmViewModel : ObservableObject
     private void RefreshRows()
     {
         CalmRowRefresh.Apply(Groups, StartupApps, readings, startup, changes.HasUndo,
-            ChangeAsync, StartupAsync, () => CanInteract);
+            ChangeAsync, StartupAsync, () => CanInteract, parent.Services.Settings.DelayedStartup.Contains, DelayStartupAsync,
+            entry => startupDisplay.GetValueOrDefault(entry.Id));
         HasUndo = changes.HasAnyUndo;
         RestartSuggested |= readings.Any(r => r.Setting.ExplorerRestart && changes.HasUndo(r.Setting.Id));
         parent.Settings.RefreshStartupState();
@@ -94,8 +101,13 @@ public sealed partial class CalmViewModel : ObservableObject
     }
     private async Task ReloadAfterChangeAsync()
     {
-        var result = await Task.Run(() => (Rows: CalmEvaluator.Scan(registry, CalmWindows.Build(registry)), Startup: StartupCatalog.Scan(registry, folder)));
-        readings = result.Rows; startup = result.Startup; RefreshRows();
+        var result = await Task.Run(() =>
+        {
+            var startupEntries = StartupCatalog.Scan(registry, folder);
+            return (Rows: CalmEvaluator.Scan(registry, CalmWindows.Build(registry)), Startup: startupEntries,
+                Display: StartupAppResolver.Describe(startupEntries));
+        });
+        readings = result.Rows; startup = result.Startup; startupDisplay = result.Display; RefreshRows();
     }
     internal Task ChangeAsync(CalmRow row, bool undo = false) => OperateAsync(async () =>
     {
@@ -109,8 +121,26 @@ public sealed partial class CalmViewModel : ObservableObject
         await CalmWindows.BroadcastAsync([row.Reading.Setting.Broadcast]);
         await ReloadAfterChangeAsync();
     });
+    internal void RefreshDelayedStartup() => RefreshRows();
+    /// <summary>"Start 1 minute later": FlowDesk turns the Windows entry off (journaled) and opens the app
+    /// itself after a sign-in launch. Unchecking gives the app back to Windows.</summary>
+    internal Task DelayStartupAsync(CalmStartupRow row, bool delay) => OperateAsync(async () =>
+    {
+        var delayed = parent.Services.Settings.DelayedStartup;
+        if (delay && !delayed.Contains(row.Entry.Id)) delayed.Add(row.Entry.Id);
+        if (!delay) delayed.Remove(row.Entry.Id);
+        parent.Services.Changed();
+        bool windowsOn = !delay;
+        if (row.Entry.Enabled != windowsOn) await Task.Run(() => changes.SetStartup(row.Entry, windowsOn));
+        if (delay && !StartupRegistration.IsEnabled())
+            parent.ShowStatus("Turn on Start with Windows in Settings so FlowDesk can open delayed apps.", StatusKind.Warning);
+        await CalmWindows.BroadcastAsync(["Policy"]);
+        await ReloadAfterChangeAsync();
+    });
     internal Task StartupAsync(CalmStartupRow row, bool undo = false) => OperateAsync(async () =>
     {
+        // Turning a delayed app off, or undoing its change, also stops FlowDesk from opening it later.
+        if ((undo || !row.IsOn) && parent.Services.Settings.DelayedStartup.Remove(row.Entry.Id)) parent.Services.Changed();
         await Task.Run(() => { if (undo) changes.Undo(row.Entry.Id); else changes.SetStartup(row.Entry, row.IsOn); });
         await CalmWindows.BroadcastAsync(["Policy"]);
         await ReloadAfterChangeAsync();

@@ -131,6 +131,15 @@
                                   IsEnabled="{Binding PaletteCanToggle}"
                                   AutomationProperties.Name="Command palette" />
                 </settings:SettingsCard>
+                <settings:SettingsCard Header="Show the palette on"
+                    Description="Active follows the window you were using; Main always uses the primary display.">
+                    <ComboBox SelectedIndex="{Binding PaletteMonitorIndex, Mode=TwoWay}" Width="240"
+                              AutomationProperties.Name="Show the command palette on">
+                        <ComboBoxItem Content="Active monitor" />
+                        <ComboBoxItem Content="Main monitor" />
+                        <ComboBoxItem Content="Monitor with the mouse pointer" />
+                    </ComboBox>
+                </settings:SettingsCard>
                 <settings:SettingsCard Header="Open with the Windows key">
                     <settings:SettingsCard.Description>
                         <StackPanel Spacing="2">

@@ -35,8 +35,14 @@ public sealed class FocusSettings
     public List<FocusAppRule> Blocked { get; set; } = [];
     /// <summary>Always allowed; wins over <see cref="Blocked"/>.</summary>
     public List<FocusAppRule> Allowed { get; set; } = [];
+    /// <summary>Domains whose browser tabs close during a session, in <see cref="Focus.FocusSites"/> form.</summary>
+    public List<string> BlockedSites { get; set; } = [];
     /// <summary>When true, every app not in <see cref="Allowed"/> is blocked (system apps excepted).</summary>
     public bool BlockAllExceptAllowed { get; set; }
+    /// <summary>After a session ends on time, start a short break and remind when it is over.</summary>
+    public bool BreakAfterSession { get; set; }
+
+    public static readonly TimeSpan BreakLength = TimeSpan.FromMinutes(5);
 
     public static readonly int[] DurationChoices = [25, 50, 90];
 }

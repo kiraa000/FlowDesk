@@ -61,7 +61,11 @@ public static class ShortcutRebinding
         var table = HotkeyCatalog.All.Select(b => normalized.TryGetValue(b.Id, out var value) && KeyChord.TryParse(value, out var c)
             ? b with { Modifiers = c.Modifiers, VirtualKey = c.VirtualKey, Shortcut = c.ToString() } : b).ToArray();
         int pause = Array.FindIndex(table, b => b.Id == "pause");
-        table[pause] = table[pause] with { Label = "Pause window shortcuts; " + table.Single(b => b.Id == HotkeyCatalog.PauseToggleId).Shortcut + " resumes" };
+        table[pause] = table[pause] with
+        {
+            Label = "Pause window shortcuts",
+            Description = table.Single(b => b.Id == HotkeyCatalog.PauseToggleId).Shortcut + " resumes"
+        };
         return table;
     }
     public static ShortcutConflictResult Evaluate(IEnumerable<HotkeyBinding> effective, string id, KeyChord candidate, bool quickLook = false,

@@ -2,8 +2,10 @@ using System.Text.Json;
 using CommunityToolkit.Mvvm.ComponentModel;
 using FlowDesk.Core.Capture;
 using FlowDesk.Core.Desktops;
+using FlowDesk.Core.Docking;
 using FlowDesk.Core.Focus;
 using FlowDesk.Core.Layout;
+using FlowDesk.Core.Model;
 using FlowDesk.Core.Restore;
 using FlowDesk.Core.Storage;
 using FlowDesk.Core.Windows;
@@ -27,14 +29,20 @@ public sealed class AppServices : ObservableObject, IDisposable
     public FlowDesk.Core.Contexts.IAudioOutput AudioOutput { get; }
     public FlowDesk.Core.Contexts.IDoNotDisturb DoNotDisturb { get; }
     public JsonStore Store { get; } = new();
+    public FocusStatsStore FocusStatsStore { get; }
+    public FocusStatsData Stats { get; private set; } = new();
     public HotkeyService Hotkeys { get; }
     public QuickLookService? QuickLook { get; set; }
     public HotCornerService? HotCorners { get; set; }
+    public DockingAutoRestore Docking { get; }
+    public PlacementService Placement { get; }
     public FlowDeskData Data { get; private set; } = new();
     public AppSettings Settings { get; private set; } = new();
     public string? RecoveryMessage { get; private set; }
     public event Action<string>? SaveFailed;
     private readonly SemaphoreSlim writer = new(1, 1);
+    private readonly object statsGate = new();
+    private Task statsWrite = Task.CompletedTask;
     private CancellationTokenSource? debounce;
     private Task<bool> pending = Task.FromResult(true);
     public bool LastSaveSucceeded { get; private set; } = true;
@@ -53,10 +61,13 @@ public sealed class AppServices : ObservableObject, IDisposable
     public AppServices()
     {
         Windows = new(Desktops);
+        FocusStatsStore = new(Store.Folder);
         Hotkeys = new(Store.Folder, Desktops);
         Hotkeys.TerminalProgram = () => Settings.TerminalProgram;
         Capture = new(Windows, Tracker);
-        Focus = new(Windows, onError: LogContextFailure);
+        var focusSites = new FocusSiteAccess(Windows);
+        Focus = new(Windows, onError: LogContextFailure, foreground: focusSites, tabs: focusSites, input: focusSites,
+            siteDiagnostic: FocusSiteDiagnostics.Enabled ? FocusSiteDiagnostics.Write : null);
         Roaming = new(Windows, Desktops, new SingleWindowMemory(Path.Combine(Store.Folder, "single-window-apps.json")),
             () => Hotkeys.GameMode, Focus.BlocksRoaming,
             pinnedWindows: new PinnedWindowRegistry(Path.Combine(Store.Folder, "pinned-windows.json")),
@@ -66,6 +77,25 @@ public sealed class AppServices : ObservableObject, IDisposable
         Layouts = new(Windows);
         AudioOutput = new AudioOutputService(LogContextFailure);
         DoNotDisturb = new DoNotDisturbService(LogContextFailure);
+        Docking = new DockingAutoRestore(Windows, () => Data.Workspaces, () => Settings,
+            () => Switcher.ActiveWorkspaceId,
+            () => Focus.State is { Paused: false, Strictness: FocusStrictness.Strict } state && state.EndsAt > DateTimeOffset.UtcNow,
+            () => Hotkeys.GameMode,
+            message => AppendServiceLog("monitors.log", message));
+        Placement = new PlacementService(Windows, Tracker, () => Data.Workspaces, Focus,
+            message => AppendServiceLog("placement.log", message));
+    }
+
+    /// <summary>Fixed-schema service diagnostics: counts, decisions and rule indexes only; never names or paths.</summary>
+    private void AppendServiceLog(string file, string message)
+    {
+        try
+        {
+            Directory.CreateDirectory(Store.Folder);
+            File.AppendAllText(Path.Combine(Store.Folder, file),
+                $"{DateTimeOffset.UtcNow:O} {message}{Environment.NewLine}");
+        }
+        catch (Exception) { /* diagnostics must never fail the feature */ }
     }
 
     internal void LogContextFailure(Exception ex)
@@ -84,6 +114,8 @@ public sealed class AppServices : ObservableObject, IDisposable
     {
         if (disposed) return;
         disposed = true;
+        Docking.Dispose();
+        Placement.Dispose();
         Roaming.Dispose();
         Desktops.Dispose();
     }
@@ -109,10 +141,17 @@ public sealed class AppServices : ObservableObject, IDisposable
                     "Your app settings file was damaged; the last good copy was loaded where available. Check Settings.";
             if (!settingsRecovery.CanSave)
                 warning += " Saving is disabled because the unreadable settings file could not be backed up.";
-            return (data, settings, warning);
+            var stats = FocusStatsStore.Load(out var statsRecovered);
+            FocusStats.Trim(stats, FocusStats.DayOf(DateTimeOffset.Now));
+            if (statsRecovered is not null)
+                warning = (warning is null ? "" : warning + "\n") +
+                    "Your focus history was damaged; a fresh history was started.";
+            return (data, settings, stats, warning);
         });
-        Data = loaded.data; Settings = loaded.settings; RecoveryMessage = loaded.warning;
+        Data = loaded.data; Settings = loaded.settings; Stats = loaded.stats; RecoveryMessage = loaded.warning;
         settingsWereSaved = settingsRecovery?.CanSave ?? true;
+        DockingSignatureOwnership.Prune(Settings.WorkspaceMonitorSignatures, Data.Workspaces.Select(w => w.Id));
+        Placement.SetRules(Settings.PlacementRules);
         Hotkeys.SetResizeTouchingWindowsTogether(Settings.ResizeTouchingWindowsTogether);
         Hotkeys.SetDiagnostics(Settings.ShortcutDiagnostics);
         Settings.DisabledShortcuts = new FlowDesk.Core.Hotkeys.ShortcutPolicy(Settings.DisabledShortcuts).DisabledIds.ToList();
@@ -132,9 +171,29 @@ public sealed class AppServices : ObservableObject, IDisposable
             RecoveryMessage = (RecoveryMessage is null ? "" : RecoveryMessage + "\n") +
                 "Previous AI settings changes can be undone. Search ‘Undo AI settings changes’ in the palette.";
     }
+    /// <summary>Adds a finished session to the in-memory history and writes a snapshot off the UI thread.</summary>
+    internal void RecordFocusSession(FocusSessionSummary session)
+    {
+        lock (statsGate)
+        {
+            // Publish a fresh snapshot so a UI refresh never enumerates a list another thread appends to.
+            Stats = FocusStats.Record(FocusStats.Copy(Stats), session, FocusStats.DayOf(DateTimeOffset.Now));
+            var snapshot = FocusStats.Copy(Stats);
+            var previous = statsWrite;
+            // Chain writes so two quickly finished sessions cannot land on disk in reverse order.
+            statsWrite = Task.Run(async () =>
+            {
+                try { await previous; } catch (Exception) { /* an earlier failure must not block later writes */ }
+                try { await FocusStatsStore.SaveAsync(snapshot); }
+                catch (Exception) { /* the session stays usable when the history file cannot be written */ }
+            });
+        }
+    }
+
     public void Changed(bool immediate = false)
     {
         if (transferring) return;
+        Placement.SetRules(Settings.PlacementRules);
         Hotkeys.SetResizeTouchingWindowsTogether(Settings.ResizeTouchingWindowsTogether);
         Hotkeys.SetDiagnostics(Settings.ShortcutDiagnostics);
         InvalidateImportUndo();
@@ -218,6 +277,8 @@ public sealed class AppServices : ObservableObject, IDisposable
                 throw;
             }
             Data = plan.Data; Settings = plan.Settings;
+            DockingSignatureOwnership.Prune(Settings.WorkspaceMonitorSignatures, Data.Workspaces.Select(w => w.Id));
+            Placement.SetRules(Settings.PlacementRules);
             SettingsReplaced?.Invoke();
             Hotkeys.SetResizeTouchingWindowsTogether(Settings.ResizeTouchingWindowsTogether);
             return new(backup, beforeData, beforeSettings);
@@ -235,6 +296,8 @@ public sealed class AppServices : ObservableObject, IDisposable
             await Task.Run(undo.Backup.Restore);
             InvalidateImportUndo();
             Data = undo.Data; Settings = undo.Settings;
+            DockingSignatureOwnership.Prune(Settings.WorkspaceMonitorSignatures, Data.Workspaces.Select(w => w.Id));
+            Placement.SetRules(Settings.PlacementRules);
             SettingsReplaced?.Invoke();
             Hotkeys.SetResizeTouchingWindowsTogether(Settings.ResizeTouchingWindowsTogether);
         }

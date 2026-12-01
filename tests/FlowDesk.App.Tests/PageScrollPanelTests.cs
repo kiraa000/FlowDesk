@@ -39,9 +39,10 @@ public sealed class PageScrollPanelTests
     {
         var code = Source("Views", "PageScrollPanel.cs");
         Assert.Contains("availableSize.Width", code);
-        Assert.Contains("child.MaxWidth", code);
-        Assert.Contains("max + child.Margin.Left + child.Margin.Right", code);
-        Assert.Contains("(finalSize.Width - slot) / 2", code);
+        Assert.Contains("ViewportWidth()", code);
+        Assert.Contains("ScrollViewer", code);
+        Assert.Contains("PageScrollLayout.SlotWidth", code);
+        Assert.Contains("PageScrollLayout.Left", code);
         Assert.Contains("MeasureOverride", code);
         Assert.Contains("ArrangeOverride", code);
     }

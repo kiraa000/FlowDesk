@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using FlowDesk.App.Autosave;
 using FlowDesk.App.Services;
 using FlowDesk.Core;
+using FlowDesk.Core.Docking;
 using FlowDesk.Core.Model;
 
 namespace FlowDesk.App.ViewModels;
@@ -26,6 +27,23 @@ public partial class WorkspaceViewModel : ObservableObject
     [ObservableProperty] public partial string OpeningText { get; set; } = "";
     [ObservableProperty] public partial bool AutosaveEnabled { get; set; }
     [ObservableProperty] public partial bool AlwaysAddNewWindows { get; set; }
+    [ObservableProperty] public partial bool OpenOnMonitors { get; set; }
+    public string MonitorSetCaption => owner.Services.Docking.CurrentSignature.DisplayText;
+    public string MonitorSetNote
+    {
+        get
+        {
+            string key = owner.Services.Docking.CurrentSignature.MatchKey;
+            if (key.Length == 0) return "";
+            string? otherId = DockingSignatureOwnership.OwnerOf(
+                owner.Services.Settings.WorkspaceMonitorSignatures, key, Model.Id);
+            if (otherId is null) return "";
+            string name = owner.WorkspacesCollection.FirstOrDefault(w => w.Model.Id == otherId)?.Name ?? "Another workspace";
+            return OpenOnMonitors ? $"\"{name}\" was moved here."
+                : $"\"{name}\" opens on these monitors. Turning this on moves that here.";
+        }
+    }
+    public bool HasMonitorSetNote => MonitorSetNote.Length > 0;
     public ObservableCollection<ItemViewModel> Items { get; } = [];
     public bool IsActive => owner.Services.Switcher.ActiveWorkspaceId == Model.Id;
     public bool HasDuplicateName => UxDecisions.DuplicateWorkspaceName(Name,
@@ -63,6 +81,7 @@ public partial class WorkspaceViewModel : ObservableObject
         catch { Glyph = "\uE8A1"; }
         AutosaveEnabled = owner.Services.Settings.IsAutosaveEnabled(model.Id);
         AlwaysAddNewWindows = owner.Services.Settings.AlwaysAddsNewWindows(model.Id);
+        OpenOnMonitors = owner.Services.Settings.WorkspaceMonitorSignatures.ContainsKey(model.Id);
         ReloadItems(); initializing = false;
         RefreshAutosaveText();
     }
@@ -100,6 +119,24 @@ public partial class WorkspaceViewModel : ObservableObject
     partial void OnAlwaysAddNewWindowsChanged(bool value)
     {
         if (!initializing && !syncingSettings) owner.SetAlwaysAddNewWindows(this, value);
+    }
+    partial void OnOpenOnMonitorsChanged(bool value)
+    {
+        if (!initializing && !syncingSettings) owner.SetOpenOnMonitors(this, value);
+    }
+    internal void SetOpenOnMonitorsFromSettings(bool value)
+    {
+        if (OpenOnMonitors == value) return;
+        syncingSettings = true;
+        OpenOnMonitors = value;
+        syncingSettings = false;
+    }
+    internal void RefreshMonitorSettings()
+    {
+        SetOpenOnMonitorsFromSettings(owner.Services.Settings.WorkspaceMonitorSignatures.ContainsKey(Model.Id));
+        OnPropertyChanged(nameof(MonitorSetCaption));
+        OnPropertyChanged(nameof(MonitorSetNote));
+        OnPropertyChanged(nameof(HasMonitorSetNote));
     }
     internal void SetAutosaveEnabledFromSettings(bool value)
     {

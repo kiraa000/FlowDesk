@@ -96,6 +96,8 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\ShellWindowEntry.cs" Link="ShellWindowEntry.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ShortcutTerminal.cs" Link="ShortcutTerminal.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\TimerOneShotScheduler.cs" Link="TimerOneShotScheduler.cs" />
+    <!-- Headless interop declarations so a reflection test guards the UIA vtable order (no COM calls). -->
+    <Compile Include="..\..\src\FlowDesk.App\Services\UiaInterop.cs" Link="UiaInterop.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

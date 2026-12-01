@@ -28,12 +28,25 @@ public sealed class FocusWatcher : IDisposable
         "pickerhost", "smartscreen", "useroobebroker", "werfault",
     };
 
+    /// <summary>Browser processes whose address bar is read while a session runs.</summary>
+    private static readonly HashSet<string> BrowserExes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "chrome", "msedge", "brave", "vivaldi", "opera", "firefox",
+    };
+
     private readonly IWindowSystem _windows;
     private readonly TimeProvider _time;
     private readonly Action<Exception>? _onError;
+    private readonly IFocusForeground? _foreground;
+    private readonly IBrowserTabReader? _tabs;
+    private readonly IFocusInput? _input;
+    private readonly Action<string>? _siteDiagnostic;
     private readonly object _gate = new();
+    private readonly object _siteGate = new();
     private readonly Dictionary<long, DateTimeOffset> _handled = new();   // window -> when we acted on it
     private readonly Dictionary<string, DateTimeOffset> _allowedUntil = new(); // app key -> temporary allowance end
+    private readonly Dictionary<string, DateTimeOffset> _allowedSitesUntil = new(); // domain -> temporary allowance end
+    private readonly Dictionary<string, DateTimeOffset> _recentlyClosed = new(); // URL -> last Ctrl+W (1 s debounce)
     // Windows this session minimized (handle -> identity). Tray apps (Discord) hide a minimized window and later only
     // "show" it, which leaves it minimized and invisible, so the app seems not to open. Undo on pause/end/allowance.
     private readonly Dictionary<long, (int ProcessId, string AppKey)> _minimizedByUs = new();
@@ -41,20 +54,37 @@ public sealed class FocusWatcher : IDisposable
     private FocusSettings? _settings;
     private FocusSessionState? _state;
     private TimeSpan _remainingWhenPaused;
+    private TimeSpan _pausedTotal;
+    private DateTimeOffset? _pausedAt;
+    private DateTimeOffset _lastSiteCheck = DateTimeOffset.MinValue;
+    private volatile bool _siteCheckNeeded;
+    private int _siteCheckQueued;
+    private int _blockedAttempts;
     private bool _errorReported; // one diagnostic per failure streak, not every poll
 
-    public FocusWatcher(IWindowSystem windows, TimeProvider? time = null, Action<Exception>? onError = null)
+    public FocusWatcher(IWindowSystem windows, TimeProvider? time = null, Action<Exception>? onError = null,
+        IFocusForeground? foreground = null, IBrowserTabReader? tabs = null, IFocusInput? input = null,
+        Action<string>? siteDiagnostic = null)
     {
         _windows = windows;
         _time = time ?? TimeProvider.System;
         _onError = onError;
+        _foreground = foreground;
+        _tabs = tabs;
+        _input = input;
+        _siteDiagnostic = siteDiagnostic;
     }
 
     public event EventHandler<AppBlockedEvent>? AppBlocked;
+    /// <summary>Raised when a blocked website tab was closed; the UI offers the allowance in Normal mode.</summary>
+    public event EventHandler<SiteBlockedEvent>? SiteBlocked;
     /// <summary>Raised once when the session's time is up (watcher stops itself first).</summary>
     public event EventHandler? SessionEnded;
+    /// <summary>Raised when a session ends, on time or early, with its actual focused time and block count.</summary>
+    public event EventHandler<FocusSessionSummary>? SessionCompleted;
 
     public FocusSessionState? State { get { lock (_gate) return _state; } }
+
     /// <summary>Active Focus rules take priority over workspace roaming, except for an app the user allowed temporarily.</summary>
     public bool BlocksRoaming(WindowInfo window)
     {
@@ -91,6 +121,13 @@ public sealed class FocusWatcher : IDisposable
             _state = new FocusSessionState(now, now + TimeSpan.FromMinutes(settings.DurationMinutes), settings.Strictness, false);
             _handled.Clear();
             _allowedUntil.Clear();
+            _allowedSitesUntil.Clear();
+            _recentlyClosed.Clear();
+            _pausedTotal = TimeSpan.Zero;
+            _pausedAt = null;
+            _blockedAttempts = 0;
+            _lastSiteCheck = DateTimeOffset.MinValue;
+            _siteCheckNeeded = false;
             _timer?.Dispose();
             var every = pollInterval ?? TimeSpan.FromMilliseconds(750);
             _timer = _time.CreateTimer(_ => TimerTick(), null, TimeSpan.Zero, every);
@@ -120,7 +157,9 @@ public sealed class FocusWatcher : IDisposable
         lock (_gate)
         {
             if (_state is null || _state.Paused || _settings!.Strictness == FocusStrictness.Strict) return; // Strict can't be paused
-            _remainingWhenPaused = _state.EndsAt - _time.GetUtcNow();
+            var now = _time.GetUtcNow();
+            _remainingWhenPaused = _state.EndsAt - now;
+            _pausedAt = now;
             _state = _state with { Paused = true };
             UnMinimizeLocked(null);
         }
@@ -131,7 +170,10 @@ public sealed class FocusWatcher : IDisposable
         lock (_gate)
         {
             if (_state is not { Paused: true }) return;
-            _state = _state with { Paused = false, EndsAt = _time.GetUtcNow() + _remainingWhenPaused };
+            var now = _time.GetUtcNow();
+            if (_pausedAt is { } pausedAt) _pausedTotal += now - pausedAt;
+            _pausedAt = null;
+            _state = _state with { Paused = false, EndsAt = now + _remainingWhenPaused };
         }
     }
 
@@ -150,13 +192,15 @@ public sealed class FocusWatcher : IDisposable
     /// <summary>Ends the session early. Returns false in Strict mode unless <paramref name="force"/> (the UI asks twice).</summary>
     public bool Stop(bool force = false)
     {
+        FocusSessionSummary? completed;
         lock (_gate)
         {
             if (_state is null) return true;
             if (_settings!.Strictness == FocusStrictness.Strict && !force) return false;
-            StopLocked();
-            return true;
+            completed = StopLocked(onTime: false, record: true);
         }
+        if (completed is not null) SessionCompleted?.Invoke(this, completed);
+        return true;
     }
 
     /// <summary>"Allow 5 min" (Normal mode only). Returns false when not allowed.</summary>
@@ -175,6 +219,8 @@ public sealed class FocusWatcher : IDisposable
     public void Tick()
     {
         List<AppBlockedEvent> raised = [];
+        FocusSessionSummary? completed = null;
+        SiteBlockedEvent? site = null;
         bool ended = false;
         lock (_gate)
         {
@@ -182,7 +228,7 @@ public sealed class FocusWatcher : IDisposable
             var now = _time.GetUtcNow();
             if (!_state.Paused && now >= _state.EndsAt)
             {
-                StopLocked();
+                completed = StopLocked(onTime: true, record: true);
                 ended = true;
             }
             else if (!_state.Paused)
@@ -211,9 +257,177 @@ public sealed class FocusWatcher : IDisposable
                 }
             }
         }
+        if (!ended) site = CheckSites();
         foreach (var e in raised) AppBlocked?.Invoke(this, e);
-        if (ended) SessionEnded?.Invoke(this, EventArgs.Empty);
+        if (site is not null) SiteBlocked?.Invoke(this, site);
+        if (completed is not null)
+        {
+            SessionCompleted?.Invoke(this, completed);
+            if (ended) SessionEnded?.Invoke(this, EventArgs.Empty);
+        }
     }
+
+    /// <summary>Lets the WinEvent hook wake the site check without doing UI Automation on the hook thread.</summary>
+    public void NotifySiteCheckNeeded()
+    {
+        _siteCheckNeeded = true;
+        if (Interlocked.Exchange(ref _siteCheckQueued, 1) != 0) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                // CheckSites keeps its own 1 s throttle, so a burst of title changes makes one read.
+                if (CheckSites() is { } blocked) SiteBlocked?.Invoke(this, blocked);
+            }
+            catch (Exception) { /* a background check must never escape as an unobserved task */ }
+            finally { Volatile.Write(ref _siteCheckQueued, 0); }
+        });
+    }
+
+    /// <summary>"Allow 5 min" for one blocked website (Normal mode only).</summary>
+    public bool AllowSiteTemporarily(string domain)
+    {
+        var normalized = FocusSites.Normalize(domain);
+        if (normalized is null) return false;
+        lock (_gate)
+        {
+            if (_state is null || _state.Paused || _state.EndsAt <= _time.GetUtcNow() ||
+                _settings!.Strictness != FocusStrictness.Normal ||
+                !_settings.BlockedSites.Contains(normalized, StringComparer.Ordinal)) return false;
+            _allowedSitesUntil[normalized] = _time.GetUtcNow() + TemporaryAllowance;
+            return true;
+        }
+    }
+
+    // Runs on the watcher timer or a WinEvent wake task. UI Automation reads are throttled to one per
+    // second and only ever target the foreground window; a background browser is never touched.
+    private SiteBlockedEvent? CheckSites()
+    {
+        lock (_siteGate) return CheckSitesCore();
+    }
+
+    private SiteBlockedEvent? CheckSitesCore()
+    {
+        FocusSettings settings;
+        bool throttled = false;
+        lock (_gate)
+        {
+            if (_state is null || _state.Paused || _settings is null) return null;
+            var now = _time.GetUtcNow();
+            if (now >= _state.EndsAt) return null;
+            if (_settings.BlockedSites.Count == 0 || _foreground is null || _tabs is null || _input is null) return null;
+            bool requested = _siteCheckNeeded;
+            _siteCheckNeeded = false;
+            if (now - _lastSiteCheck < TimeSpan.FromSeconds(1))
+            {
+                if (requested) _siteCheckNeeded = true;
+                throttled = true;
+                settings = _settings;
+            }
+            else
+            {
+                _lastSiteCheck = now;
+                settings = _settings;
+            }
+        }
+        if (throttled) { Diagnose("throttled"); return null; }
+
+        var foreground = _foreground!.GetForegroundWindow();
+        if (foreground is null || !IsBrowser(foreground))
+        {
+            Diagnose("not-browser");
+            return null;
+        }
+        var (tab, ms) = ReadTab(foreground.Handle);
+        if (ReadFailed(tab, ms)) return null;
+        // The omnibox value is what the user is typing, not the page being viewed: never close that tab.
+        if (tab.Editing) { Diagnose("editing", ms); return null; }
+        var host = FocusSites.HostFromUrl(tab.Url);
+        if (host is null) { Diagnose(tab.Url is null ? "read-null" : "no-host", ms); return null; }
+        string? domain = settings.BlockedSites.FirstOrDefault(d => FocusSites.Matches(host, d));
+        if (domain is null) { Diagnose("no-match", ms); return null; }
+        string? early = null;
+        lock (_gate)
+        {
+            if (SiteAllowedLocked(domain)) early = "allowed";
+            else if (SiteDebouncedLocked(tab.Url!)) early = "debounced";
+        }
+        if (early is not null) { Diagnose(early, ms); return null; }
+
+        // The URL and the window can change while the first read was in flight. Read both again and only
+        // press Ctrl+W when the same window is still foreground and its address is still blocked.
+        var again = _foreground.GetForegroundWindow();
+        if (again is null || again.Handle != foreground.Handle || !IsBrowser(again))
+        {
+            Diagnose("not-browser", ms);
+            return null;
+        }
+        var (currentTab, currentMs) = ReadTab(foreground.Handle);
+        if (ReadFailed(currentTab, currentMs)) return null;
+        if (currentTab.Editing) { Diagnose("editing", currentMs); return null; }
+        var currentHost = FocusSites.HostFromUrl(currentTab.Url);
+        if (currentHost is null) { Diagnose(currentTab.Url is null ? "read-null" : "no-host", currentMs); return null; }
+        string? currentDomain = settings.BlockedSites.FirstOrDefault(d => FocusSites.Matches(currentHost, d));
+        if (currentDomain is null) { Diagnose("no-match", currentMs); return null; }
+        var beforeSend = _foreground.GetForegroundWindow();
+        if (beforeSend is null || beforeSend.Handle != foreground.Handle) { Diagnose("not-browser", ms); return null; }
+        // Shift+Ctrl+W closes the whole window; Alt/Win would become a different shortcut. Retry next tick.
+        if (!_input!.CanSendCloseTab()) { Diagnose("modifiers", ms); return null; }
+
+        FocusStrictness strictness;
+        string? lastEarly = null;
+        lock (_gate)
+        {
+            var now = _time.GetUtcNow();
+            if (_state is null || _state.Paused || _state.EndsAt <= now) return null;
+            if (SiteAllowedLocked(currentDomain)) lastEarly = "allowed";
+            else if (SiteDebouncedLocked(currentTab.Url!)) lastEarly = "debounced";
+            else
+            {
+                _recentlyClosed[currentTab.Url!] = now;
+                foreach (var key in _recentlyClosed.Where(kv => now - kv.Value >= TimeSpan.FromSeconds(1)).Select(kv => kv.Key).ToList())
+                    _recentlyClosed.Remove(key);
+                _blockedAttempts++;
+            }
+            strictness = _state.Strictness;
+        }
+        if (lastEarly is not null) { Diagnose(lastEarly, currentMs); return null; }
+        _input.SendCtrlW();
+        Diagnose("sent", currentMs);
+        return new SiteBlockedEvent(currentDomain, strictness == FocusStrictness.Normal);
+    }
+
+    private (BrowserTab Tab, long Milliseconds) ReadTab(long handle)
+    {
+        long started = System.Diagnostics.Stopwatch.GetTimestamp();
+        BrowserTab tab = _tabs!.ReadActiveTab(handle);
+        long ms = (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return (tab, ms);
+    }
+
+    private bool ReadFailed(BrowserTab tab, long ms)
+    {
+        if (tab.Status == BrowserReadStatus.Timeout) { Diagnose("read-timeout", ms); return true; }
+        if (tab.Status == BrowserReadStatus.Error) { Diagnose("read-error " + (tab.ErrorType ?? "Exception"), ms); return true; }
+        return false;
+    }
+
+    private bool SiteAllowedLocked(string domain) =>
+        _allowedSitesUntil.TryGetValue(domain, out var until) && until > _time.GetUtcNow();
+
+    private bool SiteDebouncedLocked(string url) =>
+        _recentlyClosed.TryGetValue(url, out var closedAt) &&
+        _time.GetUtcNow() - closedAt < TimeSpan.FromSeconds(1);
+
+    // Diagnostics contain a stage and a duration only: never a URL, host, domain or window title.
+    private void Diagnose(string stage, long milliseconds = 0)
+    {
+        if (_siteDiagnostic is null) return;
+        try { _siteDiagnostic($"stage={stage} ms={milliseconds}"); }
+        catch (Exception) { /* diagnostics must never break a focus session */ }
+    }
+
+    private static bool IsBrowser(WindowInfo window) => BrowserExes.Contains(AppKeys.ExeName(window.ExePath));
 
     private AppBlockedEvent? Act(WindowInfo w, FocusAppRule? rule, DateTimeOffset now)
     {
@@ -225,6 +439,7 @@ public sealed class FocusWatcher : IDisposable
         {
             _windows.Close(w.Handle);
             _handled[w.Handle] = now;
+            _blockedAttempts++;
             return new AppBlockedEvent(w, rule, name, BlockAction.Closed, strict == FocusStrictness.Normal);
         }
         // Still open 2 s after WM_CLOSE (e.g. a "save changes?" prompt or an app that ignores it): tuck it away, retry.
@@ -279,24 +494,39 @@ public sealed class FocusWatcher : IDisposable
         }
     }
 
-    private void StopLocked()
+    private FocusSessionSummary? StopLocked(bool onTime, bool record)
     {
+        var state = _state;
+        FocusSessionSummary? summary = null;
+        if (state is not null && record)
+        {
+            var now = _time.GetUtcNow();
+            var focused = now - state.StartedAt - _pausedTotal - (state.Paused && _pausedAt is { } pausedAt ? now - pausedAt : TimeSpan.Zero);
+            if (focused < TimeSpan.Zero) focused = TimeSpan.Zero;
+            summary = new FocusSessionSummary(state.StartedAt, now, _settings?.DurationMinutes ?? 0,
+                (int)Math.Round(focused.TotalMinutes), onTime, _blockedAttempts);
+        }
         UnMinimizeLocked(null);
         _timer?.Dispose();
         _timer = null;
         _state = null;
+        _pausedAt = null;
+        _pausedTotal = TimeSpan.Zero;
         _handled.Clear();
         _allowedUntil.Clear();
+        _allowedSitesUntil.Clear();
+        _recentlyClosed.Clear();
+        return summary;
     }
 
     private static FocusSettings Copy(FocusSettings s) => new()
     {
-        DurationMinutes = s.DurationMinutes, Strictness = s.Strictness, BlockAllExceptAllowed = s.BlockAllExceptAllowed,
-        Blocked = [.. s.Blocked], Allowed = [.. s.Allowed],
+        DurationMinutes = s.DurationMinutes, Strictness = s.Strictness, BlockAllExceptAllowed = s.BlockAllExceptAllowed, BreakAfterSession = s.BreakAfterSession,
+        Blocked = [.. s.Blocked], Allowed = [.. s.Allowed], BlockedSites = [.. s.BlockedSites],
     };
 
     public void Dispose()
     {
-        lock (_gate) StopLocked();
+        lock (_gate) StopLocked(onTime: false, record: false);
     }
 }

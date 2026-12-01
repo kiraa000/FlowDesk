@@ -100,7 +100,10 @@ public sealed class CalmRound2Tests
         {
             Assert.Null(text.Attribute("FontSize"));
             Assert.StartsWith("{ThemeResource ", (string?)text.Attribute("Foreground"));
-            Assert.Equal("Wrap", (string?)text.Attribute("TextWrapping") ?? "Wrap");
+            string wrapping = (string?)text.Attribute("TextWrapping") ?? "Wrap";
+            // Startup names may trim instead of wrap, but only with an ellipsis and a tooltip.
+            Assert.True(wrapping == "Wrap" ||
+                (wrapping == "NoWrap" && (string?)text.Attribute("TextTrimming") == "CharacterEllipsis"));
         });
     }
 }

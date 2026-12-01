@@ -8,17 +8,23 @@ using FlowDesk.Core.HotCorners;
 namespace FlowDesk.App.ViewModels;
 
 public sealed record ShortcutKeyCap(string Key, string Join);
-public sealed record HotkeyGroupViewModel(string Title, IReadOnlyList<HotkeyRowViewModel> Rows);
+/// <summary>One visual row: a label plus one or two bindings that share it (letter and arrow).</summary>
+public sealed record HotkeyRowGroupViewModel(string Label, string Description, IReadOnlyList<HotkeyRowViewModel> Bindings)
+{
+    public bool HasDescription => Description.Length > 0;
+    public string ToolTipText => Description.Length == 0 ? Label : Label + "\n" + Description;
+}
+public sealed record HotkeyGroupViewModel(string Title, IReadOnlyList<HotkeyRowGroupViewModel> Rows);
 public sealed partial class HotkeyRowViewModel : ObservableObject
 {
     private readonly HotkeysViewModel owner;
     public HotkeyBinding Binding { get; private set; }
     public string Label => Binding.Label;
-    public string AutomationName => Label + " shortcut";
+    public string AutomationName => Label + " (" + Binding.Shortcut + ") shortcut";
     public IReadOnlyList<ShortcutKeyCap> Keys { get; private set; } = [];
     public bool CanEdit => !Binding.IsMouseWheel && !owner.IsBusy;
     public string EditHint => Binding.IsMouseWheel ? "Mouse-wheel gestures use fixed modifiers and cannot be reassigned." : "Change this shortcut";
-    public string EditAutomationName => "Edit " + Label + " shortcut";
+    public string EditAutomationName => "Edit " + Label + " (" + Binding.Shortcut + ") shortcut";
     public bool IsCustom => KeyChord.From(Binding) != KeyChord.From(HotkeyCatalog.Find(Binding.Id)!);
     private bool lastCanEdit;
     internal void UpdateBinding(HotkeyBinding binding)
@@ -132,9 +138,15 @@ public sealed partial class HotkeysViewModel : ObservableObject
     private void RebuildGroups()
     {
         Groups.Clear();
+        var byId = rows.ToDictionary(row => row.Binding.Id, StringComparer.Ordinal);
+        var bindingRows = ShortcutSheet.BindingRows(rows.Select(row => row.Binding).ToArray());
         foreach (var group in ShortcutPresentation.Groups)
         {
-            var matches = rows.Where(r => ShortcutPresentation.Group(r.Binding) == group.Group && ShortcutPresentation.Matches(r.Binding, Filter)).ToArray();
+            var matches = bindingRows.Where(row => row.Group == group.Title &&
+                    (string.IsNullOrWhiteSpace(Filter) || row.Bindings.Any(binding => ShortcutPresentation.Matches(binding, Filter))))
+                .Select(row => new HotkeyRowGroupViewModel(row.Label, row.Description,
+                    row.Bindings.Select(binding => byId[binding.Id]).ToArray()))
+                .ToArray();
             if (matches.Length > 0) Groups.Add(new(group.Title, matches));
         }
         HasNoMatches = Groups.Count == 0;

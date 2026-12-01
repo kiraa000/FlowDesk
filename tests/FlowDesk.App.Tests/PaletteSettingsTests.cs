@@ -24,6 +24,22 @@ public sealed class PaletteSettingsTests
         Assert.Equal(previous.PaletteWebEngine, loaded.PaletteWebEngine);
         Assert.Equal(previous.PaletteWebTemplate, loaded.PaletteWebTemplate);
     }
+    [Fact] public void PaletteMonitorDefaultsToActiveAndRoundTrips()
+    {
+        Assert.Equal(FlowDesk.Core.Palette.PaletteMonitorMode.Active, AppSettings.FromJson("{}").PaletteMonitor);
+        var settings = new AppSettings { PaletteMonitor = FlowDesk.Core.Palette.PaletteMonitorMode.Pointer };
+        var loaded = AppSettings.FromJson(settings.ToJson());
+        Assert.Equal(FlowDesk.Core.Palette.PaletteMonitorMode.Pointer, loaded.PaletteMonitor);
+    }
+    [Fact] public void PaletteMonitorTravelsWithSettingsExport()
+    {
+        var source = new AppSettings { PaletteMonitor = FlowDesk.Core.Palette.PaletteMonitorMode.Main };
+        var preview = SettingsTransfer.Parse(System.Text.Encoding.UTF8.GetBytes(
+            SettingsTransfer.Export(new(), source, new(Replace: true), "test")));
+        Assert.Null(preview.Error);
+        var plan = SettingsTransfer.Merge(new(), new AppSettings(), preview, new(Replace: true));
+        Assert.Equal(FlowDesk.Core.Palette.PaletteMonitorMode.Main, plan.Settings.PaletteMonitor);
+    }
     [Fact] public void OlderSettingsDefaultFileSearchOn()
     {
         var settings = JsonSerializer.Deserialize<AppSettings>("{\"Theme\":\"Dark\"}")!;

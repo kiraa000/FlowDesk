@@ -35,7 +35,7 @@ public sealed class QuickLookService : IQuickLookInput, IDisposable
             desktop = services.Desktops.GetCurrent();
             if (desktop is int target) services.Desktops.MoveWindow((long)window.NativeHandle, target);
             item = new(path, System.IO.Path.GetFileName(path), path, false, System.IO.Path.GetExtension(path));
-            window.ShowFrame(source, services.Settings.Theme);
+            window.ShowFrame(source, services.Settings.Theme, fromPalette: true);
             _ = window.DisplayAsync(item); timer.Start(); return true;
         }
         catch (Exception) { Close(); return false; }

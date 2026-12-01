@@ -19,6 +19,7 @@ internal sealed partial class QuickLookWindow : Window
     private IQuickLookRenderer? renderer;
     private readonly QuickLookShell shell;
     private bool shuttingDown;
+    private bool fromPalette;
     public event Action? Dismissed;
     public event Action? OpenRequested;
     internal nint NativeHandle => hwnd;
@@ -50,14 +51,16 @@ internal sealed partial class QuickLookWindow : Window
         if (message == 0x21) return 3; // WM_MOUSEACTIVATE / MA_NOACTIVATE: controls may receive clicks, not keyboard focus.
         return DefSubclassProc(window, message, wParam, lParam);
     }
-    public void ShowFrame(nint owner, string theme)
+    public void ShowFrame(nint owner, string theme, bool fromPalette = false)
     {
+        this.fromPalette = fromPalette;
         Root.RequestedTheme = theme switch { "Light" => ElementTheme.Light, "Dark" => ElementTheme.Dark, _ => ElementTheme.Default };
         var area = DisplayArea.GetFromWindowId(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(owner), DisplayAreaFallback.Nearest).WorkArea;
         // WorkArea and AppWindow coordinates are physical pixels, including on mixed-DPI monitors.
         int width = (int)(area.Width * .65), height = (int)(area.Height * .65);
         AppWindow.MoveAndResize(new RectInt32(area.X + (area.Width - width) / 2, area.Y + (area.Height - height) / 2, width, height));
-        FileName.Text = "Quick Look"; Details.Text = "Reading Explorer selection…";
+        FileName.Text = "Quick Look";
+        Details.Text = fromPalette ? "Opening preview…" : "Reading Explorer selection…";
         AppWindow.Show(false);
         var order = QuickLookWindowRules.ZOrder(show: true);
         // NOACTIVATE does not raise a window above the foreground owner. A temporary topmost band
@@ -76,7 +79,7 @@ internal sealed partial class QuickLookWindow : Window
         DefaultIcon.Visibility = Visibility.Visible;
         FileIcon.Source = null;
         Loading.Visibility = Visibility.Visible; Loading.IsActive = true;
-        Status.Text = "Space or Esc to close · Enter to open";
+        Status.Text = QuickLookWindowRules.CloseHint(fromPalette);
         try
         {
             var created = await QuickLookRenderers.CreateAsync(item, shell, token);
@@ -87,7 +90,7 @@ internal sealed partial class QuickLookWindow : Window
             if (!generations.IsCurrent(generation)) return;
             Preview.Content = content;
             Loading.IsActive = false; Loading.Visibility = Visibility.Collapsed;
-            Status.Text = created.Note.Length == 0 ? "Space or Esc to close · Enter to open" : created.Note;
+            Status.Text = created.Note.Length == 0 ? QuickLookWindowRules.CloseHint(fromPalette) : created.Note;
             Details.Text = item.Type + created.Details;
             if (item.Path is not null && !item.IsFolder)
             {

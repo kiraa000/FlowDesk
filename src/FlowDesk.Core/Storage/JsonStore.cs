@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FlowDesk.Core.Focus;
 using FlowDesk.Core.Model;
 
 namespace FlowDesk.Core.Storage;
@@ -52,8 +53,9 @@ public sealed class JsonStore(string? folder = null)
         data.Workspaces ??= [];
         data.Workspaces.RemoveAll(w => w is null);
         data.Focus ??= new();
-        data.Focus.Blocked ??= []; data.Focus.Allowed ??= [];
+        data.Focus.Blocked ??= []; data.Focus.Allowed ??= []; data.Focus.BlockedSites ??= [];
         data.Focus.Blocked.RemoveAll(r => r is null); data.Focus.Allowed.RemoveAll(r => r is null);
+        data.Focus.BlockedSites = FocusSites.NormalizeAll(data.Focus.BlockedSites);
         foreach (var workspace in data.Workspaces)
         {
             workspace.Items ??= [];

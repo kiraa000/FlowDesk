@@ -143,114 +143,140 @@
                                     <DataTemplate>
                                         <Border Padding="0,8" BorderThickness="0,0,0,1"
                                                 BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}">
+                                            <!-- The label takes the remaining width; the binding block is fixed
+                                                 so key caps always start at the same x, whatever the text or key width. -->
                                             <Grid ColumnSpacing="12" MinHeight="36">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="40" />
                                                 </Grid.ColumnDefinitions>
-                                                <Grid.RowDefinitions>
-                                                    <RowDefinition Height="*" />
-                                                    <RowDefinition Height="Auto" />
-                                                </Grid.RowDefinitions>
-                                                <TextBlock Grid.Row="0" Grid.Column="0"
-                                                           Text="{Binding Label}"
-                                                           Style="{StaticResource BodyTextBlockStyle}"
-                                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}"
-                                                           TextWrapping="NoWrap"
-                                                           TextTrimming="CharacterEllipsis"
-                                                           MaxLines="1"
-                                                           VerticalAlignment="Center"
-                                                           ToolTipService.ToolTip="{Binding Label}" />
-                                                <ItemsControl Grid.Row="0" Grid.Column="1"
-                                                              ItemsSource="{Binding Keys}"
-                                                              HorizontalAlignment="Right"
-                                                              VerticalAlignment="Center">
+                                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Label}"
+                                                               Style="{StaticResource BodyTextBlockStyle}"
+                                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                                               TextWrapping="NoWrap"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               MaxLines="1"
+                                                               VerticalAlignment="Center"
+                                                               ToolTipService.ToolTip="{Binding ToolTipText}" />
+                                                    <TextBlock Text="{Binding Description}"
+                                                               Visibility="{Binding HasDescription, Converter={StaticResource BoolVisibility}}"
+                                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                               TextWrapping="Wrap"
+                                                               MaxLines="2" />
+                                                </StackPanel>
+                                                <ItemsControl Grid.Column="1" ItemsSource="{Binding Bindings}"
+                                                              HorizontalAlignment="Right">
                                                     <ItemsControl.ItemsPanel>
                                                         <ItemsPanelTemplate>
-                                                            <StackPanel Orientation="Horizontal" />
+                                                            <StackPanel Spacing="2" />
                                                         </ItemsPanelTemplate>
                                                     </ItemsControl.ItemsPanel>
                                                     <ItemsControl.ItemTemplate>
                                                         <DataTemplate>
-                                                            <StackPanel Orientation="Horizontal">
-                                                                <Border Background="{ThemeResource ControlFillColorDefaultBrush}"
-                                                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                                                                        BorderThickness="1"
-                                                                        CornerRadius="{ThemeResource ControlCornerRadius}"
-                                                                        Padding="6,2" Margin="0,0,4,0">
-                                                                    <TextBlock Text="{Binding Key}"
+                                                            <Grid ColumnSpacing="12" MinHeight="36">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition Width="190" />
+                                                                    <ColumnDefinition Width="112" />
+                                                                    <ColumnDefinition Width="40" />
+                                                                </Grid.ColumnDefinitions>
+                                                                <Grid.RowDefinitions>
+                                                                    <RowDefinition Height="*" />
+                                                                    <RowDefinition Height="Auto" />
+                                                                </Grid.RowDefinitions>
+                                                                <ItemsControl Grid.Row="0" Grid.Column="0"
+                                                                              ItemsSource="{Binding Keys}"
+                                                                              HorizontalAlignment="Left"
+                                                                              VerticalAlignment="Center">
+                                                                    <ItemsControl.ItemsPanel>
+                                                                        <ItemsPanelTemplate>
+                                                                            <StackPanel Orientation="Horizontal" />
+                                                                        </ItemsPanelTemplate>
+                                                                    </ItemsControl.ItemsPanel>
+                                                                    <ItemsControl.ItemTemplate>
+                                                                        <DataTemplate>
+                                                                            <StackPanel Orientation="Horizontal">
+                                                                                <Border Background="{ThemeResource ControlFillColorDefaultBrush}"
+                                                                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+                                                                                        BorderThickness="1"
+                                                                                        CornerRadius="{ThemeResource ControlCornerRadius}"
+                                                                                        Padding="6,2" Margin="0,0,4,0">
+                                                                                    <TextBlock Text="{Binding Key}"
+                                                                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                                                </Border>
+                                                                                <TextBlock Text="{Binding Join}"
+                                                                                           Style="{StaticResource CaptionTextBlockStyle}"
+                                                                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                                                           VerticalAlignment="Center"
+                                                                                           Margin="0,0,4,0" />
+                                                                            </StackPanel>
+                                                                        </DataTemplate>
+                                                                    </ItemsControl.ItemTemplate>
+                                                                </ItemsControl>
+                                                                <StackPanel Grid.Row="0" Grid.Column="1"
+                                                                            ToolTipService.ToolTip="{Binding EditHint}"
+                                                                            Orientation="Horizontal"
+                                                                            Spacing="8"
+                                                                            HorizontalAlignment="Right"
+                                                                            VerticalAlignment="Center">
+                                                                    <TextBlock Text="Custom"
                                                                                Style="{StaticResource CaptionTextBlockStyle}"
-                                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                                </Border>
-                                                                <TextBlock Text="{Binding Join}"
-                                                                           Style="{StaticResource CaptionTextBlockStyle}"
-                                                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                                           VerticalAlignment="Center"
-                                                                           Margin="0,0,4,0" />
-                                                            </StackPanel>
+                                                                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                                               VerticalAlignment="Center"
+                                                                               Visibility="{Binding IsCustom, Converter={StaticResource BoolVisibility}}" />
+                                                                    <Button Content="Edit"
+                                                                            Click="Edit_Click"
+                                                                            IsEnabled="{Binding CanEdit}"
+                                                                            AutomationProperties.Name="{Binding EditAutomationName}"
+                                                                            AutomationProperties.HelpText="{Binding EditHint}"
+                                                                            ToolTipService.ToolTip="{Binding EditHint}"
+                                                                            MinWidth="0" MinHeight="32" Padding="12,4"
+                                                                            VerticalAlignment="Center" />
+                                                                </StackPanel>
+                                                                <ToggleSwitch Grid.Row="0" Grid.RowSpan="2" Grid.Column="2"
+                                                                              IsOn="{Binding IsOn, Mode=TwoWay}"
+                                                                              IsEnabled="{Binding CanToggle}"
+                                                                              OnContent="" OffContent=""
+                                                                              Width="40" MinWidth="0"
+                                                                              HorizontalAlignment="Right"
+                                                                              VerticalAlignment="Center"
+                                                                              AutomationProperties.Name="{Binding AutomationName}" />
+                                                                <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                                                            ColumnSpacing="4"
+                                                                            Margin="0,2,0,0"
+                                                                            Visibility="{Binding ShowStatus, Converter={StaticResource BoolVisibility}}">
+                                                                    <Grid.ColumnDefinitions>
+                                                                        <ColumnDefinition Width="Auto" />
+                                                                        <ColumnDefinition Width="*" />
+                                                                    </Grid.ColumnDefinitions>
+                                                                    <FontIcon Glyph="&#xE7BA;" FontSize="12"
+                                                                              Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                                                              VerticalAlignment="Center"
+                                                                              Visibility="{Binding IsConflict, Converter={StaticResource BoolVisibility}}"
+                                                                              AutomationProperties.AccessibilityView="Raw" />
+                                                                    <TextBlock Grid.Column="1" Text="{Binding StatusText}"
+                                                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                                               TextWrapping="NoWrap"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               MaxLines="1"
+                                                                               VerticalAlignment="Center"
+                                                                               Visibility="{Binding IsNeutralStatus, Converter={StaticResource BoolVisibility}}" />
+                                                                    <TextBlock Grid.Column="1" Text="{Binding StatusText}"
+                                                                               Style="{StaticResource CaptionTextBlockStyle}"
+                                                                               Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                                                               TextWrapping="NoWrap"
+                                                                               TextTrimming="CharacterEllipsis"
+                                                                               MaxLines="1"
+                                                                               VerticalAlignment="Center"
+                                                                               Visibility="{Binding IsConflict, Converter={StaticResource BoolVisibility}}" />
+                                                                </Grid>
+                                                            </Grid>
                                                         </DataTemplate>
                                                     </ItemsControl.ItemTemplate>
                                                 </ItemsControl>
-                                                <StackPanel Grid.Row="0" Grid.Column="2"
-                                                            ToolTipService.ToolTip="{Binding EditHint}"
-                                                            Orientation="Horizontal"
-                                                            Spacing="8"
-                                                            HorizontalAlignment="Right"
-                                                            VerticalAlignment="Center">
-                                                    <TextBlock Text="Custom"
-                                                               Style="{StaticResource CaptionTextBlockStyle}"
-                                                               Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                               VerticalAlignment="Center"
-                                                               Visibility="{Binding IsCustom, Converter={StaticResource BoolVisibility}}" />
-                                                    <Button Content="Edit"
-                                                            Click="Edit_Click"
-                                                            IsEnabled="{Binding CanEdit}"
-                                                            AutomationProperties.Name="{Binding EditAutomationName}"
-                                                            AutomationProperties.HelpText="{Binding EditHint}"
-                                                            ToolTipService.ToolTip="{Binding EditHint}"
-                                                            MinWidth="0" MinHeight="32" Padding="12,4"
-                                                            VerticalAlignment="Center" />
-                                                </StackPanel>
-                                                <ToggleSwitch Grid.Row="0" Grid.RowSpan="2" Grid.Column="3"
-                                                              IsOn="{Binding IsOn, Mode=TwoWay}"
-                                                              IsEnabled="{Binding CanToggle}"
-                                                              OnContent="" OffContent=""
-                                                              Width="40" MinWidth="0"
-                                                              HorizontalAlignment="Right"
-                                                              VerticalAlignment="Center"
-                                                              AutomationProperties.Name="{Binding AutomationName}" />
-                                                <Grid Grid.Row="1" Grid.Column="0"
-                                                            ColumnSpacing="4"
-                                                            Margin="0,2,0,0"
-                                                            Visibility="{Binding ShowStatus, Converter={StaticResource BoolVisibility}}">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <FontIcon Glyph="&#xE7BA;" FontSize="12"
-                                                              Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                                              VerticalAlignment="Center"
-                                                              Visibility="{Binding IsConflict, Converter={StaticResource BoolVisibility}}"
-                                                              AutomationProperties.AccessibilityView="Raw" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding StatusText}"
-                                                               Style="{StaticResource CaptionTextBlockStyle}"
-                                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                                               TextWrapping="NoWrap"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               MaxLines="1"
-                                                               VerticalAlignment="Center"
-                                                               Visibility="{Binding IsNeutralStatus, Converter={StaticResource BoolVisibility}}" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding StatusText}"
-                                                               Style="{StaticResource CaptionTextBlockStyle}"
-                                                               Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                                               TextWrapping="NoWrap"
-                                                               TextTrimming="CharacterEllipsis"
-                                                               MaxLines="1"
-                                                               VerticalAlignment="Center"
-                                                               Visibility="{Binding IsConflict, Converter={StaticResource BoolVisibility}}" />
-                                                </Grid>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
