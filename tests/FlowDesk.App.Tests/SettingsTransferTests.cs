@@ -262,7 +262,7 @@ public sealed class SettingsTransferTests
     }
     [Fact] public async Task BackupsPruneOnlyOwnedFoldersAndUndoRestoresCapturedBytes()
     {
-        string root = Path.Combine(@"D:\Workspace\_tmp\opencode", "transfer-tests-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(TestPaths.Root, "opencode", "transfer-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
@@ -284,7 +284,7 @@ public sealed class SettingsTransferTests
     }
     [Fact] public void SameSecondBackupsHaveDistinctPathsAndMissingFilesUndoToAbsent()
     {
-        string root = Path.Combine(@"D:\Workspace\_tmp\opencode", "transfer-tests-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+        string root = Path.Combine(TestPaths.Root, "opencode", "transfer-tests-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
         try
         {
             var a = ImportBackup.Create(root, new DateTime(2026, 1, 1)); var b = ImportBackup.Create(root, new DateTime(2026, 1, 1));
@@ -321,7 +321,7 @@ public sealed class SettingsTransferTests
     }
     [Fact] public async Task BoundedFileReaderReportsOversizeUnreadableAndMalformedFiles()
     {
-        string root = Path.Combine(@"D:\Workspace\_tmp\opencode", "transfer-tests-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
+        string root = Path.Combine(TestPaths.Root, "opencode", "transfer-tests-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
         try
         {
             string path = Path.Combine(root, "large.flowdesk");

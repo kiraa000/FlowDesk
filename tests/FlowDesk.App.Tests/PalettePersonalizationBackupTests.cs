@@ -10,7 +10,7 @@ public sealed class PalettePersonalizationBackupTests
     private const string SettingsFile = "app-settings.json";
     private static string NewRoot(string name)
     {
-        string root = Path.Combine(@"D:\Workspace\_tmp\036a-backup-tests", name + "-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(TestPaths.Root, "036a-backup-tests", name + "-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         return root;
     }

@@ -18,7 +18,7 @@ public sealed class UpdatePruneTests
     private readonly ITestOutputHelper output;
     public UpdatePruneTests(ITestOutputHelper output) => this.output = output;
 
-    private const string ScratchRoot = @"D:\Workspace\_tmp\opencode\task034-r3-tests";
+    private static readonly string ScratchRoot = Path.Combine(TestPaths.Root, "opencode", "task034-r3-tests");
     private const string Tag = "v1.2.2";
     private const string SetupFile = "FlowDesk-1.2.2-win-x64-setup.exe";
     private const string SumsFile = "SHA256SUMS.txt";

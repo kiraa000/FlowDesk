@@ -61,6 +61,50 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
     private readonly Func<string?> _defaultBrowser = defaultBrowser ?? ShellLauncher.DefaultBrowserExe;
     public void StopRoaming() => roaming?.Stop();
 
+    /// <summary>
+    /// Refreshes desktop following after the active workspace's plan was edited. Placements are
+    /// updated, apps turned Off stop following (FlowDesk-owned pins are released, user pins kept),
+    /// and apps turned On start following an already open window. No launch or desktop switch.
+    /// </summary>
+    public void RefreshRoaming(Workspace workspace)
+    {
+        if (roaming is null) return;
+        var groups = roaming.Available
+            ? RoamingWindows.Groups(workspace).Where(g => roaming.ShouldUseOne(g)).ToList() : [];
+        var active = groups.Select(g => RoamingWindows.Identity(g[0])!).ToHashSet(StringComparer.Ordinal);
+        roaming.StopExcept(active);
+        if (!roaming.Available) return;
+        var monitors = windows.GetMonitors();
+        int? available = desktops?.GetCount();
+        foreach (var group in groups)
+        {
+            string identity = RoamingWindows.Identity(group[0])!;
+            var placements = ZonePlacements(workspace, group, monitors, available);
+            if (roaming.IsWatching(identity)) { roaming.Update(identity, placements); continue; }
+            var window = group.Select(i => tracker.Live(windows, workspace.Id, i.Id)).FirstOrDefault(w => w is not null);
+            if (window is not null) roaming.Start(window, placements, identity);
+        }
+    }
+
+    private static Dictionary<int, SavedWindow> ZonePlacements(Workspace workspace, IReadOnlyList<WorkspaceItem> group,
+        IReadOnlyList<MonitorInfo> monitors, int? available)
+    {
+        var result = new Dictionary<int, SavedWindow>();
+        var zones = group.Where(i => i.Window?.Zone is not null).Select(i => i.Window!.Zone!).ToList();
+        if (zones.Count == 0) return result;
+        var fold = MonitorFold.Map(workspace.Desktops, monitors, zones);
+        foreach (var item in group)
+        {
+            if (item.Window?.Zone is not { } zone) continue;
+            if (fold.Zones.FirstOrDefault(z => z.Source == zone) is not { } target) continue;
+            var saved = FromZone(item, target);
+            if (available is > 0 && saved.DesktopIndex >= available)
+                saved.DesktopIndex = Math.Max(0, available.Value - 1);
+            result[saved.DesktopIndex ?? 0] = saved;
+        }
+        return result;
+    }
+
     public async Task<RestoreReport> RestoreAsync(Workspace ws, RestoreOptions? options = null,
         IProgress<ItemResult>? progress = null, CancellationToken ct = default)
     {
@@ -111,7 +155,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             if (available is > 0 && maxDesktop >= available)
             {
                 var timer = Stopwatch.StartNew();
-                int remaining = Math.Min(maxDesktop + 1 - available.Value, WorkspaceLimits.MaxDesktopIndex);
+                int remaining = Math.Min(maxDesktop + 1 - available.Value, WorkspaceLimits.MaxCreatedDesktops);
                 while (remaining > 0 && timer.Elapsed < opt.LaunchTimeout)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -437,7 +481,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             var w = matched[first.Id];
             var placements = group.Where(i => Placement(i) is not null).GroupBy(i => Placement(i)!.DesktopIndex ?? i.Window!.Zone!.DesktopIndex)
                 .ToDictionary(g => g.Key, g => Placement(g.First())!);
-            var start = roaming!.Start(w, placements);
+            var start = roaming!.Start(w, placements, RoamingWindows.Identity(group[0]));
             string? note = start.Detail;
             ItemOutcome outcome = start.Outcome == RoamingStart.Started ? ItemOutcome.Reused : ItemOutcome.PlaceDenied;
             if (start.Outcome == RoamingStart.PinUnknown)
@@ -451,6 +495,25 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
                     note ?? "One window follows this workspace across desktops");
                 if (!results.ContainsKey(item.Id)) progress?.Report(r);
                 results[item.Id] = r;
+            }
+        }
+        // A launched roaming app may restore its own bounds after it is shown. Give the one-window app the
+        // same one-time settle as normal items: re-place on the current desktop's zone (or minimize), never
+        // activating it. The earlier settle pass ran before desktop following started.
+        if (roaming is not null && opt.SettleDelay > TimeSpan.Zero)
+        {
+            var shared = activeGroups.SelectMany(g => g)
+                .Where(i => launchedIds.Contains(i.Id) && matched.ContainsKey(i.Id))
+                .Select(i => matched[i.Id]).DistinctBy(w => w.Handle).ToList();
+            if (shared.Count > 0)
+            {
+                await _delay(opt.SettleDelay, ct).ConfigureAwait(false);
+                foreach (var originally in shared)
+                {
+                    if (windows.Get(originally.Handle) is { } current
+                        && current.ProcessId == originally.ProcessId && current.AppKey == originally.AppKey)
+                        roaming.SettleOnce(current);
+                }
             }
         }
         ct.ThrowIfCancellationRequested();
@@ -584,7 +647,10 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
                         return Finish(PlaceOutcome.Failed, blocked + "the selected desktop changed while the window was being prepared.");
                 }
             }
-            var outcome = windows.Place(w.Handle, target, saved.Show);
+            // A zone rect is a VISIBLE-frame rect; an iconic window is measured again after it is placed.
+            var outcome = saved.Zone is not null
+                ? ZoneFrame.PlaceVisible(windows, w, target, saved.Show, (handle, rect, show) => windows.Place(handle, rect, show))
+                : windows.Place(w.Handle, target, saved.Show);
             if (outcome != PlaceOutcome.Ok) return Finish(outcome, null);
             string? failure = restoreDesktop(w, desktopTarget);
             completed = failure is null;

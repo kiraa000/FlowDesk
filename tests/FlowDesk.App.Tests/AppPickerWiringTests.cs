@@ -85,6 +85,16 @@ public sealed class AppPickerWiringTests
     }
 
     [Fact]
+    public void Down_in_multiple_mode_focuses_the_list_without_replacing_the_selection()
+    {
+        var view = Source("Views", "AppPicker.xaml.cs");
+        Assert.Contains("AppPickerKeys.DownSelection(multiple, Apps.Items.Count)", view);
+        Assert.Contains("if (index >= 0) Apps.SelectedIndex = index;", view);
+        Assert.Contains("FocusFirstApp();", view);
+        Assert.Contains("Apps.ContainerFromIndex(0) is Control container", view);
+    }
+
+    [Fact]
     public void One_content_dialog_per_root_and_click_handlers_do_not_escape()
     {
         var guard = Source("Services", "DialogGuard.cs");

@@ -116,6 +116,14 @@ public sealed class AppPickerTests
         Assert.Empty(state.Visible);
     }
 
+    [Theory]
+    [InlineData(false, 3, 0)]
+    [InlineData(true, 3, AppPickerKeys.NoSelection)]
+    [InlineData(false, 0, AppPickerKeys.NoSelection)]
+    [InlineData(true, 0, AppPickerKeys.NoSelection)]
+    public void Down_from_search_selects_a_row_only_in_single_mode(bool multiple, int count, int expected) =>
+        Assert.Equal(expected, AppPickerKeys.DownSelection(multiple, count));
+
     [Fact]
     public void Multiple_selection_returns_independent_new_workspace_items()
     {

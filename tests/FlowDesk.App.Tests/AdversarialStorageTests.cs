@@ -35,7 +35,7 @@ public sealed class AdversarialStorageTests
     }
     [Fact] public void SettingsRecoveryUsesBackupAndPreservesBadOriginal()
     {
-        string folder = Path.Combine(@"D:\Workspace\_tmp\opencode", "settings-recovery-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(TestPaths.Root, "opencode", "settings-recovery-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {

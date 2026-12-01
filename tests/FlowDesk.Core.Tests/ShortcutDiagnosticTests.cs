@@ -9,7 +9,7 @@ public sealed class ShortcutDiagnosticTests
     [Fact]
     public async Task Roaming_log_uses_existing_opt_in_and_only_fixed_schema_fields()
     {
-        const string folder = @"D:\Workspace\_tmp\TASK-051\diagnostics";
+        string folder = Path.Combine(TestPaths.Root, "TASK-051", "diagnostics");
         try
         {
             using var log = new ShortcutDiagnosticLog(folder);
@@ -85,7 +85,7 @@ public sealed class ShortcutDiagnosticTests
     [Fact]
     public async Task LogIsOptInCappedRotatedAndRedacted()
     {
-        string folder = Path.Combine(@"D:\Workspace\_tmp\task-041", Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(TestPaths.Root, "task-041", Guid.NewGuid().ToString("N"));
         try
         {
             using var log = new ShortcutDiagnosticLog(folder, 512);
@@ -144,7 +144,7 @@ public sealed class ShortcutDiagnosticTests
     [Fact]
     public async Task LogFailureDoesNotEscapeAndQueueIsBounded()
     {
-        string root = @"D:\Workspace\_tmp\task-041";
+        string root = Path.Combine(TestPaths.Root, "task-041");
         Directory.CreateDirectory(root);
         string blocker = Path.Combine(root, Guid.NewGuid().ToString("N"));
         File.WriteAllText(blocker, "not a folder");

@@ -4,7 +4,7 @@ namespace FlowDesk.Core.Tests;
 
 public sealed class AppStateWriterTests : IDisposable
 {
-    private readonly string folder = Path.Combine(@"D:\Workspace\_tmp\ds-fix-platform", "state-writer-" + Guid.NewGuid().ToString("N"));
+    private readonly string folder = Path.Combine(TestPaths.Root, "ds-fix-platform", "state-writer-" + Guid.NewGuid().ToString("N"));
     public AppStateWriterTests() => Directory.CreateDirectory(folder);
     public void Dispose() { try { Directory.Delete(folder, true); } catch (IOException) { } }
 

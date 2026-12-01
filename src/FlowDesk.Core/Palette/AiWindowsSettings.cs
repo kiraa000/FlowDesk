@@ -144,7 +144,11 @@ public sealed record AiSettingSnapshot(int Value, AiRegistryValue[]? Registry = 
     AiWallpaperSnapshot? Wallpaper = null, int? Native = null);
 public sealed record AiRegistryValue(bool Exists = false, int Kind = 0, int? Number = null, string? Text = null);
 public sealed record AiWallpaperMonitor(string Monitor, string Path);
-public sealed record AiWallpaperSnapshot(int Colour, int Position, bool Enabled, bool Slideshow, AiWallpaperMonitor[] Monitors);
+public sealed record AiWallpaperSnapshot(int Colour, int Position, bool Enabled, bool Slideshow, AiWallpaperMonitor[] Monitors)
+{
+    /// <summary>A solid-colour background has no picture path on any monitor (Windows reports an empty path).</summary>
+    public bool SolidColour => Monitors.Length > 0 && Monitors.All(m => m.Path.Length == 0);
+}
 public sealed class AiSettingRefusedException(string message) : InvalidOperationException(message);
 
 /// <summary>Write-ahead undo journal. Pending undo is never overwritten by a later plan. All I/O and

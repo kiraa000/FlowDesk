@@ -131,7 +131,7 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
             var target = new TextBox { Header = item.Kind == ItemKind.Website ? "Links, one per line" : "Path",
                 Text = item.Kind == ItemKind.Website ? string.Join("\n", item.Urls) : item.Path ?? "",
                 AcceptsReturn = item.Kind == ItemKind.Website, TextWrapping = TextWrapping.Wrap };
-            var arguments = new TextBox { Header = "Arguments", Text = item.App?.Arguments ?? "" };
+            var arguments = new TextBox { Header = "Arguments", Text = SquirrelApp.OwnArguments(item.App?.ExePath, item.App?.Arguments) ?? "" };
             content.Children.Add(name);
             if (item.Kind == ItemKind.App)
             {

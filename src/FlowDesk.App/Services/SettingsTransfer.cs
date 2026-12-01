@@ -280,6 +280,8 @@ public static class SettingsTransfer
             foreach (var source in workspaces.Items)
             {
                 var w = source.Clone();
+                foreach (var item in w.Items)
+                    if (item.App is { } app) item.App = SquirrelApp.Normalize(app);
                 w.Items.RemoveAll(item =>
                 {
                     var paths = new List<string>();

@@ -59,7 +59,15 @@ public sealed partial class WorkspaceEditor : UserControl
     private void ItemsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => Render();
     private int DesktopCount => Math.Max(liveDesktopCount, Math.Max(workspace?.Model.Desktops.Select(d => d.Index + 1).DefaultIfEmpty(1).Max() ?? 1,
         workspace?.Model.Items.Select(i => (i.Window?.Zone?.DesktopIndex ?? i.Window?.DesktopIndex ?? 0) + 1).DefaultIfEmpty(1).Max() ?? 1));
-    private void Save() { vm!.Owner.Services.Switcher.ResetSession(workspace!.Model.Id); vm.Owner.Services.Changed(); workspace.RefreshPositions(); Render(); }
+    private void Save()
+    {
+        var services = vm!.Owner.Services;
+        services.Switcher.ResetSession(workspace!.Model.Id);
+        // The running roamer cloned its placements at open: an edit of the active workspace must reach it
+        // without reopening (zones, and One window across desktops turned On/Off).
+        if (services.Switcher.ActiveWorkspaceId == workspace.Model.Id) services.Restorer.RefreshRoaming(workspace.Model);
+        services.Changed(); workspace.RefreshPositions(); Render();
+    }
     // Closed InfoBars stay Visible by design and would keep their StackPanel spacing.
     private void ShowStatus(string text) { Status.Message = text; Status.IsOpen = true; Status.Visibility = Visibility.Visible; }
     private static string PresetName(ZonePreset preset) => preset switch { ZonePreset.MainSide => "Main + side", _ => preset.ToString() };
@@ -194,7 +202,8 @@ public sealed partial class WorkspaceEditor : UserControl
     }
 
     private static string Detail(WorkspaceItem item) => item.Kind == ItemKind.Website ? string.Join(", ", item.Urls.Select(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) ? uri.Host : u))
-        : item.Path is { Length: > 0 } path ? System.IO.Path.GetFileName(path.TrimEnd('\\')) : item.App?.Arguments ?? "";
+        : item.Path is { Length: > 0 } path ? System.IO.Path.GetFileName(path.TrimEnd('\\'))
+        : SquirrelApp.OwnArguments(item.App?.ExePath, item.App?.Arguments) ?? "";
 
     private void ZoneFlyout(Button anchor, string monitorId, int zoneIndex, IReadOnlyList<WorkspaceItem> items)
     {
@@ -261,8 +270,8 @@ public sealed partial class WorkspaceEditor : UserControl
         if (item.App is { } app)
         {
             var extra = new StackPanel { Spacing = 8 };
-            var args = new TextBox { Header = "Arguments and profile", Text = app.Arguments ?? "" };
-            args.LostFocus += (_, _) => { app.Arguments = args.Text; Save(); };
+            var args = new TextBox { Header = "Arguments and profile", Text = SquirrelApp.OwnArguments(app.ExePath, app.Arguments) ?? "" };
+            args.LostFocus += (_, _) => { app.Arguments = SquirrelApp.WithOwnArguments(app.ExePath, app.Arguments, args.Text); Save(); };
             var folder = new TextBox { Header = "Working folder", Text = app.WorkingDirectory ?? "" };
             folder.LostFocus += (_, _) =>
             {

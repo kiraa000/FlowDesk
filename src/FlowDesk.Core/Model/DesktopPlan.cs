@@ -26,8 +26,11 @@ public sealed class DesktopPlan
 /// </summary>
 public static class WorkspaceLimits
 {
-    /// <summary>Largest 0-based desktop a workspace may reference (nine desktops).</summary>
-    public const int MaxDesktopIndex = 8;
+    /// <summary>Largest 0-based desktop a workspace may reference (twenty desktops).</summary>
+    public const int MaxDesktopIndex = 19;
+
+    /// <summary>Largest number of desktops one open may create, separate from the stored-index bound.</summary>
+    public const int MaxCreatedDesktops = 8;
 
     /// <summary>Clamps persisted indexes and drops zones whose layout preset is unknown.</summary>
     public static void Sanitize(Workspace workspace)

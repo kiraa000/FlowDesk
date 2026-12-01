@@ -75,7 +75,12 @@ internal sealed class FakeWindowSystem : IWindowSystem
         return PlaceOutcome.Ok;
     }
 
-    public (int L, int T, int R, int B) GetInvisibleBorders(long handle) => (7, 0, 7, 7);
+    /// <summary>Invisible borders reported for a normal window (real Windows: ~7-8 px at 100 %).</summary>
+    public (int L, int T, int R, int B) InvisibleBorders { get; set; } = (7, 0, 7, 7);
+    /// <summary>Model DWM: an iconic/zoomed window reports no borders until it is restored.</summary>
+    public bool BordersOnlyWhenNormal { get; set; }
+    public (int L, int T, int R, int B) GetInvisibleBorders(long handle) =>
+        BordersOnlyWhenNormal && Get(handle) is { Show: not WindowShow.Normal } ? (0, 0, 0, 0) : InvisibleBorders;
     public void BringToFront(long handle) => Fronted.Add(handle);
     public bool Activate(long handle) { Activated = handle; return true; }
     public void Close(long handle) => Closed.Add(handle);

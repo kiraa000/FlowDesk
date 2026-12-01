@@ -7,11 +7,11 @@ namespace FlowDesk.App.Tests;
 /// <summary>
 /// Deterministic regression for the opt-out tombstone: rapid opt-out then opt-in must purge the old
 /// history before the newer epoch is accepted, and queued stale saves must never resurrect it.
-/// DPAPI writes stay inside one disposable folder under D:\Workspace\_tmp\036b-tests.
+/// DPAPI writes stay inside one disposable folder under TestPaths.Root.
 /// </summary>
 public sealed class ClipboardOptOutRaceTests
 {
-    private const string Root = @"D:\Workspace\_tmp\036b-tests";
+    private static readonly string Root = Path.Combine(TestPaths.Root, "036b-tests");
     private static readonly DateTimeOffset Now = new(2026, 11, 23, 10, 0, 0, TimeSpan.FromHours(2));
     private const string HistorySentinel = "OPT-OUT-RACE-OLD-HISTORY-036B";
     private const string FreshSentinel = "OPT-OUT-RACE-FRESH-TEXT-036B";

@@ -36,8 +36,11 @@ internal sealed partial class NativeAiSettingsPlatform
     {
         wallpaper.SetBackgroundColor((uint)WindowsAiSettingsBackend.SwapColour(state.Colour));
         wallpaper.SetPosition(state.Position);
-        foreach (var monitor in state.Monitors) wallpaper.SetWallpaper(monitor.Monitor, monitor.Path);
-        wallpaper.Enable(state.Enabled);
+        // SetWallpaper rejects an empty path. A solid-colour background (empty paths) is restored the
+        // documented way: disable the desktop background so the background colour shows in its place.
+        foreach (var monitor in state.Monitors)
+            if (monitor.Path.Length > 0) wallpaper.SetWallpaper(monitor.Monitor, monitor.Path);
+        wallpaper.Enable(!state.SolidColour && state.Enabled);
         return true;
     });
     // Vtable order is the SDK IDesktopWallpaper order, not the documentation's alphabetical list.

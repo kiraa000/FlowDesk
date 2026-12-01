@@ -46,17 +46,20 @@ public sealed class AppRef
     public string? WorkingDirectory { get; set; }
 
     /// <summary>Stable identity used for matching windows to this app.</summary>
-    public string Key => AppKeys.For(ExePath, Aumid);
+    public string Key => SquirrelApp.IdentityKey(ExePath, Aumid, Arguments);
 
     public AppRef Clone() => (AppRef)MemberwiseClone();
 }
 
 public static class AppKeys
 {
-    /// <summary>AUMID when present (packaged apps share host exes), else the lower-cased exe path.</summary>
+    /// <summary>
+    /// AUMID when present (packaged apps share host exes), else the lower-cased exe path. A Squirrel
+    /// version folder (app-x.y.z) is dropped so the same app matches across updates.
+    /// </summary>
     public static string For(string? exePath, string? aumid) =>
         !string.IsNullOrEmpty(aumid) ? "aumid:" + aumid.ToLowerInvariant()
-        : "exe:" + (exePath ?? "").Trim().ToLowerInvariant();
+        : "exe:" + SquirrelApp.CanonicalPath(exePath).Trim().ToLowerInvariant();
 
     /// <summary>File name of the exe without extension, lower case ("chrome").</summary>
     public static string ExeName(string? exePath) =>

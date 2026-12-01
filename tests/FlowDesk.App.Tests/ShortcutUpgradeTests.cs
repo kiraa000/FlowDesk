@@ -40,7 +40,7 @@ public sealed class TerminalProgramTests
     {
         var terminal = new ShortcutTerminal();
         var notices = new List<string>();
-        string missing = @"D:\Workspace\_tmp\opencode\definitely-missing-" + Guid.NewGuid().ToString("N") + ".exe";
+        string missing = Path.Combine(TestPaths.Root, "opencode", "definitely-missing-" + Guid.NewGuid().ToString("N") + ".exe");
         terminal.Open(missing, notices.Add);
         terminal.Open(missing, notices.Add);
         Assert.Single(notices);
@@ -53,7 +53,7 @@ public sealed class ShortcutEngineCommandTests
     [Fact]
     public async Task StaleHostReloadCannotStartServiceAfterSettingsStoppedIt()
     {
-        using var service = new HotkeyService(@"D:\Workspace\_tmp\opencode\unused-task011");
+        using var service = new HotkeyService(Path.Combine(TestPaths.Root, "opencode", "unused-task011"));
         using var oldHost = new HotkeyHost(null!, null, null);
         await service.ReloadFromHostAsync(oldHost);
         Assert.False(service.IsRunning);

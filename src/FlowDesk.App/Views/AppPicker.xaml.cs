@@ -15,6 +15,7 @@ public sealed partial class AppPicker : UserControl
     private readonly AppPickerState state;
     private readonly Func<Task<IReadOnlyList<AppChoice>>> openNow;
     private readonly Func<Task<string?>> browse;
+    private readonly bool multiple;
     private int generation;
     private bool active;
     private bool updating;
@@ -27,6 +28,7 @@ public sealed partial class AppPicker : UserControl
     public AppPicker(bool multiple, Func<Task<IReadOnlyList<AppChoice>>> openNow, Func<Task<string?>> browse)
     {
         state = new(multiple); this.openNow = openNow; this.browse = browse;
+        this.multiple = multiple;
         InitializeComponent();
         Sources.SelectedItem = InstalledSource;
         Apps.SelectionMode = multiple ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Single;
@@ -113,13 +115,22 @@ public sealed partial class AppPicker : UserControl
     {
         if (e.Key == VirtualKey.Down && Apps.Items.Count > 0)
         {
-            Apps.SelectedIndex = 0; Apps.Focus(FocusState.Keyboard); e.Handled = true;
+            int index = AppPickerKeys.DownSelection(multiple, Apps.Items.Count);
+            if (index >= 0) Apps.SelectedIndex = index;
+            FocusFirstApp();
+            e.Handled = true;
         }
         else if (e.Key == VirtualKey.Enter && state.Visible.Count > 0)
         {
             if (state.Selected.Count == 0) Apps.SelectedIndex = 0;
             Accepted?.Invoke(); e.Handled = true;
         }
+    }
+    private void FocusFirstApp()
+    {
+        // Multiple mode: focus the first row so Up/Down keeps navigating, without selecting it.
+        if (Apps.ContainerFromIndex(0) is Control container) container.Focus(FocusState.Keyboard);
+        else Apps.Focus(FocusState.Keyboard);
     }
     private async void BrowseClicked(object sender, RoutedEventArgs e)
     {

@@ -6,7 +6,7 @@ namespace FlowDesk.App.Tests;
 
 public sealed class EncryptedClipboardStoreTests
 {
-    private const string Root = @"D:\Workspace\_tmp\036b-tests";
+    private static readonly string Root = Path.Combine(TestPaths.Root, "036b-tests");
     private static readonly DateTimeOffset Now = new(2026, 11, 23, 9, 30, 0, TimeSpan.FromHours(2));
     private const string Sentinel = "SENTINEL-NOT-REAL-PLAINTEXT-036B";
 

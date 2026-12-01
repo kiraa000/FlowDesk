@@ -5,7 +5,7 @@ namespace FlowDesk.Core.Tests;
 
 public sealed class AiSettingsNoOpTests : IDisposable
 {
-    private readonly string folder = Path.Combine(@"D:\Workspace\_tmp\task-053", "no-op-" + Guid.NewGuid().ToString("N"));
+    private readonly string folder = Path.Combine(TestPaths.Root, "task-053", "no-op-" + Guid.NewGuid().ToString("N"));
     private static readonly AiActionCatalog Catalog = new([], [], [], []);
     private static AiActionDecision Setting(string id, string value) => Assert.Single(AiSafeActions.Parse(
         "{\"actions\":[{\"name\":\"set_setting\",\"setting\":" + JsonSerializer.Serialize(id) + ",\"value\":" + value + "}]}", Catalog));

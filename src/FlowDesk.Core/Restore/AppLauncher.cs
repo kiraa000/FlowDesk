@@ -61,7 +61,20 @@ public sealed class ShellLauncher : IAppLauncher
             return new LaunchResult(true, HostExe: app.ExePath);
         }
         string? exe = File.Exists(app.ExePath) ? app.ExePath : FindUpdatedExe(app.ExePath);
-        string args = (browserSession ? BrowserSession.ProfileArgs(app.ExePath, app.Arguments) : app.Arguments) ?? "";
+        string args = (browserSession ? BrowserSession.ProfileArgs(app.ExePath, app.Arguments)
+            : SquirrelApp.OwnArguments(app.ExePath, app.Arguments)) ?? "";
+        // A row saved before the Squirrel migration still points at Update.exe; keep launching it with a
+        // correctly quoted wrapper. New rows store the app exe and build the wrapper below at launch time.
+        if (SquirrelApp.IsUpdater(app.ExePath))
+        {
+            if (!File.Exists(app.ExePath)) return LaunchResult.Fail($"Program not found: {app.ExePath}");
+            bool wrapped = SquirrelApp.TryParseWrapper(app.Arguments, out var appFile, out _);
+            string startArgs = wrapped ? SquirrelApp.WrapperArguments(appFile, args) : app.Arguments ?? "";
+            Process.Start(new ProcessStartInfo(app.ExePath, startArgs)
+                { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(app.ExePath) ?? "" });
+            string? host = wrapped ? SquirrelApp.FindAppExe(Path.GetDirectoryName(app.ExePath) ?? "", appFile) : null;
+            return new LaunchResult(true, HostExe: host ?? app.ExePath);
+        }
         // Squirrel apps start through their stable Update.exe, like their Start-menu shortcut: it picks the current
         // app-<version> folder (also right after an update removed the saved one) and runs pending update steps.
         if (SquirrelUpdater(app.ExePath) is { } update)
@@ -99,17 +112,25 @@ public sealed class ShellLauncher : IAppLauncher
     }
 
     public static string SquirrelArguments(string exePath, string? args) =>
-        "--processStart \"" + Path.GetFileName(exePath) + "\""
-        + (!string.IsNullOrEmpty(args) ? " --process-start-args \"" + args.Replace("\"", "\\\"") + "\"" : "");
+        SquirrelApp.WrapperArguments(Path.GetFileName(exePath), args);
 
-    /// <summary>Use the stable Start-menu launcher when persisting self-updating apps.</summary>
+    /// <summary>
+    /// Normalizes a Squirrel app when it is persisted: a versioned exe stays the app identity and an
+    /// Update.exe wrapper becomes the installed app exe with only the app's own arguments. Legacy data
+    /// whose installed exe cannot be found keeps its working wrapper.
+    /// </summary>
     public static AppRef StableApp(AppRef app)
     {
+        var normalized = SquirrelApp.Normalize(app);
+        if (!ReferenceEquals(normalized, app)) return normalized;
         var stable = app.Clone();
-        if (string.IsNullOrEmpty(app.Aumid) && SquirrelUpdater(app.ExePath) is { } update)
+        if (string.IsNullOrEmpty(app.Aumid) && !File.Exists(app.ExePath)
+            && SquirrelApp.TrySplitVersioned(app.ExePath, out var root, out var file, out _)
+            && File.Exists(Path.Combine(root, SquirrelApp.UpdaterExe)))
         {
-            stable.ExePath = update; stable.Arguments = SquirrelArguments(app.ExePath, app.Arguments);
-            stable.WorkingDirectory = Path.GetDirectoryName(update);
+            stable.ExePath = Path.Combine(root, SquirrelApp.UpdaterExe);
+            stable.Arguments = SquirrelApp.WrapperArguments(file, SquirrelApp.OwnArguments(app.ExePath, app.Arguments));
+            stable.WorkingDirectory = root;
         }
         return stable;
     }

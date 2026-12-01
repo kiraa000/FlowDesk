@@ -27,7 +27,7 @@ internal static class WorkspaceItemEdits
                 edited.Path = path; break;
             case ItemKind.App:
                 if (edited.App is null) return "This app has no launch details to edit.";
-                edited.App.Arguments = arguments; break;
+                edited.App.Arguments = SquirrelApp.WithOwnArguments(edited.App.ExePath, edited.App.Arguments, arguments); break;
             default: return "This item cannot be edited.";
         }
         return null;

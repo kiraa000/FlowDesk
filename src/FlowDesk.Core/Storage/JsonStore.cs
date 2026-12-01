@@ -58,7 +58,13 @@ public sealed class JsonStore(string? folder = null)
         {
             workspace.Items ??= [];
             workspace.Items.RemoveAll(i => i is null);
-            foreach (var item in workspace.Items) item.Urls ??= [];
+            foreach (var item in workspace.Items)
+            {
+                item.Urls ??= [];
+                // Old Squirrel rows stored Update.exe plus its wrapper; keep the same app with only its
+                // own arguments so grouping/editing work. Unresolved wrappers are left untouched.
+                if (item.App is { } app) item.App = SquirrelApp.Normalize(app);
+            }
             WorkspaceLimits.Sanitize(workspace);
         }
         // A newer version is not corruption: hand the loaded data back so it can be shown read-only.

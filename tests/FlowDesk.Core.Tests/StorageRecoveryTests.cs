@@ -4,7 +4,7 @@ namespace FlowDesk.Core.Tests;
 
 public sealed class StorageRecoveryTests : IDisposable
 {
-    private readonly string folder = Path.Combine(@"D:\Workspace\_tmp\opencode", "recovery-" + Guid.NewGuid().ToString("N"));
+    private readonly string folder = Path.Combine(TestPaths.Root, "opencode", "recovery-" + Guid.NewGuid().ToString("N"));
     public StorageRecoveryTests() => Directory.CreateDirectory(folder);
     public void Dispose() => Directory.Delete(folder, true);
 

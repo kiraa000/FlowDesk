@@ -69,7 +69,7 @@ public sealed class AiMachineNotesTests
     [Fact]
     public void Backup_is_written_only_for_an_edit_and_the_newest_edit_replaces_the_old_one()
     {
-        string folder = Path.Combine(@"D:\Workspace\_tmp\task-056", Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(TestPaths.Root, "task-056", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {

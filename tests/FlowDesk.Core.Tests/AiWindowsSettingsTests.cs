@@ -5,7 +5,7 @@ namespace FlowDesk.Core.Tests;
 
 public sealed class AiWindowsSettingsTests : IDisposable
 {
-    private readonly string folder = Path.Combine(@"D:\Workspace\_tmp\TASK-048", Guid.NewGuid().ToString("N"));
+    private readonly string folder = Path.Combine(TestPaths.Root, "TASK-048", Guid.NewGuid().ToString("N"));
     private static readonly AiActionCatalog Catalog = new([], [], [], []);
     private string Journal => Path.Combine(folder, "undo.json");
     private static AiActionDecision Parse(string id, string json) => Assert.Single(AiSafeActions.Parse(

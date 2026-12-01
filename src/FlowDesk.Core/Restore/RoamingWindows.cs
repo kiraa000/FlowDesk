@@ -62,13 +62,21 @@ public sealed class RoamingWindows(IWindowSystem windows, IVirtualDesktops deskt
     private DateTimeOffset? lastSweep;
     /// <summary>Closed/unpinned windows are still noticed at least this often between desktop switches.</summary>
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(2);
-    private sealed record Entry(WindowInfo Window, IReadOnlyDictionary<int, SavedWindow> Placements, bool OwnsPin)
-    { public int? LastDesktop { get; set; } public string? Failure { get; set; } }
+    private sealed class Entry(WindowInfo window, IReadOnlyDictionary<int, SavedWindow> placements, bool ownsPin, string? identity)
+    {
+        public WindowInfo Window { get; } = window;
+        public IReadOnlyDictionary<int, SavedWindow> Placements { get; set; } = placements;
+        public bool OwnsPin { get; } = ownsPin;
+        public string? Identity { get; } = identity;
+        public int? LastDesktop { get; set; }
+        public string? Failure { get; set; }
+    }
     public bool Available => desktops.IsAvailable && desktops.SupportsWindowPinning;
     public static bool Same(WindowInfo a, WindowInfo b) => a.Handle == b.Handle && a.ProcessId == b.ProcessId && a.AppKey == b.AppKey;
     public static string? Identity(WorkspaceItem item) => item.Kind == ItemKind.App && item.App is { } app
         && (!string.IsNullOrWhiteSpace(app.ExePath) || !string.IsNullOrWhiteSpace(app.Aumid))
-        && !ShellLauncher.IsBrowser(app.ExePath) ? app.Key + "\n" + (app.Arguments ?? "").Trim() : null;
+        && !ShellLauncher.IsBrowser(app.ExePath)
+        ? app.Key + "\n" + (SquirrelApp.OwnArguments(app.ExePath, app.Arguments) ?? "").Trim() : null;
     public static IReadOnlyList<IReadOnlyList<WorkspaceItem>> Groups(Workspace workspace) => workspace.Items
         .Where(i => Identity(i) is not null).GroupBy(i => Identity(i)!)
         .Where(g => g.All(i => i.OneWindowAcrossDesktops != OneWindowMode.Off && i.Window?.Zone is { DesktopIndex: >= 0 })
@@ -79,7 +87,7 @@ public sealed class RoamingWindows(IWindowSystem windows, IVirtualDesktops deskt
     public bool IsBlocked(WindowInfo window) => blocked?.Invoke(window) == true;
 
     public string? Add(WindowInfo window, IReadOnlyDictionary<int, SavedWindow> placements) => Start(window, placements).Detail;
-    public RoamingStartResult Start(WindowInfo window, IReadOnlyDictionary<int, SavedWindow> placements)
+    public RoamingStartResult Start(WindowInfo window, IReadOnlyDictionary<int, SavedWindow> placements, string? identity = null)
     {
         lock (gate)
         {
@@ -106,7 +114,7 @@ public sealed class RoamingWindows(IWindowSystem windows, IVirtualDesktops deskt
                     return new(RoamingStart.Failed, "Windows could not pin the shared window; it will not follow desktops.");
                 }
             }
-            var entry = new Entry(window, placements.ToDictionary(p => p.Key, p => p.Value.Clone()), !existingPin.Value);
+            var entry = new Entry(window, placements.ToDictionary(p => p.Key, p => p.Value.Clone()), !existingPin.Value, identity);
             entries.Add(entry);
             if (entry.OwnsPin) pinnedWindows?.Record(window);
             Trace(entry.OwnsPin ? RoamingDecision.Pinned : RoamingDecision.UserPinned, current, live.Show);
@@ -172,24 +180,99 @@ public sealed class RoamingWindows(IWindowSystem windows, IVirtualDesktops deskt
             if (desktops.GetCurrent() != desktop) { Trace(RoamingDecision.StaleDesktop, desktop); continue; }
             if (windows.Get(live.Handle) is not { } actual || !Same(entry.Window, actual))
             { pinnedWindows?.Forget(entry.Window.Handle); entries.Remove(entry); continue; }
-            if (!entry.Placements.TryGetValue(desktop.Value, out var saved))
-            { Trace(RoamingDecision.Minimize, desktop, live.Show, WindowShow.Minimized); windows.Minimize(live.Handle); }
-            else
-            {
-                var target = DisplayMapper.Map(saved, windows.GetMonitors());
-                // In a roaming plan the desktop's zone determines visibility. A minimized snapshot
-                // must not turn every placement into a permanent minimize/no-op (notably tray apps).
-                Trace(RoamingDecision.Place, desktop, live.Show, WindowShow.Normal);
-                if (windows.PlaceNoActivate(live.Handle, target, WindowShow.Normal) != PlaceOutcome.Ok)
-                {
-                    Trace(RoamingDecision.PlaceFailed, desktop);
-                    entry.Failure = "The app did not accept its shared window placement; desktop following stopped.";
-                    Release(entry); entries.Remove(entry);
-                }
-            }
+            PlaceLocked(entry, live, desktop.Value);
         }
         if (sweepDue) lastSweep = now;
         if (entries.Count == 0) { timer?.Dispose(); timer = null; }
+    }
+
+    /// <summary>True when a window with this app identity is already following desktops.</summary>
+    public bool IsWatching(string identity) { lock (gate) return entries.Any(e => e.Identity == identity); }
+
+    /// <summary>
+    /// Replaces the zone placements of a watched app without reopening the workspace. The next tick
+    /// places the window on the current desktop's (possibly new) zone; ownership of the pin does not change.
+    /// </summary>
+    public void Update(string identity, IReadOnlyDictionary<int, SavedWindow> placements)
+    {
+        lock (gate)
+        {
+            foreach (var entry in entries.Where(e => e.Identity == identity))
+            {
+                entry.Placements = placements.ToDictionary(p => p.Key, p => p.Value.Clone());
+                entry.LastDesktop = null;
+            }
+        }
+    }
+
+    /// <summary>Stops watching one app and releases only the pins FlowDesk owns.</summary>
+    public void Stop(string identity) => StopMatching(keep: null, identity);
+
+    /// <summary>Stops every watched app whose identity is not in <paramref name="keep"/> (e.g. "One window" turned Off).</summary>
+    public void StopExcept(IReadOnlySet<string> keep) => StopMatching(keep, identity: null);
+
+    private void StopMatching(IReadOnlySet<string>? keep, string? identity)
+    {
+        lock (gate)
+        {
+            for (int i = entries.Count - 1; i >= 0; i--)
+            {
+                var entry = entries[i];
+                if (entry.Identity is null) continue; // started without an identity: not ours to prune
+                bool match = identity is not null ? entry.Identity == identity : !keep!.Contains(entry.Identity);
+                if (!match) continue;
+                Release(entry);
+                entries.RemoveAt(i);
+            }
+            if (entries.Count == 0) { timer?.Dispose(); timer = null; }
+        }
+    }
+
+    /// <summary>
+    /// One roaming re-place after a launch, for apps that restore their own bounds once they show.
+    /// Places on the current desktop's zone, or minimizes when it has none; never takes focus.
+    /// </summary>
+    public bool SettleOnce(WindowInfo window)
+    {
+        lock (gate)
+        {
+            if (disposed || !Available) return false;
+            var entry = entries.FirstOrDefault(e => Same(e.Window, window));
+            if (entry is null) return false;
+            if (windows.Get(entry.Window.Handle) is not { } live || !Same(entry.Window, live)) return false;
+            if (desktops.IsPinnedWindow(live.Handle) != true) return false;
+            if (IsBlocked(live) || gameMode?.Invoke() == true) return false;
+            if (desktops.GetCurrent() is not { } desktop) return false;
+            entry.LastDesktop = desktop;
+            return PlaceLocked(entry, live, desktop);
+        }
+    }
+
+    private bool PlaceLocked(Entry entry, WindowInfo live, int desktop)
+    {
+        if (!entry.Placements.TryGetValue(desktop, out var saved))
+        {
+            Trace(RoamingDecision.Minimize, desktop, live.Show, WindowShow.Minimized);
+            windows.Minimize(live.Handle);
+            return true;
+        }
+        var target = DisplayMapper.Map(saved, windows.GetMonitors());
+        // In a roaming plan the desktop's zone determines visibility. A minimized snapshot
+        // must not turn every placement into a permanent minimize/no-op (notably tray apps).
+        Trace(RoamingDecision.Place, desktop, live.Show, WindowShow.Normal);
+        // A zone rect describes the VISIBLE frame; an iconic window is measured again after it is placed.
+        var outcome = saved.Zone is not null
+            ? ZoneFrame.PlaceVisible(windows, live, target, WindowShow.Normal,
+                (handle, rect, show) => windows.PlaceNoActivate(handle, rect, show))
+            : windows.PlaceNoActivate(live.Handle, target, WindowShow.Normal);
+        if (outcome != PlaceOutcome.Ok)
+        {
+            Trace(RoamingDecision.PlaceFailed, desktop);
+            entry.Failure = "The app did not accept its shared window placement; desktop following stopped.";
+            Release(entry); entries.Remove(entry);
+            return false;
+        }
+        return true;
     }
     private void Release(Entry entry)
     {
@@ -241,7 +324,10 @@ public sealed class RoamingWindows(IWindowSystem windows, IVirtualDesktops deskt
             if (desktops.GetCurrent() != current || windows.Get(window.Handle) is not { } actual || !Same(window, actual))
                 return (ItemOutcome.Skipped, "Pin state unavailable; the desktop or window changed, so placement was skipped.");
             Trace(RoamingDecision.Place, current, actual.Show, WindowShow.Normal);
-            var result = windows.PlaceNoActivate(window.Handle, target, WindowShow.Normal);
+            var result = saved.Zone is not null
+                ? ZoneFrame.PlaceVisible(windows, actual, target, WindowShow.Normal,
+                    (handle, rect, show) => windows.PlaceNoActivate(handle, rect, show))
+                : windows.PlaceNoActivate(actual.Handle, target, WindowShow.Normal);
             return result == PlaceOutcome.Ok
                 ? (ItemOutcome.Reused, "Pin state unavailable; placed on this desktop only.")
                 : (ItemOutcome.PlaceDenied, "Pin state unavailable; the app refused its zone on this desktop.");

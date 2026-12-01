@@ -40,7 +40,7 @@ public sealed class PaletteBookmarkReaderTests
     {
         string root = PaletteBookmarkReader.SnapshotRoot();
         Assert.Equal(Path.GetFullPath(Path.Combine(Path.GetTempPath(), "FlowDesk", "bookmarks")), Path.GetFullPath(root));
-        Assert.DoesNotContain(@"D:\Workspace\_tmp\FlowDesk", root, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(Path.Combine(TestPaths.Root, "FlowDesk"), root, StringComparison.OrdinalIgnoreCase);
     }
     [Fact] public void OlderSettingsEnableAllBookmarkBrowsers()
     {

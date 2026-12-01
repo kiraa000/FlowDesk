@@ -2,6 +2,7 @@ using System.Text.Json;
 using FlowDesk.Core.Capture;
 using FlowDesk.Core.Desktops;
 using FlowDesk.Core.Focus;
+using FlowDesk.Core.Layout;
 using FlowDesk.Core.Model;
 using FlowDesk.Core.Restore;
 using FlowDesk.Core.Storage;
@@ -25,6 +26,18 @@ public class RoamingWindowsTests
         [0] = new() { Rect = new(0, 0, 900, 1000), MonitorDevice = "\\\\.\\DISPLAY1" },
         [1] = new() { Rect = new(900, 0, 900, 1000), MonitorDevice = "\\\\.\\DISPLAY1" },
     };
+
+    private static Dictionary<int, SavedWindow> ZoneFrames(FakeWindowSystem sys)
+    {
+        var monitor = sys.Monitors[0];
+        SavedWindow Saved(int desktop, int zone) => new()
+        {
+            Rect = ZoneGeometry.Rect(ZonePreset.Halves, zone, monitor.WorkArea), Show = WindowShow.Normal,
+            MonitorDevice = monitor.Device, MonitorBounds = monitor.Bounds, MonitorWorkArea = monitor.WorkArea,
+            Zone = new(desktop, monitor.Device, ZonePreset.Halves, zone),
+        };
+        return new() { [0] = Saved(0, 0), [1] = Saved(1, 1) };
+    }
 
     [Fact]
     public void Policy_requires_same_identity_distinct_desktops_and_no_off_override()
@@ -60,7 +73,7 @@ public class RoamingWindowsTests
     [Fact]
     public void Detection_record_survives_restart_without_storing_launch_arguments()
     {
-        const string folder = @"D:\Workspace\_tmp\TASK-051\memory";
+        string folder = Path.Combine(TestPaths.Root, "TASK-051", "memory");
         string path = System.IO.Path.Combine(folder, "single-window-apps.json");
         Directory.CreateDirectory(folder);
         try
@@ -79,7 +92,7 @@ public class RoamingWindowsTests
     [Fact]
     public void Crash_record_unpins_only_the_same_live_window_on_the_next_start()
     {
-        string folder = @"D:\Workspace\_tmp\TASK-051\pins";
+        string folder = Path.Combine(TestPaths.Root, "TASK-051", "pins");
         string path = System.IO.Path.Combine(folder, "pinned-crash-test.json");
         Directory.CreateDirectory(folder);
         if (File.Exists(path)) File.Delete(path);
@@ -101,7 +114,7 @@ public class RoamingWindowsTests
     [Fact]
     public void Crash_record_is_ignored_when_the_process_start_time_no_longer_matches()
     {
-        string folder = @"D:\Workspace\_tmp\TASK-051\pins";
+        string folder = Path.Combine(TestPaths.Root, "TASK-051", "pins");
         string path = System.IO.Path.Combine(folder, "pinned-reused-test.json");
         Directory.CreateDirectory(folder);
         if (File.Exists(path)) File.Delete(path);
@@ -120,7 +133,7 @@ public class RoamingWindowsTests
     [Fact]
     public void Normal_release_removes_the_crash_record()
     {
-        string folder = @"D:\Workspace\_tmp\TASK-051\pins";
+        string folder = Path.Combine(TestPaths.Root, "TASK-051", "pins");
         string path = System.IO.Path.Combine(folder, "pinned-release-test.json");
         Directory.CreateDirectory(folder);
         if (File.Exists(path)) File.Delete(path);
@@ -139,7 +152,7 @@ public class RoamingWindowsTests
     [InlineData(true)]  // UnpinWindow returns true but the pin survived (timeout too late)
     public void Failed_or_unconfirmed_unpin_keeps_the_crash_record_for_the_next_start(bool ignored)
     {
-        string folder = @"D:\Workspace\_tmp\task-055\roaming";
+        string folder = Path.Combine(TestPaths.Root, "task-055", "roaming");
         string path = System.IO.Path.Combine(folder, $"pinned-failed-{ignored}.json");
         Directory.CreateDirectory(folder);
         if (File.Exists(path)) File.Delete(path);
@@ -352,6 +365,143 @@ public class RoamingWindowsTests
     }
 
     [Fact]
+    public async Task Editing_the_active_workspace_refreshes_roaming_zones_then_stops_on_off()
+    {
+        var sys = new FakeWindowSystem(); var w = sys.Add(Exe, "Music"); var launcher = new FakeLauncher(sys);
+        var backend = new Backend(); using var roam = new RoamingWindows(sys, backend, watchAutomatically: false);
+        var ws = Plan(OneWindowMode.On);
+        var restorer = new WorkspaceRestorer(sys, launcher, new(), launcher.Delay, desktops: backend, roaming: roam);
+        await restorer.RestoreAsync(ws, Build.Fast());
+        Assert.Single(backend.Pinned);
+
+        // Desktop 1 now uses the full zone: the running roamer must use it without reopening.
+        ws.Items[1].Window!.Zone = new(1, sys.Monitors[0].Device, ZonePreset.Full, 0);
+        restorer.RefreshRoaming(ws);
+        backend.Current = 1; roam.Tick();
+        var zone = ZoneGeometry.Rect(ZonePreset.Full, 0, sys.Monitors[0].WorkArea);
+        Assert.Equal(DisplayMapper.ToOuter(zone, sys.GetInvisibleBorders(w.Handle)), sys.Get(w.Handle)!.NormalRect);
+
+        // Turning "One window across desktops" Off stops following and releases FlowDesk's own pin.
+        ws.Items[1].OneWindowAcrossDesktops = OneWindowMode.Off;
+        restorer.RefreshRoaming(ws);
+        Assert.Empty(backend.Pinned); Assert.Single(backend.Unpins);
+    }
+
+    [Fact]
+    public async Task Refresh_starts_following_an_open_window_and_never_releases_a_user_pin()
+    {
+        var sys = new FakeWindowSystem(); var w = sys.Add(Exe, "Music"); var launcher = new FakeLauncher(sys);
+        var tracker = new SessionTracker(); var backend = new Backend(); backend.Pinned.Add(w.Handle); // the user pinned it
+        using var roam = new RoamingWindows(sys, backend, watchAutomatically: false);
+        var ws = Plan(OneWindowMode.Off);
+        var restorer = new WorkspaceRestorer(sys, launcher, tracker, launcher.Delay, desktops: backend, roaming: roam);
+        await restorer.RestoreAsync(ws, Build.Fast());
+        Assert.Contains(w.Handle, backend.Pinned);
+
+        foreach (var item in ws.Items) item.OneWindowAcrossDesktops = OneWindowMode.On;
+        restorer.RefreshRoaming(ws);
+        Assert.Contains(w.Handle, backend.Pinned); Assert.Equal(0, backend.PinCalls); // adopted, not owned
+
+        ws.Items[1].OneWindowAcrossDesktops = OneWindowMode.Off;
+        restorer.RefreshRoaming(ws);
+        Assert.Contains(w.Handle, backend.Pinned); Assert.Empty(backend.Unpins); // user pin kept
+    }
+
+    [Fact]
+    public async Task Settle_pass_places_a_launched_roaming_window_again_on_its_zone()
+    {
+        var sys = new FakeWindowSystem(); var launcher = new FakeLauncher(sys); var backend = new Backend();
+        using var roam = new RoamingWindows(sys, backend, watchAutomatically: false);
+        var ws = Plan(OneWindowMode.On);
+        launcher.Behaviour[ws.Items[0].Id] = (Exe, "Music", 1);
+        int delays = 0; bool selfResized = false;
+        Task Delay(TimeSpan _, CancellationToken ct)
+        {
+            var d = launcher.Delay(TimeSpan.Zero, ct);
+            if (++delays == 3 && sys.Windows.FirstOrDefault(x => x.ExePath == Exe) is { } live)
+            {
+                sys.Place(live.Handle, new(7, 9, 320, 200), WindowShow.Normal); // the app restores its own bounds
+                selfResized = true;
+            }
+            return d;
+        }
+        var restorer = new WorkspaceRestorer(sys, launcher, new(), Delay, desktops: backend, roaming: roam);
+        var options = new RestoreOptions { LaunchTimeout = TimeSpan.FromSeconds(4), PollInterval = TimeSpan.FromSeconds(1),
+            SettleDelay = TimeSpan.FromSeconds(1) };
+        var report = await restorer.RestoreAsync(ws, options);
+
+        Assert.True(report.AllPlaced); Assert.True(selfResized);
+        var w = Assert.Single(sys.Windows, x => x.ExePath == Exe);
+        var zone = ZoneGeometry.Rect(ZonePreset.Halves, 0, sys.Monitors[0].WorkArea);
+        Assert.Equal(DisplayMapper.ToOuter(zone, sys.GetInvisibleBorders(w.Handle)), sys.Get(w.Handle)!.NormalRect);
+        Assert.Null(sys.Activated); Assert.Empty(sys.Fronted);
+    }
+
+    [Fact]
+    public async Task Settle_pass_minimizes_a_launched_roaming_window_on_a_desktop_without_a_zone()
+    {
+        var sys = new FakeWindowSystem(); var launcher = new FakeLauncher(sys);
+        var backend = new Backend { Current = 2 };
+        using var roam = new RoamingWindows(sys, backend, watchAutomatically: false);
+        var ws = Plan(OneWindowMode.On);
+        launcher.Behaviour[ws.Items[0].Id] = (Exe, "Music", 1);
+        int delays = 0; bool reshowed = false;
+        Task Delay(TimeSpan _, CancellationToken ct)
+        {
+            var d = launcher.Delay(TimeSpan.Zero, ct);
+            if (++delays == 3 && sys.Windows.FirstOrDefault(x => x.ExePath == Exe) is { } live)
+            {
+                sys.UnMinimize(live.Handle); // the app shows itself again
+                reshowed = true;
+            }
+            return d;
+        }
+        var restorer = new WorkspaceRestorer(sys, launcher, new(), Delay, desktops: backend, roaming: roam);
+        var options = new RestoreOptions { LaunchTimeout = TimeSpan.FromSeconds(4), PollInterval = TimeSpan.FromSeconds(1),
+            SettleDelay = TimeSpan.FromSeconds(1) };
+        await restorer.RestoreAsync(ws, options);
+
+        Assert.True(reshowed);
+        var w = Assert.Single(sys.Windows, x => x.ExePath == Exe);
+        Assert.Equal(WindowShow.Minimized, sys.Get(w.Handle)!.Show);
+    }
+
+    [Fact]
+    public void Roaming_start_from_minimized_compensates_borders_after_the_window_is_restored()
+    {
+        var sys = new FakeWindowSystem { BordersOnlyWhenNormal = true, InvisibleBorders = (8, 0, 8, 8) };
+        var w = sys.Add(Exe, "Music", show: WindowShow.Minimized);
+        var backend = new Backend();
+        using var roam = new RoamingWindows(sys, backend, watchAutomatically: false);
+        var placements = ZoneFrames(sys);
+
+        Assert.Null(roam.Add(w, placements));
+
+        var zone = ZoneGeometry.Rect(ZonePreset.Halves, 0, sys.Monitors[0].WorkArea);
+        Assert.Equal(WindowShow.Normal, sys.Get(w.Handle)!.Show);
+        Assert.Equal(DisplayMapper.ToOuter(zone, (8, 0, 8, 8)), sys.Get(w.Handle)!.NormalRect);
+        Assert.Null(sys.Activated);
+    }
+
+    [Fact]
+    public void Roaming_tick_from_minimized_compensates_borders_after_the_window_is_restored()
+    {
+        var sys = new FakeWindowSystem { BordersOnlyWhenNormal = true, InvisibleBorders = (8, 0, 8, 8) };
+        var w = sys.Add(Exe, "Music", show: WindowShow.Normal);
+        var backend = new Backend { Current = 2 }; // no zone here: the shared window gets minimized
+        using var roam = new RoamingWindows(sys, backend, watchAutomatically: false);
+        Assert.Null(roam.Add(w, ZoneFrames(sys)));
+        Assert.Equal(WindowShow.Minimized, sys.Get(w.Handle)!.Show);
+
+        backend.Current = 1; roam.Tick();
+
+        var zone = ZoneGeometry.Rect(ZonePreset.Halves, 1, sys.Monitors[0].WorkArea);
+        Assert.Equal(WindowShow.Normal, sys.Get(w.Handle)!.Show);
+        Assert.Equal(DisplayMapper.ToOuter(zone, (8, 0, 8, 8)), sys.Get(w.Handle)!.NormalRect);
+        Assert.Null(sys.Activated);
+    }
+
+    [Fact]
     public void Placement_denial_unpins_and_reports_failure_instead_of_claiming_success()
     {
         var sys = new FakeWindowSystem(); var w = sys.Add(Exe, "Music"); sys.Denied.Add(w.Handle);
@@ -383,8 +533,8 @@ public class RoamingWindowsTests
         var report = await restorer.RestoreAsync(ws, options);
         Assert.True(report.AllPlaced); Assert.Equal(WindowShow.Minimized, sys.Get(w.Handle)!.Show);
         Assert.Null(sys.Activated); Assert.Empty(sys.Fronted);
-        backend.Current = 1; roam.Tick(); Assert.Equal(960, sys.Get(w.Handle)!.NormalRect.X);
-        backend.Current = 0; roam.Tick(); Assert.Equal(0, sys.Get(w.Handle)!.NormalRect.X);
+        backend.Current = 1; roam.Tick(); Assert.Equal(953, sys.Get(w.Handle)!.NormalRect.X); // zone + 7px invisible border
+        backend.Current = 0; roam.Tick(); Assert.Equal(-7, sys.Get(w.Handle)!.NormalRect.X);
     }
 
     [Theory]
@@ -463,7 +613,7 @@ public class RoamingWindowsTests
     [InlineData(WindowShow.Minimized, true)]
     public async Task Minimized_discord_restores_and_watcher_drives_0_1_2_0_without_taking_user_pin_ownership(WindowShow savedShow, bool userPinned)
     {
-        string path = Path.Combine(@"D:\Workspace\_tmp\TASK-051\ownership", $"pins-{savedShow}-{userPinned}.json");
+        string path = Path.Combine(TestPaths.Root, "TASK-051", "ownership", $"pins-{savedShow}-{userPinned}.json");
         var sys = new FakeWindowSystem();
         sys.Monitors.Add(new("secondary", new(1920, 0, 1920, 1080), new(1920, 0, 1920, 1040), false, 96));
         var ws = Plan();
@@ -481,14 +631,14 @@ public class RoamingWindowsTests
             var report = await restorer.RestoreAsync(ws, Build.Fast());
             Assert.True(report.AllPlaced); Assert.Empty(launcher.Launched);
             Assert.Equal(WindowShow.Normal, sys.Get(w.Handle)!.Show);
-            Assert.Equal(new PixelRect(0, 0, 960, 1040), sys.Get(w.Handle)!.NormalRect);
+            Assert.Equal(new PixelRect(-7, 0, 974, 1047), sys.Get(w.Handle)!.NormalRect); // visible frame fills the zone
             Assert.NotNull(clock.Timer); Assert.Contains(decisions, d => d.Decision == RoamingDecision.Watching);
             Assert.Equal(!userPinned, File.Exists(path)); Assert.Equal(userPinned ? 0 : 1, backend.PinCalls);
             foreach (int desktop in new[] { 1, 2, 0 })
             {
                 backend.Current = desktop; clock.Timer.Fire();
                 Assert.Equal(desktop == 2 ? WindowShow.Minimized : WindowShow.Normal, sys.Get(w.Handle)!.Show);
-                if (desktop != 2) Assert.Equal(desktop == 1 ? 960 : 0, sys.Get(w.Handle)!.NormalRect.X);
+                if (desktop != 2) Assert.Equal(desktop == 1 ? 953 : -7, sys.Get(w.Handle)!.NormalRect.X);
             }
             int count = sys.Placed.Count; clock.Timer.Fire(); Assert.Equal(count, sys.Placed.Count);
             Assert.Null(sys.Activated); Assert.Empty(sys.Fronted); Assert.Empty(backend.Gotos);
@@ -532,7 +682,7 @@ public class RoamingWindowsTests
         if (desktop < 2)
         {
             Assert.Equal(WindowShow.Normal, sys.Get(w.Handle)!.Show);
-            Assert.Equal(desktop * 960, sys.Get(w.Handle)!.NormalRect.X);
+            Assert.Equal(desktop * 960 - 7, sys.Get(w.Handle)!.NormalRect.X);
             Assert.Single(sys.Placed);
         }
         else Assert.Empty(sys.Placed);

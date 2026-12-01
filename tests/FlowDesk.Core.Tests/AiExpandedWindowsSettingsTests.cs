@@ -5,7 +5,7 @@ namespace FlowDesk.Core.Tests;
 
 public sealed class AiExpandedWindowsSettingsTests : IDisposable
 {
-    private readonly string folder = Path.Combine(@"D:\Workspace\_tmp\TASK-048", "expanded-" + Guid.NewGuid().ToString("N"));
+    private readonly string folder = Path.Combine(TestPaths.Root, "TASK-048", "expanded-" + Guid.NewGuid().ToString("N"));
     private static readonly AiActionCatalog Catalogue = new([], [], [], []);
     public static IEnumerable<object[]> Ids => AiWindowsSettings.All.Select(s => new object[] { s.Id });
     private static string Valid(AiSettingDefinition s) => s.Choices is not null ? JsonSerializer.Serialize(s.Choices[^1]) :
@@ -152,6 +152,20 @@ public sealed class AiExpandedWindowsSettingsTests : IDisposable
         var backend = new WindowsAiSettingsBackend(os); var tx = Transaction(backend);
         var ex = Assert.Throws<AiSettingRefusedException>(() => tx.Prepare([Parse("background_colour", "\"red\"").Action!]));
         Assert.Contains("slideshow", ex.Message); Assert.False(tx.HasUndo); Assert.Empty(os.Calls);
+    }
+
+    [Fact]
+    public void Solid_colour_wallpaper_journals_as_restored_without_a_wallpaper_path()
+    {
+        var os = new FakePlatform { Wallpaper = new(0x102030, 4, true, false, [new("monitor-1", ""), new("monitor-2", "")]) };
+        var backend = new WindowsAiSettingsBackend(os); var tx = Transaction(backend);
+        var before = backend.Capture("background_colour");
+        Assert.True(before.Wallpaper!.SolidColour); Assert.False(before.Wallpaper.Enabled);
+        tx.Apply(tx.Prepare([Parse("background_colour", "\"blue\"").Action!]));
+        tx.Undo();
+        Assert.False(tx.HasUndo);
+        Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(backend.Capture("background_colour")));
+        Assert.All(os.Wallpaper.Monitors, m => Assert.Equal("", m.Path));
     }
 
     [Fact]

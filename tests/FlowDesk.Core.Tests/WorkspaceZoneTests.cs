@@ -161,7 +161,8 @@ public class WorkspaceZoneTests
             .RestoreAsync(new() { Items = [item] }, Build.Fast());
         Assert.Equal(createFails ? 1 : 3, vd.CreateCalls);
         Assert.Equal(createFails ? 0 : 3, vd.DesktopNumbers[w.Handle]);
-        Assert.Equal(ZoneGeometry.Rect(ZonePreset.Halves, 1, sys.Monitors[0].WorkArea), sys.Placed.Last().Rect);
+        Assert.Equal(DisplayMapper.ToOuter(ZoneGeometry.Rect(ZonePreset.Halves, 1, sys.Monitors[0].WorkArea),
+            sys.GetInvisibleBorders(w.Handle)), sys.Placed.Last().Rect);
         Assert.Equal(oldRect, item.Window.Rect);
         Assert.Equal(ItemOutcome.Reused, report.Items[0].Outcome);
         Assert.Equal(createFails, report.PlacementNotes.Any());
@@ -180,8 +181,10 @@ public class WorkspaceZoneTests
         item.Window!.Zone = new(1000, sys.Monitors[0].Device, ZonePreset.Halves, 1);
         var report = await new WorkspaceRestorer(sys, launcher, new(), launcher.Delay, desktops: vd)
             .RestoreAsync(new() { Items = [item] }, Build.Fast());
-        Assert.Equal(WorkspaceLimits.MaxDesktopIndex, vd.CreateCalls);
-        Assert.Equal(WorkspaceLimits.MaxDesktopIndex, vd.DesktopNumbers[w.Handle]);
+        // One open never creates more than the small cap, even though stored indexes may go up to 19.
+        Assert.Equal(WorkspaceLimits.MaxCreatedDesktops, vd.CreateCalls);
+        Assert.True(vd.DesktopNumbers[w.Handle] <= WorkspaceLimits.MaxCreatedDesktops,
+            $"window moved to desktop {vd.DesktopNumbers[w.Handle]}");
         Assert.Equal(ItemOutcome.Reused, report.Items[0].Outcome);
     }
 

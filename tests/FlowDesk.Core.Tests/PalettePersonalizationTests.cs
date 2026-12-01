@@ -11,7 +11,7 @@ public sealed class PalettePersonalizationTests
     private static PaletteUsageStore Usage() => new("not-written.json");
     private static string StorePath(string name)
     {
-        string folder = Path.Combine(@"D:\Workspace\_tmp\opencode\flowdesk-036a-tests", name + "-" + Guid.NewGuid().ToString("N")[..8]);
+        string folder = Path.Combine(TestPaths.Root, "opencode", "flowdesk-036a-tests", name + "-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(folder);
         return Path.Combine(folder, "palette-personalization.json");
     }

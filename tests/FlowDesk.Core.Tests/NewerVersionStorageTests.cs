@@ -4,7 +4,7 @@ namespace FlowDesk.Core.Tests;
 
 public sealed class NewerVersionStorageTests : IDisposable
 {
-    private readonly string folder = Path.Combine(@"D:\Workspace\_tmp\ds-fix-platform", "newer-" + Guid.NewGuid().ToString("N"));
+    private readonly string folder = Path.Combine(TestPaths.Root, "ds-fix-platform", "newer-" + Guid.NewGuid().ToString("N"));
     public NewerVersionStorageTests() => Directory.CreateDirectory(folder);
     public void Dispose() { try { Directory.Delete(folder, true); } catch (IOException) { } }
 

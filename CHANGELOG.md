@@ -4,6 +4,19 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-11-30
+
+### Fixed
+- Discord, Slack and other self-updating apps are recognized as the same app whether you added them from the app picker or saved them from an open window, so **One window across desktops** and window reuse work for both. Workspaces saved by 1.4.0 are updated when they load.
+- The **Arguments** field of a self-updating app shows only the app's own arguments, and they reach the app correctly, including paths with spaces, quotes or a trailing backslash.
+- Editing the workspace that is open now updates **One window across desktops** at once: new zones apply on the next desktop switch, and turning it on or off takes effect without reopening the workspace.
+- A shared window that resizes itself after it starts is placed in its zone once more.
+- Windows placed in a zone now fill it exactly, also when they start minimized, with no gap at the edges.
+- **Undo** of an AI wallpaper change works after a solid-colour background.
+- In pickers that allow several apps, pressing Down in the search box no longer clears the apps you already chose.
+- Workspaces keep zones on desktops up to 20; one open still creates at most 8 new desktops.
+
+
 ## [1.4.0] - 2026-11-30
 
 ### New
@@ -130,6 +143,7 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 - If an unreadable data/settings file cannot be safely set aside, saving is disabled for that run with a warning rather than overwriting it.
 - Imported workspace items with network/UNC or reparse-point paths are skipped with a warning.
 
+[1.4.1]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.4.1
 [1.4.0]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.4.0
 [1.3.1]: https://github.com/kiraa000/FlowDesk/releases/tag/v1.3.1
 [1.3.0]: https://github.com/kiraa000/FlowDesk-legacy/releases/tag/v1.3.0

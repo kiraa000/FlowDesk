@@ -109,6 +109,9 @@ public sealed class WindowsAiSettingsBackend(IWindowsAiSettingsPlatform? platfor
         {
             var wallpaper = os.GetWallpaper(); ValidateWallpaper(wallpaper);
             if (wallpaper.Slideshow) throw new AiSettingRefusedException("A slideshow is active. Choose a picture or solid colour in Windows Settings first.");
+            // A solid-colour background has no picture to enable. Record it as disabled so Undo can
+            // reproduce it with Enable(false) and re-capture it as an exact match instead of retrying forever.
+            if (wallpaper.SolidColour) wallpaper = wallpaper with { Enabled = false };
             return new(wallpaper.Colour, Wallpaper: wallpaper);
         }
         var slots = Slots(id);

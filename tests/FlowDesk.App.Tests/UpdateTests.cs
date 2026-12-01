@@ -23,7 +23,7 @@ public sealed class UpdateTests
     private const string Tag = "v1.2.1";
     private const string SetupFile = "FlowDesk-1.2.1-win-x64-setup.exe";
     private const string SumsFile = "SHA256SUMS.txt";
-    private const string ScratchRoot = @"D:\Workspace\_tmp\opencode\task034-tests";
+    private static readonly string ScratchRoot = Path.Combine(TestPaths.Root, "opencode", "task034-tests");
     private static readonly DateTimeOffset Now = new(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
     private static readonly byte[] InstallerBytes = Encoding.UTF8.GetBytes("fake installer payload, never executed");
 
