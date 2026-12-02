@@ -363,7 +363,7 @@ public sealed partial class MainWindow : Window
             {
                 AppPage.Details => typeof(WorkspaceDetailsPage), AppPage.Capture => typeof(SaveOpenWindowsPage),
                 AppPage.Settings => typeof(SettingsPage),
-                AppPage.Advanced => typeof(AdvancedPage),
+                AppPage.Advanced => typeof(AdvancedPage), AppPage.FlowPlus => typeof(FlowPlusPage),
                 AppPage.Focus => typeof(FocusPage), AppPage.Calm => typeof(CalmPage), AppPage.Hotkeys => typeof(HotkeysPage), _ => typeof(WorkspacesPage)
             };
             if (PageFrame.CurrentSourcePageType != type) PageFrame.Navigate(type);

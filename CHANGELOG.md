@@ -4,6 +4,11 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.8] - 2026-12-01
+
+### New
+- **FlowPlus preview.** A new **FlowPlus** page shows a planned paid plan: cloud sync of workspaces and settings, palette AI without your own key, 30 days of workspace history, team sharing and early updates. It is a preview only: nothing is for sale, and the page has no accounts, payments or sign-in. **Preview FlowPlus** shows the member view with sample numbers until FlowDesk restarts. Everything FlowDesk does today stays free.
+
 ## [1.4.7] - 2026-12-01
 
 ### Fixed

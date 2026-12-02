@@ -86,6 +86,10 @@
                     Visibility="{Binding IsAdvancedVisible, Converter={StaticResource BoolVisibility}}">
                     <NavigationViewItem.Icon><FontIcon Glyph="&#xE90F;" FontFamily="Segoe Fluent Icons" /></NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Content="FlowPlus" Tag="FlowPlus"
+                    ToolTipService.ToolTip="FlowPlus preview: a planned paid plan (demo, nothing for sale)">
+                    <NavigationViewItem.Icon><FontIcon Glyph="&#xE734;" FontFamily="Segoe Fluent Icons" /></NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
             <Grid x:Name="NavigationContent" Background="{ThemeResource LayerFillColorDefaultBrush}">
                 <Grid.RowDefinitions>

@@ -394,7 +394,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         var state = new PaletteActionState(vm.IsBusy, vm.Focus.IsRunning, vm.Focus.CanStart, services.Settings.WindowShortcutsEnabled, hasTarget);
         void Add(string id, string title, Func<Task> run, string glyph = "\uE8A7", string hint = "Run") =>
             list.Add(new("action:" + id, title, "FlowDesk action", CommandKind.Action, glyph, run, ActionHint: hint));
-        foreach (var page in new[] { AppPage.Workspaces, AppPage.Focus, AppPage.Calm, AppPage.Hotkeys, AppPage.Advanced, AppPage.Settings })
+        foreach (var page in new[] { AppPage.Workspaces, AppPage.Focus, AppPage.Calm, AppPage.Hotkeys, AppPage.Advanced, AppPage.FlowPlus, AppPage.Settings })
         {
             if (page == AppPage.Hotkeys && !vm.IsHotkeysVisible) continue;
             if (page == AppPage.Advanced && !vm.IsAdvancedVisible) continue;

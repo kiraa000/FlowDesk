@@ -1,0 +1,192 @@
+<Page
+    x:Class="FlowDesk.App.Views.FlowPlusPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:vm="using:FlowDesk.App.ViewModels"
+    xmlns:views="using:FlowDesk.App.Views">
+    <!-- FlowPlus is a monetization DEMO: no accounts, payments, servers or saved state. -->
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled" IsTabStop="False">
+        <views:PageScrollPanel>
+        <StackPanel Margin="32,24" MaxWidth="1000" Spacing="24">
+            <StackPanel Spacing="4">
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="FlowPlus" Style="{StaticResource TitleTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <Border x:Name="PreviewTag" VerticalAlignment="Center" Margin="0,4,0,0" Padding="8,2"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                            CornerRadius="{ThemeResource ControlCornerRadius}">
+                        <TextBlock Text="Preview" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </Border>
+                </StackPanel>
+                <TextBlock Text="A planned paid plan for people who use FlowDesk on more than one PC or with a team."
+                           Style="{StaticResource BodyTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <InfoBar x:Name="DemoNotice" AutomationProperties.AutomationId="FlowPlusDemoNotice"
+                     IsOpen="True" IsClosable="False" Severity="Informational"
+                     Title="Preview only"
+                     Message="FlowPlus is not for sale yet. Nothing on this page charges you, signs you in or sends data." />
+
+            <!-- Plan card: the one place with the primary action. -->
+            <Border Padding="24"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="{ThemeResource OverlayCornerRadius}">
+                <Grid ColumnSpacing="24" RowSpacing="16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="Your plan" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Text="{Binding PlanName}" Style="{StaticResource SubtitleTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   AutomationProperties.LiveSetting="Polite" />
+                        <TextBlock Text="{Binding PlanStatus}" Style="{StaticResource BodyTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+
+                    <!-- Free view: planned price + preview button. -->
+                    <StackPanel Grid.Column="1" Spacing="8" MinWidth="240" HorizontalAlignment="Right"
+                                Visibility="{Binding IsFreeView, Converter={StaticResource BoolVisibility}}">
+                        <RadioButtons x:Name="BillingChoice" MaxColumns="2"
+                                      SelectedIndex="{Binding BillingIndex, Mode=TwoWay}"
+                                      AutomationProperties.Name="Billing period">
+                            <RadioButton Content="Monthly" />
+                            <RadioButton Content="Yearly" />
+                        </RadioButtons>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock Text="{Binding PriceText}" Style="{StaticResource SubtitleTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            <TextBlock Text="{Binding PeriodText}" Style="{StaticResource BodyTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       VerticalAlignment="Bottom" Margin="0,0,0,3" />
+                        </StackPanel>
+                        <TextBlock Text="{Binding BillingNote}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
+                                   MaxWidth="280" HorizontalAlignment="Left" />
+                        <Button x:Name="StartPreviewButton" Content="Preview FlowPlus" Margin="0,4,0,0"
+                                Style="{StaticResource AccentButtonStyle}" MinWidth="160"
+                                Command="{Binding StartPreviewCommand}"
+                                ToolTipService.ToolTip="Shows what FlowPlus would look like. Nothing is bought or saved."
+                                AutomationProperties.HelpText="Shows what FlowPlus would look like. Nothing is bought or saved." />
+                    </StackPanel>
+
+                    <!-- Member preview: leave it again. -->
+                    <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center"
+                                Visibility="{Binding IsMemberPreview, Converter={StaticResource BoolVisibility}}">
+                        <Button x:Name="EndPreviewButton" Content="Back to Free" MinWidth="160"
+                                Command="{Binding EndPreviewCommand}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Member preview: what a FlowPlus member would see. Sample data only. -->
+            <StackPanel Spacing="4" Visibility="{Binding IsMemberPreview, Converter={StaticResource BoolVisibility}}">
+                <TextBlock Text="Your FlowPlus" Style="{StaticResource BodyStrongTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" Margin="0,0,0,4" />
+                <controls:SettingsCard Header="Cloud sync" Description="{Binding SyncDetailText}" IsTabStop="False">
+                    <controls:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE753;" /></controls:SettingsCard.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xE73E;" FontSize="14" VerticalAlignment="Center"
+                                  Foreground="{ThemeResource SystemFillColorSuccessBrush}" />
+                        <TextBlock Text="{Binding SyncStatusText}" VerticalAlignment="Center"
+                                   Style="{StaticResource BodyTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </controls:SettingsCard>
+                <controls:SettingsCard Header="FlowDesk AI" Description="Palette AI works without your own key." IsTabStop="False">
+                    <controls:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE99A;" /></controls:SettingsCard.HeaderIcon>
+                    <StackPanel Spacing="6" Width="220">
+                        <ProgressBar Value="{Binding AiUsagePercent}" Maximum="100"
+                                     AutomationProperties.Name="{Binding AiUsageText}" />
+                        <TextBlock Text="{Binding AiUsageText}" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
+                </controls:SettingsCard>
+                <controls:SettingsCard Header="Workspace history" Description="Restore any workspace from the last 30 days." IsTabStop="False">
+                    <controls:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE81C;" /></controls:SettingsCard.HeaderIcon>
+                    <TextBlock Text="{Binding HistoryStatusText}" Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </controls:SettingsCard>
+            </StackPanel>
+
+            <!-- Comparison: shared columns so Free / FlowPlus values line up with the header. -->
+            <StackPanel Spacing="4">
+                <Grid Padding="16,0" ColumnSpacing="16" Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="20" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="128" />
+                        <ColumnDefinition Width="128" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Grid.ColumnSpan="2" Text="What FlowPlus adds"
+                               Style="{StaticResource BodyStrongTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                    <TextBlock Grid.Column="2" Text="Free" VerticalAlignment="Bottom"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Grid.Column="3" Text="FlowPlus" VerticalAlignment="Bottom"
+                               Style="{StaticResource CaptionTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+                <ItemsControl x:Name="FeatureList" IsTabStop="False" ItemsSource="{Binding Features}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><StackPanel Spacing="4" /></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:FlowPlusFeature">
+                            <Grid Padding="16" ColumnSpacing="16" MinHeight="68"
+                                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                  CornerRadius="{ThemeResource ControlCornerRadius}"
+                                  AutomationProperties.Name="{x:Bind AutomationName}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="128" />
+                                    <ColumnDefinition Width="128" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Glyph="{x:Bind Glyph}" FontSize="16" VerticalAlignment="Center"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                                    <TextBlock Text="{x:Bind Description}" Style="{StaticResource CaptionTextBlockStyle}"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="2" Text="{x:Bind Free}" VerticalAlignment="Center"
+                                           Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Column="3" Text="{x:Bind Plus}" VerticalAlignment="Center"
+                                           Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <Expander x:Name="HowItWorks" Header="How the preview works"
+                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Left">
+                <StackPanel Spacing="8">
+                    <TextBlock Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="Preview FlowPlus only changes this page so you can see the member view. It uses sample numbers and is gone when FlowDesk restarts." />
+                    <TextBlock Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="There are no accounts, no payments and no FlowDesk servers yet. Prices are plans and can change." />
+                    <TextBlock Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="The free version keeps every feature it has today. Palette AI keeps working with your own key in Settings." />
+                </StackPanel>
+            </Expander>
+        </StackPanel>
+        </views:PageScrollPanel>
+    </ScrollViewer>
+</Page>

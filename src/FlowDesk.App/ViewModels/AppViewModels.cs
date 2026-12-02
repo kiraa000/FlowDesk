@@ -12,7 +12,7 @@ using FlowDesk.Core.Hotkeys;
 
 namespace FlowDesk.App.ViewModels;
 
-public enum AppPage { Workspaces, Details, Capture, Settings, Focus, Hotkeys, Calm, Advanced }
+public enum AppPage { Workspaces, Details, Capture, Settings, Focus, Hotkeys, Calm, Advanced, FlowPlus }
 public enum StatusKind { Information, Success, Warning, Error }
 
 public partial class AppViewModels : ObservableObject
@@ -29,6 +29,8 @@ public partial class AppViewModels : ObservableObject
     public HotkeysViewModel Hotkeys { get; }
     public CalmViewModel Calm { get; }
     public AdvancedViewModel Advanced { get; }
+    /// <summary>FlowPlus monetization demo; in-memory only, never saved.</summary>
+    public FlowPlusViewModel FlowPlus { get; } = new();
     private IReadOnlyDictionary<AppPage, bool> OptionalPages => new Dictionary<AppPage, bool> { [AppPage.Hotkeys] = Services.Settings.WindowShortcutsEnabled, [AppPage.Advanced] = Services.Settings.AdvancedModeEnabled };
     public bool IsAdvancedVisible => OptionalNavigation.Visible(AppPage.Advanced, OptionalPages);
     internal bool FocusAdvancedSettingRequested { get; set; }
