@@ -50,7 +50,9 @@ internal sealed partial class NativeAiSettingsPlatform : IWindowsAiSettingsPlatf
         // Bounded broadcast; a hung third-party window must not hang Apply or Undo.
         SendMessageTimeout(0xffff, 0x1a, 0, section, 2, 250, out _);
     }
-    public void ReloadCursors() => WriteSpi(0x57, 0, 0);
+    // SPI_SETCURSORS reloads the scheme but returns FALSE with no error code on current Windows 11
+    // builds. Treating that as a failure rolled back every pointer change and made its Undo retry forever.
+    public void ReloadCursors() => _ = SetSpi(0x57, 0, 0, 3);
     public void RefreshExplorer()
     {
         SHChangeNotify(0x08000000, 0, 0, 0); // SHCNE_ASSOCCHANGED | SHCNF_IDLIST

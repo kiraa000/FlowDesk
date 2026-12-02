@@ -122,25 +122,53 @@ public sealed class AiWindowsSettingsTests : IDisposable
     }
 
     [Fact]
-    public void PendingUndoIsNeverOverwritten()
+    public void LaterPlanJoinsTheSavedBatchAndUndoRestoresTheFirstState()
     {
         var backend = new Fake(); var tx = new AiSettingsTransaction(backend, Journal);
         tx.Apply(tx.Prepare([Parse("pointer_speed", "14").Action!]));
-        string saved = File.ReadAllText(Journal);
-        Assert.Throws<InvalidOperationException>(() => tx.Apply(tx.Prepare([Parse("keyboard_rate", "10").Action!])));
-        Assert.Equal(saved, File.ReadAllText(Journal));
-        tx.Undo(); Assert.Equal(1, backend.Read("pointer_speed"));
+        tx.Apply(tx.Prepare([Parse("pointer_speed", "18").Action!, Parse("keyboard_rate", "10").Action!]));
+        Assert.Equal(18, backend.Read("pointer_speed")); Assert.Equal(10, backend.Read("keyboard_rate"));
+        var saved = JsonSerializer.Deserialize<AiSettingChange[]>(File.ReadAllText(Journal))!;
+        Assert.Equal(1, saved.Single(c => c.Id == "pointer_speed").Before); // first snapshot kept
+        new AiSettingsTransaction(backend, Journal).Undo();
+        Assert.Equal(1, backend.Read("pointer_speed")); Assert.Equal(0, backend.Read("keyboard_rate")); Assert.False(tx.HasUndo);
     }
 
     [Fact]
-    public void FailureRollsBackAndKeepsRecoverableJournal()
+    public void FailedLaterPlanPutsTheEarlierBatchBack()
+    {
+        var backend = new Fake(); var tx = new AiSettingsTransaction(backend, Journal);
+        tx.Apply(tx.Prepare([Parse("pointer_speed", "14").Action!]));
+        string earlier = File.ReadAllText(Journal);
+        backend.FailId = "keyboard_rate";
+        Assert.Throws<InvalidOperationException>(() => tx.Apply(tx.Prepare([Parse("keyboard_rate", "10").Action!])));
+        Assert.Equal(earlier, File.ReadAllText(Journal));
+        backend.FailId = null; tx.Undo(); Assert.Equal(1, backend.Read("pointer_speed")); Assert.False(tx.HasUndo);
+    }
+
+    [Fact]
+    public void VerifiedRollbackLeavesNoJournalSoTheNextPlanCanRun()
     {
         var backend = new Fake { FailId = "keyboard_rate" }; var tx = new AiSettingsTransaction(backend, Journal);
         var changes = tx.Prepare([Parse("pointer_speed", "14").Action!, Parse("keyboard_rate", "10").Action!]);
         Assert.Throws<InvalidOperationException>(() => tx.Apply(changes));
-        Assert.Equal(1, backend.Read("pointer_speed")); Assert.True(tx.HasUndo);
+        Assert.Equal(1, backend.Read("pointer_speed")); Assert.False(tx.HasUndo);
+        backend.FailId = null;
+        tx.Apply(tx.Prepare([Parse("keyboard_rate", "10").Action!]));
+        Assert.Equal(10, backend.Read("keyboard_rate"));
+        tx.Undo(); Assert.Equal(0, backend.Read("keyboard_rate")); Assert.False(tx.HasUndo);
+    }
+
+    [Fact]
+    public void UnverifiedRollbackKeepsRecoverableJournal()
+    {
+        var backend = new Fake { FailId = "keyboard_rate" }; var tx = new AiSettingsTransaction(backend, Journal);
+        var changes = tx.Prepare([Parse("pointer_speed", "14").Action!, Parse("keyboard_rate", "10").Action!]);
+        backend.Locked = "pointer_speed"; // pointer_speed writes once, then refuses its restore
+        Assert.Throws<InvalidOperationException>(() => tx.Apply(changes));
+        Assert.Equal(14, backend.Read("pointer_speed")); Assert.True(tx.HasUndo);
         Assert.Throws<InvalidOperationException>(tx.Undo); Assert.True(tx.HasUndo);
-        backend.FailId = null; tx.Undo(); Assert.False(tx.HasUndo);
+        backend.Locked = null; tx.Undo(); Assert.False(tx.HasUndo); Assert.Equal(1, backend.Read("pointer_speed"));
     }
 
     [Fact]
@@ -180,12 +208,14 @@ public sealed class AiWindowsSettingsTests : IDisposable
         public Dictionary<string, int> Values { get; } = AiWindowsSettings.All.ToDictionary(s => s.Id, s => s.Min);
         public int Writes;
         public Action? BeforeWrite;
-        public string? FailId;
+        public string? FailId, Locked;
+        private readonly HashSet<string> written = [];
         public int Read(string id) => Values[id];
         public void Apply(string id, int value)
         {
             BeforeWrite?.Invoke();
             if (id == FailId) throw new InvalidOperationException("Fake failure");
+            if (id == Locked && !written.Add(id)) throw new InvalidOperationException("Fake locked");
             Writes++; Values[id] = value;
         }
     }

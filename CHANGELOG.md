@@ -4,6 +4,13 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.7] - 2026-12-01
+
+### Fixed
+- **AI settings changes apply again.** Asking the palette for a setting change (for example "change to light mode") showed a plan, but pressing Enter only said **Stopped** and asked you to undo first. A pointer size or style change could fail even though Windows had applied it, and its saved Undo could never finish, so every later change was refused. Pointer changes now apply, and **Undo AI settings changes** clears.
+- **You can make more than one AI settings change.** After one change applied, the next one (light mode, then dark mode) was refused until you used Undo. A new change now joins the saved Undo, and **Undo AI settings changes** still returns to your settings from before the first AI change.
+
+
 ## [1.4.6] - 2026-12-01
 
 ### Fixed

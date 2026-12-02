@@ -151,7 +151,7 @@ public sealed record AiWallpaperSnapshot(int Colour, int Position, bool Enabled,
 }
 public sealed class AiSettingRefusedException(string message) : InvalidOperationException(message);
 
-/// <summary>Write-ahead undo journal. Pending undo is never overwritten by a later plan. All I/O and
+/// <summary>Write-ahead undo journal. A later plan merges into it without losing first snapshots. All I/O and
 /// native calls are serialized, including recovery. A failed restore retains the journal for retry.</summary>
 public sealed class AiSettingsTransaction(IAiWindowsSettingsBackend backend, string journalPath)
 {
@@ -187,24 +187,26 @@ public sealed class AiSettingsTransaction(IAiWindowsSettingsBackend backend, str
             return changes.AsReadOnly();
         }
     }
+    /// <summary>A later plan joins the saved batch: settings already in it keep their first snapshot, so Undo
+    /// always returns to the state before the first AI change. Refusing later plans until Undo made the feature
+    /// usable only once (light mode, then dark mode was refused).</summary>
     public void Apply(IReadOnlyList<AiSettingChange> changes)
     {
         lock (gate)
         {
             if (changes.Count == 0) return;
             Validate(changes);
-            if (HasUndo) throw new InvalidOperationException("Undo the previous settings changes first.");
+            var pending = ReadJournal();
             foreach (var c in changes)
                 if (!Same(backend.Capture(c.Id), c.Snapshot ?? new(c.Before))) throw new InvalidOperationException("A setting changed since the preview. Create a new plan.");
-            byte[] journal = JsonSerializer.SerializeToUtf8Bytes(changes);
-            if (journal.Length > 131072) throw new InvalidOperationException("The settings snapshot is too large to restore safely.");
-            Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
-            using (var stream = new FileStream(journalPath + ".new", FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+            var combined = (pending ?? []).ToList();
+            foreach (var c in changes)
             {
-                stream.Write(journal);
-                stream.Flush(true);
+                int index = combined.FindIndex(p => p.Id == c.Id);
+                if (index < 0) combined.Add(c); else combined[index] = combined[index] with { After = c.After };
             }
-            File.Move(journalPath + ".new", journalPath, false);
+            Validate(combined);
+            WriteJournal(combined);
             try
             {
                 foreach (var c in changes)
@@ -215,32 +217,60 @@ public sealed class AiSettingsTransaction(IAiWindowsSettingsBackend backend, str
             }
             catch
             {
-                // Retain the journal even after a successful rollback: crash/retry remains explicit.
                 foreach (var c in changes.Reverse()) { try { backend.Restore(c.Id, c.Snapshot ?? new(c.Before)); } catch (Exception) { } }
+                // A verified rollback puts the journal back as it was before this plan (none, or the earlier
+                // batch). Otherwise keep the combined journal so Undo can still restore everything.
+                if (AllRestored(changes)) { if (pending is null) File.Delete(journalPath); else WriteJournal(pending); }
                 throw;
             }
+            // Settings that are now exactly as first saved (light, then dark again) have nothing left to undo.
+            var remaining = combined.Where(c => !AllRestored([c])).ToList();
+            if (remaining.Count == 0) File.Delete(journalPath);
+            else if (remaining.Count != combined.Count) WriteJournal(remaining);
         }
+    }
+    private List<AiSettingChange>? ReadJournal()
+    {
+        if (!File.Exists(journalPath)) return null;
+        if (new FileInfo(journalPath).Length > 131072) throw new InvalidOperationException("The undo file is invalid.");
+        var changes = JsonSerializer.Deserialize<AiSettingChange[]>(File.ReadAllText(journalPath)) ?? [];
+        Validate(changes);
+        return changes.ToList();
+    }
+    private void WriteJournal(IReadOnlyList<AiSettingChange> changes)
+    {
+        byte[] journal = JsonSerializer.SerializeToUtf8Bytes(changes);
+        if (journal.Length > 131072) throw new InvalidOperationException("The settings snapshot is too large to restore safely.");
+        Directory.CreateDirectory(Path.GetDirectoryName(journalPath)!);
+        using (var stream = new FileStream(journalPath + ".new", FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
+        {
+            stream.Write(journal);
+            stream.Flush(true);
+        }
+        File.Move(journalPath + ".new", journalPath, true);
+    }
+    private bool AllRestored(IEnumerable<AiSettingChange> changes)
+    {
+        try { return changes.All(c => Same(backend.Capture(c.Id), c.Snapshot ?? new(c.Before))); }
+        catch (Exception) { return false; }
     }
     public void Undo()
     {
         lock (gate)
         {
-            if (!File.Exists(journalPath)) return;
-            if (new FileInfo(journalPath).Length > 131072) throw new InvalidOperationException("The undo file is invalid.");
-            var changes = JsonSerializer.Deserialize<AiSettingChange[]>(File.ReadAllText(journalPath)) ?? [];
-            Validate(changes);
-            bool failed = false;
-            foreach (var c in changes.Reverse())
-                try { var state = c.Snapshot ?? new(c.Before); backend.Restore(c.Id, state); failed |= !Same(backend.Capture(c.Id), state); }
-                catch (Exception) { failed = true; }
-            if (failed) throw new InvalidOperationException("Some settings could not be restored. Try Undo again.");
+            if (ReadJournal() is not { } changes) return;
+            foreach (var c in Enumerable.Reverse(changes))
+                try { backend.Restore(c.Id, c.Snapshot ?? new(c.Before)); } catch (Exception) { }
+            // The verified state decides, not whether a write or refresh call reported an error: a setting that
+            // reads back exactly as saved is restored even if a signal was refused.
+            if (!AllRestored(changes)) throw new InvalidOperationException("Some settings could not be restored. Try Undo again.");
             File.Delete(journalPath);
         }
     }
     private static bool Same(AiSettingSnapshot a, AiSettingSnapshot b) => JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b);
     private void Validate(IReadOnlyList<AiSettingChange> changes)
     {
-        if (changes.Count is < 1 or > AiSafeActions.MaxActions * 2 || changes.Any(c => c is null) || changes.Select(c => c.Id).Distinct().Count() != changes.Count ||
+        if (changes.Count < 1 || changes.Count > AiWindowsSettings.All.Count || changes.Any(c => c is null) || changes.Select(c => c.Id).Distinct().Count() != changes.Count ||
             changes.Any(c => AiWindowsSettings.Find(c.Id) is not { } s || !s.AcceptsStored(c.After) || c.Before != (c.Snapshot?.Value ?? c.Before)))
             throw new InvalidOperationException("The undo file or settings plan is invalid.");
         foreach (var c in changes) backend.ValidateSnapshot(c.Id, c.Snapshot ?? new(c.Before));

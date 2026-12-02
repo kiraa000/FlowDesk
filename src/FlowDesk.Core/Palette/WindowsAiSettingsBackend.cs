@@ -169,13 +169,16 @@ public sealed class WindowsAiSettingsBackend(IWindowsAiSettingsPlatform? platfor
                 (m.Path.Length > 0 && (!Path.IsPathFullyQualified(m.Path) || m.Path.StartsWith(@"\\", StringComparison.Ordinal) || m.Path.Contains('\0')))))
             throw new InvalidOperationException("The wallpaper cannot be safely restored.");
     }
+    /// <summary>Best effort: the registry write is the change and is verified by reading it back. A refused
+    /// refresh signal must not turn a written value into a failed batch, a rollback, and an Undo that never clears.</summary>
     private void Notify(string id)
     {
-        if (id is "pointer_size" or "pointer_style") { os.ReloadCursors(); os.Broadcast("Accessibility"); }
-        else if (id is "file_extensions" or "hidden_files") { os.Broadcast("Policy"); os.RefreshExplorer(); }
-        else if (id == "taskbar_alignment") os.Broadcast("TraySettings");
-        else if (id == "cursor_blink_ms") os.Broadcast(@"Control Panel\Desktop");
-        else { os.Broadcast("ImmersiveColorSet"); os.Broadcast("WindowsThemeElement"); }
+        void Try(Action signal) { try { signal(); } catch (Exception) { } }
+        if (id is "pointer_size" or "pointer_style") { Try(os.ReloadCursors); Try(() => os.Broadcast("Accessibility")); }
+        else if (id is "file_extensions" or "hidden_files") { Try(() => os.Broadcast("Policy")); Try(os.RefreshExplorer); }
+        else if (id == "taskbar_alignment") Try(() => os.Broadcast("TraySettings"));
+        else if (id == "cursor_blink_ms") Try(() => os.Broadcast(@"Control Panel\Desktop"));
+        else { Try(() => os.Broadcast("ImmersiveColorSet")); Try(() => os.Broadcast("WindowsThemeElement")); }
     }
     internal static int SwapColour(int rgb) => ((rgb & 0xff) << 16) | (rgb & 0xff00) | ((rgb >> 16) & 0xff);
 }

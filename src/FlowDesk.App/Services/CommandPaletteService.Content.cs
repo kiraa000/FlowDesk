@@ -415,7 +415,7 @@ internal sealed partial class CommandPaletteService
                 if (window.IsContentPreview(version))
                 {
                     window.UpdateContentPreview(version, new("Settings changed", summary.Text,
-                        safePlanBody + "\n\nUndo restores all settings in this batch. It is also available in the palette after a restart." +
+                        safePlanBody + "\n\nUndo restores the settings from before your AI settings changes. It is also available in the palette after a restart." +
                             (guidance.Length == 0 ? "" : "\n\n" + guidance),
                         "Enter · Undo   Esc · Close", UndoAiSettingsAsync, KeepVisibleOnDeactivation: hasGuides));
                 }

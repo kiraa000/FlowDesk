@@ -198,7 +198,7 @@ public sealed class AiExpandedWindowsSettingsTests : IDisposable
     }
 
     [Fact]
-    public void PartialMultiValueWriteRollsBackEveryRawValueAndKeepsJournal()
+    public void PartialMultiValueWriteRollsBackEveryRawValueAndLeavesNothingToUndo()
     {
         var os = new FakePlatform(); var backend = new WindowsAiSettingsBackend(os); var tx = Transaction(backend);
         os.Registry[(WindowsAiSettingsBackend.Dwm, "AccentColor")] = new(true, 4, unchecked((int)0xff224466));
@@ -207,7 +207,76 @@ public sealed class AiExpandedWindowsSettingsTests : IDisposable
         os.FailRegistryWrite = 3;
         Assert.Throws<InvalidOperationException>(() => tx.Apply(changes));
         Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(backend.Capture("accent_colour")));
-        Assert.True(tx.HasUndo); tx.Undo(); Assert.False(tx.HasUndo);
+        Assert.False(tx.HasUndo);
+    }
+
+    // 1.4.6 bug: SPI_SETCURSORS returns FALSE on Windows 11 although it reloads the cursors. That made a pointer
+    // size change roll back, kept its journal, made Undo fail forever, and so blocked every later plan (theme too).
+    [Fact]
+    public void Refused_cursor_reload_still_applies_pointer_size_and_undo_clears()
+    {
+        var os = new FakePlatform { RefuseCursorReload = true }; var backend = new WindowsAiSettingsBackend(os);
+        var tx = Transaction(backend); var before = backend.Capture("pointer_size");
+        tx.Apply(tx.Prepare([Parse("pointer_size", "3").Action!]));
+        Assert.Equal(3, backend.Read("pointer_size")); Assert.True(tx.HasUndo);
+        Transaction(new WindowsAiSettingsBackend(os)).Undo();
+        Assert.False(tx.HasUndo);
+        Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(backend.Capture("pointer_size")));
+    }
+
+    [Fact]
+    public void Journal_left_by_146_no_longer_blocks_light_mode_and_undo_restores_dark()
+    {
+        var os = ThemedPlatform();
+        Directory.CreateDirectory(folder);
+        // The rolled-back pointer batch exactly as 1.4.6 left it; Windows already matches its snapshot.
+        File.WriteAllText(Path.Combine(folder, "undo.json"), "[{\"Id\":\"pointer_size\",\"Before\":1,\"After\":3,\"Snapshot\":{\"Value\":1," +
+            "\"Registry\":[{\"Exists\":true,\"Kind\":4,\"Number\":48,\"Text\":null},{\"Exists\":true,\"Kind\":4,\"Number\":1,\"Text\":null}]," +
+            "\"Mouse\":null,\"Wallpaper\":null,\"Native\":null}}]");
+        var backend = new WindowsAiSettingsBackend(os); var tx = Transaction(backend);
+        var changes = tx.Prepare([Theme("light")]);
+        Assert.Equal(["app_theme", "windows_theme"], changes.Select(c => c.Id));
+        tx.Apply(changes);
+        Assert.Equal(1, backend.Read("app_theme")); Assert.Equal(1, backend.Read("windows_theme"));
+        // The pointer entry had nothing left to undo, so only the theme stays saved.
+        Assert.DoesNotContain("pointer_size", File.ReadAllText(Path.Combine(folder, "undo.json")));
+        tx.Undo();
+        Assert.Equal(0, backend.Read("app_theme")); Assert.Equal(0, backend.Read("windows_theme")); Assert.False(tx.HasUndo);
+    }
+
+    // The second half of the 1.4.6 report: after light mode applied, "change to dark mode" was refused until Undo.
+    [Fact]
+    public void Light_then_dark_both_apply_and_leave_nothing_to_undo()
+    {
+        var os = ThemedPlatform(); var backend = new WindowsAiSettingsBackend(os); var tx = Transaction(backend);
+        tx.Apply(tx.Prepare([Theme("light")]));
+        Assert.True(tx.HasUndo);
+        tx.Apply(tx.Prepare([Theme("dark")]));
+        Assert.Equal(0, backend.Read("app_theme")); Assert.Equal(0, backend.Read("windows_theme"));
+        Assert.False(tx.HasUndo);
+    }
+
+    [Fact]
+    public void Light_then_pointer_size_undo_restores_both()
+    {
+        var os = ThemedPlatform(); var backend = new WindowsAiSettingsBackend(os); var tx = Transaction(backend);
+        tx.Apply(tx.Prepare([Theme("light")]));
+        tx.Apply(tx.Prepare([Parse("pointer_size", "3").Action!]));
+        Assert.Equal(3, backend.Read("pointer_size")); Assert.Equal(1, backend.Read("app_theme"));
+        Transaction(new WindowsAiSettingsBackend(os)).Undo();
+        Assert.Equal(1, backend.Read("pointer_size")); Assert.Equal(0, backend.Read("app_theme"));
+        Assert.Equal(0, backend.Read("windows_theme")); Assert.False(tx.HasUndo);
+    }
+
+    private static AiSafeAction Theme(string value) => AiSafeActions.Validate("theme", value, null, Catalogue).Action!;
+    private static FakePlatform ThemedPlatform()
+    {
+        var os = new FakePlatform { RefuseCursorReload = true };
+        os.Registry[(WindowsAiSettingsBackend.Cursors, "CursorBaseSize")] = new(true, 4, 48);
+        os.Registry[(WindowsAiSettingsBackend.Accessibility, "CursorSize")] = new(true, 4, 1);
+        os.Registry[(WindowsAiSettingsBackend.Personalize, "AppsUseLightTheme")] = new(true, 4, 0);
+        os.Registry[(WindowsAiSettingsBackend.Personalize, "SystemUsesLightTheme")] = new(true, 4, 0);
+        return os;
     }
 
     [Fact]
@@ -245,7 +314,12 @@ public sealed class AiExpandedWindowsSettingsTests : IDisposable
             if (value.Exists) Registry[(key, name)] = value; else Registry.Remove((key, name)); Calls.Add("registry");
         }
         public void Broadcast(string section) => Calls.Add("notify:" + section);
-        public void ReloadCursors() => Calls.Add("reload-cursors");
+        public bool RefuseCursorReload;
+        public void ReloadCursors()
+        {
+            Calls.Add("reload-cursors");
+            if (RefuseCursorReload) throw new System.ComponentModel.Win32Exception(0);
+        }
         public void RefreshExplorer() => Calls.Add("refresh-explorer");
         public int GetTaskbarState() => Taskbar;
         public void SetTaskbarState(int state) { Taskbar = state; Calls.Add("taskbar:state"); }
