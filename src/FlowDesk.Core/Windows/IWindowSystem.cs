@@ -25,6 +25,13 @@ public sealed record WindowInfo
     public bool? IsOnCurrentDesktop { get; init; }
     /// <summary>DWM cloak flags; -1 means unavailable. Unknown is not proof of an uncloaked window.</summary>
     public int CloakReason { get; init; }
+    /// <summary>
+    /// The HWND is alive but not visible: a tray app (Discord, Slack, ...) closed its window with X and keeps
+    /// running. Only <see cref="IWindowSystem.Get"/> returns such windows; the app window lists never do.
+    /// </summary>
+    public bool IsHidden { get; init; }
+    /// <summary>A minimized window that goes back to maximized when restored (WPF_RESTORETOMAXIMIZED).</summary>
+    public bool RestoresMaximized { get; init; }
 
     public string AppKey => AppKeys.For(ExePath, Aumid);
     public string ExeName => AppKeys.ExeName(ExePath);
@@ -74,5 +81,10 @@ public interface IWindowSystem
     /// captioned, unowned top-level window of a process named <paramref name="exeName"/>. True when one was shown.
     /// </summary>
     bool ShowHiddenAppWindow(string exeName) => false;
+    /// <summary>
+    /// Shows this hidden window without activating it (a bound tray app window that the user closed with X).
+    /// True when it is visible afterwards. Placement alone (SetWindowPos) never shows a hidden window.
+    /// </summary>
+    bool ShowNoActivate(long handle) => false;
     int OwnProcessId { get; }
 }

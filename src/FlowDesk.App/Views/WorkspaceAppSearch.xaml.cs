@@ -81,7 +81,7 @@ public sealed partial class WorkspaceAppSearch : UserControl
     private void ResultContainerChanged(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         if (args.InRecycleQueue || args.Item is not AppSearchEntry entry) return;
-        AutomationProperties.SetName(args.ItemContainer, entry.IsOpen ? entry.Name + ", Open now" : entry.Name);
+        AutomationProperties.SetName(args.ItemContainer, entry.IsOpen ? entry.Name + ", " + entry.Detail : entry.Name);
     }
 
     private void SearchKeyDown(object sender, KeyRoutedEventArgs e)

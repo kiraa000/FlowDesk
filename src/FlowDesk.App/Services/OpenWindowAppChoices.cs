@@ -12,15 +12,17 @@ namespace FlowDesk.App.Services;
 /// </summary>
 internal static class OpenWindowAppChoices
 {
-    public static IReadOnlyList<AppChoice> Read(WorkspaceCapture capture)
+    /// <param name="includeFolders">File Explorer windows as folder items: only where a workspace item is the result.</param>
+    public static IReadOnlyList<AppChoice> Read(WorkspaceCapture capture, bool includeFolders = false)
     {
         var candidates = capture.CaptureOpenWindows();
         int? currentDesktop = DesktopLabels.CurrentDesktopIndex(candidates.Select(c => c.Window));
-        return candidates.Where(c => c.Problem is null && c.Item.App is not null).Select(c =>
+        return candidates.Where(c => OpenWindowChoices.Offerable(c, includeFolders)).Select(c =>
         {
-            var item = c.Item.Clone(); item.App = ShellLauncher.StableApp(item.App!);
+            var item = c.Item.Clone();
+            if (item.App is not null) item.App = ShellLauncher.StableApp(item.App!);
             return new AppChoice("window:" + c.Window.Handle, item, c.Window.ExePath,
-                DesktopLabels.Prefix(c.Window, c.Window.Title, currentDesktop));
+                DesktopLabels.Prefix(c.Window, c.Window.Title, currentDesktop), OpenWindowChoices.OtherDesktop(c.Window));
         }).OrderBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 }

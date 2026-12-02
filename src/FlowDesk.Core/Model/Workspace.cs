@@ -79,6 +79,8 @@ public sealed class SavedWindow
     /// <summary>Monitor bounds and work area at save time, to detect a changed display setup.</summary>
     public PixelRect MonitorBounds { get; set; }
     public PixelRect MonitorWorkArea { get; set; }
+    /// <summary>Monitor DPI at save time (96 = 100%). 0 = unknown (files written before this existed).</summary>
+    public int MonitorDpi { get; set; }
     /// <summary>Window title at save time; helps tell apart several windows of one app.</summary>
     public string Title { get; set; } = "";
     public string ClassName { get; set; } = "";

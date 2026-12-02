@@ -19,6 +19,20 @@ public sealed class AppSettingsTests
     }
 
     [Fact]
+    public void AskAboutNewWindowsIsOptInPerWorkspace()
+    {
+        var settings = AppSettings.FromJson("""{"AutosaveOff":[],"AlwaysAddNewWindows":[]}""");
+        Assert.NotNull(settings.AskNewWindows);
+        Assert.False(settings.AsksAboutNewWindows("a"));
+
+        settings.SetAskNewWindows("a", true);
+        Assert.True(settings.AsksAboutNewWindows("a"));
+        Assert.False(settings.AsksAboutNewWindows("b"));
+        settings.SetAskNewWindows("a", false);
+        Assert.Empty(settings.AskNewWindows);
+    }
+
+    [Fact]
     public void AutosaveAndAlwaysAddArePerWorkspace()
     {
         var settings = new AppSettings();

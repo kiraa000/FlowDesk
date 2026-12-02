@@ -12,7 +12,8 @@ public interface IInstalledAppSource
     IReadOnlyList<AppShortcut> Read();
 }
 
-public sealed record AppChoice(string Id, WorkspaceItem Item, string IconPath = "", string Detail = "")
+/// <param name="OpenOnDesktop">For an open window on ANOTHER virtual desktop: "Desktop 3" (null = current or unknown).</param>
+public sealed record AppChoice(string Id, WorkspaceItem Item, string IconPath = "", string Detail = "", string? OpenOnDesktop = null)
 {
     public string Name => Item.Name;
     public bool HasDetail => !string.IsNullOrEmpty(Detail);

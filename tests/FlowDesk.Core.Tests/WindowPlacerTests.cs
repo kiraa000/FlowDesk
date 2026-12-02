@@ -52,6 +52,33 @@ public class WindowPlacerTests
         Assert.True(api.Ops.IndexOf("Show4") < api.Ops.IndexOf("Show9"));
     }
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Restore_rect_is_set_before_the_restore_so_the_window_opens_in_place(bool iconic, bool maximized)
+    {
+        var api = new FakePlacementApi { Iconic = iconic, Maximized = maximized, SupportsRestoreRect = true };
+
+        var outcome = WindowPlacer.Place(api, Target, WindowShow.Normal);
+
+        Assert.Equal(PlaceOutcome.Ok, outcome);
+        Assert.Equal(Target, api.RestoreRect);
+        int setRestore = api.Ops.IndexOf("SetRestore");
+        Assert.True(setRestore >= 0 && setRestore < api.Ops.IndexOf("Show4"), string.Join(", ", api.Ops));
+    }
+
+    [Fact]
+    public void Restore_rect_is_not_touched_for_a_background_window_or_a_normal_one()
+    {
+        var background = new FakePlacementApi { Maximized = true, CanActivate = false, SupportsRestoreRect = true };
+        WindowPlacer.Place(background, Target, WindowShow.Normal);
+        Assert.DoesNotContain("SetRestore", background.Ops);
+
+        var normal = new FakePlacementApi { SupportsRestoreRect = true };
+        WindowPlacer.Place(normal, Target, WindowShow.Normal);
+        Assert.DoesNotContain("SetRestore", normal.Ops);
+    }
+
     [Fact]
     public void Maximized_window_is_normalized_by_show4_before_moving()
     {
@@ -481,6 +508,15 @@ public class WindowPlacerTests
         public bool IsMinimized => Iconic;
         public bool IsMaximized => Maximized;
         public bool IsOnTargetMonitor(PixelRect target) => OnTargetMonitor;
+
+        public bool SupportsRestoreRect { get; set; }
+        public bool SetRestoreRect(PixelRect target)
+        {
+            if (!SupportsRestoreRect) return false;
+            Ops.Add("SetRestore");
+            RestoreRect = target;
+            return true;
+        }
 
         public bool SetRect(PixelRect target, bool asynchronous = false)
         {

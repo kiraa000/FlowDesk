@@ -347,6 +347,47 @@ public sealed class AutoSaveCoordinatorTests
     }
 
     [Fact]
+    public async Task AskOffLeavesNewWindowsAloneButStillSaves()
+    {
+        var (coordinator, host, _) = Create();
+        host.Observation = _ => Obs("ws", "A", Win(7, name: "Spotify"));
+        coordinator.Activate("ws", [], enabled: true, alwaysAdd: false, askNewWindows: false);
+        await coordinator.TickOnceAsync();
+        Assert.Empty(host.Offers);
+        Assert.Empty(host.Adds);
+
+        coordinator.SetAskNewWindows(true);
+        await coordinator.TickOnceAsync();
+        Assert.Equal(7, host.Offers.Single().Handle);
+    }
+
+    [Fact]
+    public async Task TurningAskOffDismissesTheShowingOffer()
+    {
+        var (coordinator, host, _) = Create();
+        host.Observation = _ => Obs("ws", "A", Win(7, name: "Spotify"));
+        coordinator.Activate("ws", [], enabled: true, alwaysAdd: false);
+        await coordinator.TickOnceAsync();
+        var offer = host.Offers.Single();
+        int dismissed = host.Dismissed;
+
+        coordinator.SetAskNewWindows(false);
+        Assert.Equal(dismissed + 1, host.Dismissed);
+        Assert.Equal(AddWindowOutcome.NotEligible, await coordinator.AcceptAsync(offer.Handle, offer.Generation));
+        Assert.Empty(host.Adds);
+    }
+
+    [Fact]
+    public async Task AlwaysAddStillWorksWhenAskIsOff()
+    {
+        var (coordinator, host, _) = Create();
+        host.Observation = _ => Obs("ws", "A", Win(8, name: "Spotify"));
+        coordinator.Activate("ws", [], enabled: true, alwaysAdd: true, askNewWindows: false);
+        await coordinator.TickOnceAsync();
+        Assert.Equal(("ws", 8L), host.Adds.Single());
+    }
+
+    [Fact]
     public async Task AlwaysAddsNewWindowsWithoutOffering()
     {
         var (coordinator, host, _) = Create();

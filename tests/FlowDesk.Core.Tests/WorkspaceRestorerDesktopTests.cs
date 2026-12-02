@@ -97,7 +97,7 @@ public class WorkspaceRestorerDesktopTests
         var item = Build.App(Code, CodeTitle, show: WindowShow.Minimized);
         item.Window!.DesktopIndex = 2;
 
-        var report = await Restorer(desktops).RestoreAsync(Workspace(item), Build.Fast());
+        var report = await Restorer(desktops).RestoreAsync(Workspace(item), ExplicitlyMinimized(item));
 
         Assert.Equal(ItemOutcome.Reused, report.Items[0].Outcome);
         Assert.Equal([2], desktops.Moves); // non-activating minimize needs no staging
@@ -131,7 +131,7 @@ public class WorkspaceRestorerDesktopTests
         var item = Build.App(Code, CodeTitle, show: WindowShow.Minimized);
         item.Window!.DesktopIndex = 2;
 
-        var report = await Restorer(desktops).RestoreAsync(Workspace(item), Build.Fast());
+        var report = await Restorer(desktops).RestoreAsync(Workspace(item), ExplicitlyMinimized(item));
 
         Assert.Equal(ItemOutcome.Reused, report.Items[0].Outcome);
         Assert.Equal([2], desktops.Moves);
@@ -659,6 +659,23 @@ public class WorkspaceRestorerDesktopTests
     }
 
     private static Workspace Workspace(params WorkspaceItem[] items) => new() { Items = [.. items] };
+
+    /// <summary>
+    /// Only the editor's "Start minimized" (a zoned app) opens minimized; any other saved Minimized comes up.
+    /// The snapshot override keeps this test on its saved desktop rather than the zone's.
+    /// </summary>
+    private static RestoreOptions ExplicitlyMinimized(WorkspaceItem item)
+    {
+        item.Window!.Zone = new ZoneRef(item.Window.DesktopIndex ?? 0, "A", ZonePreset.Halves, 0);
+        var snapshot = item.Window.Clone();
+        snapshot.Zone = null; // a session snapshot never carries the zone
+        var fast = Build.Fast();
+        return new RestoreOptions
+        {
+            LaunchTimeout = fast.LaunchTimeout, PollInterval = fast.PollInterval, SettleDelay = fast.SettleDelay,
+            Overrides = new Dictionary<string, SavedWindow> { [item.Id] = snapshot },
+        };
+    }
 
     private sealed class ProgressLog : IProgress<ItemResult>
     {

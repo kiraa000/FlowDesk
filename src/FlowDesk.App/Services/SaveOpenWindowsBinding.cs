@@ -19,7 +19,7 @@ public static class SaveOpenWindowsBinding
         foreach (var (item, window) in saved)
         {
             if (item.Kind == ItemKind.Website) continue;
-            tracker.Bind(workspace.Id, item.Id, window);
+            tracker.Bind(workspace.Id, item, window);
             bound++;
         }
         return bound;

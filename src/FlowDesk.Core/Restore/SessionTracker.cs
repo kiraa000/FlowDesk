@@ -12,13 +12,36 @@ namespace FlowDesk.Core.Restore;
 /// </summary>
 public sealed class SessionTracker
 {
-    private sealed record Bound(long Handle, string AppKey, int Pid);
+    /// <param name="Launch">How the owning item starts (<see cref="LaunchIdentity"/>); null = unknown.</param>
+    private sealed record Bound(long Handle, string AppKey, int Pid, string? Launch = null);
 
     private readonly ConcurrentDictionary<(string Ws, string Item), Bound> _bound = new();
     private readonly ConcurrentDictionary<string, Dictionary<string, SavedWindow>> _sessions = new();
 
     public void Bind(string workspaceId, string itemId, WindowInfo w) =>
         _bound[(workspaceId, itemId)] = new Bound(w.Handle, w.AppKey, w.ProcessId);
+
+    /// <summary>Binds and remembers how the item starts, so another workspace can tell a shared app item apart.</summary>
+    public void Bind(string workspaceId, WorkspaceItem item, WindowInfo w) =>
+        _bound[(workspaceId, item.Id)] = new Bound(w.Handle, w.AppKey, w.ProcessId, LaunchIdentity(item));
+
+    /// <summary>
+    /// What an item starts: kind, program and its arguments, or the file/folder path. Two workspaces "share" a
+    /// window only when their items start the same thing (one Discord, one Spotify). LtWin "A" and LtWin "B", or
+    /// VS Code on two folders, are different windows of one program.
+    /// </summary>
+    public static string LaunchIdentity(WorkspaceItem item) =>
+        string.Join('\n', item.Kind, item.App?.Key, item.App?.Arguments?.Trim(), item.Path?.TrimEnd('\\', '/'));
+
+    /// <summary>
+    /// True when another workspace owns this live window through an item that starts something ELSE. Such a
+    /// window is not this item's to take on open (it would be pulled out of the other workspace and the item's
+    /// own window never started). Unknown launch identities never block (older bindings, manual adds).
+    /// </summary>
+    public bool IsBoundToOtherLaunch(string workspaceId, WindowInfo w, string launch) =>
+        _bound.Any(kv => kv.Key.Ws != workspaceId && kv.Value.Handle == w.Handle
+            && kv.Value.Pid == w.ProcessId && kv.Value.AppKey == w.AppKey
+            && kv.Value.Launch is { } other && !string.Equals(other, launch, StringComparison.OrdinalIgnoreCase));
 
     public void Unbind(string workspaceId, string itemId) => _bound.TryRemove((workspaceId, itemId), out _);
 

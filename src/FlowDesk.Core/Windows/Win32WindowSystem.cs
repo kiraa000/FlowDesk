@@ -150,6 +150,8 @@ public sealed class Win32WindowSystem(IVirtualDesktops? desktops = null) : IWind
             Show = show,
             MonitorDevice = MonitorOf(h)?.szDevice ?? "",
             Unresolved = unresolved,
+            IsHidden = !IsWindowVisible(h),
+            RestoresMaximized = show == WindowShow.Minimized && RestoresToMaximized(h),
             DesktopIndex = desktop.Index, DesktopId = desktop.Id, IsOnCurrentDesktop = desktop.IsCurrent, CloakReason = cloak,
         };
     }
@@ -249,6 +251,23 @@ public sealed class Win32WindowSystem(IVirtualDesktops? desktops = null) : IWind
             wp.rcNormalPosition = new RECT { Left = normal.X, Top = normal.Y, Right = normal.Right, Bottom = normal.Bottom };
             return SetWindowPlacement(h, ref wp);
         }
+        public bool SetRestoreRect(PixelRect target)
+        {
+            var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+            if (!GetWindowPlacement(h, ref wp)) return false;
+            var r = new RECT { Left = target.X, Top = target.Y, Right = target.Right, Bottom = target.Bottom };
+            nint monitor = MonitorFromRect(ref r, MONITOR_DEFAULTTONEAREST);
+            var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            if (!GetMonitorInfoW(monitor, ref mi)) return false;
+            var normal = WindowPlacer.ToWorkspaceRect(target,
+                PixelRect.FromLtrb(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right, mi.rcMonitor.Bottom),
+                PixelRect.FromLtrb(mi.rcWork.Left, mi.rcWork.Top, mi.rcWork.Right, mi.rcWork.Bottom),
+                (GetWindowLongPtr(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0);
+            wp.flags = 0; // no stale RESTORETOMAXIMIZED: the restore must go to the normal rect
+            wp.showCmd = SW_SHOWNA; // keep the current state, never activate
+            wp.rcNormalPosition = new RECT { Left = normal.X, Top = normal.Y, Right = normal.Right, Bottom = normal.Bottom };
+            return SetWindowPlacement(h, ref wp);
+        }
         public bool RectMatches(PixelRect target) => Win32WindowSystem.RectMatches(h, target);
         public void Show(int command) => ShowWindow(h, command);
         public void Pause() => Thread.Sleep(30);
@@ -321,6 +340,25 @@ public sealed class Win32WindowSystem(IVirtualDesktops? desktops = null) : IWind
         if (best == 0) return false;
         ShowWindowAsync(best, SW_SHOWNOACTIVATE); // restores a minimized one too, without stealing focus
         return true;
+    }
+
+    public bool ShowNoActivate(long handle)
+    {
+        nint h = (nint)handle;
+        if (!IsWindow(h)) return false;
+        if (IsWindowVisible(h)) return true;
+        // Async: a hung tray app must not block the restore. Wait a bounded moment for the show to land.
+        ShowWindowAsync(h, SW_SHOWNOACTIVATE);
+        for (int i = 0; i < 10 && !IsWindowVisible(h); i++) Thread.Sleep(30);
+        return IsWindowVisible(h);
+    }
+
+    private const int WPF_RESTORETOMAXIMIZED = 2;
+
+    private static bool RestoresToMaximized(nint h)
+    {
+        var wp = new WINDOWPLACEMENT { length = Marshal.SizeOf<WINDOWPLACEMENT>() };
+        return GetWindowPlacement(h, ref wp) && (wp.flags & WPF_RESTORETOMAXIMIZED) != 0;
     }
 
     private static MONITORINFOEX? MonitorOf(nint h)

@@ -4,6 +4,20 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.6] - 2026-12-01
+
+### Fixed
+- **Switching back brings your apps back.** After A -> B -> A, or **Put back**, apps you had minimized come back up in their place. Keep up to date no longer saves a short minimize as the way an app starts. Only an app set to **Start minimized** in the editor stays minimized.
+- **Tray apps come back.** Discord, Slack and other apps you closed with X (they keep running in the tray) now show again when you open or switch back to their workspace, instead of staying hidden.
+- **Each workspace keeps its own windows.** Opening a workspace no longer takes another workspace's window of the same program when the two start it differently (for example VS Code on two folders). One shared app, such as one Discord in both workspaces, still moves with you.
+- **Add apps list:** open File Explorer folders now show as **Open now**, and a window on another desktop says **Open on Desktop 3** instead of **Open now**.
+
+### Changed
+- **Moving apps in the editor feels natural.** Drop an app on a taken zone and the two swap places; drop it on its own zone and nothing changes. Dragging an app to the tray keeps its position. Changing a layout sends each app to the nearest free zone. Zone and tray apps can be dragged with the mouse again.
+- **Window sizes stay real.** Minimized or maximized windows open straight at their place instead of jumping. On another monitor or resolution, a floating window keeps its size; only snapped sides stretch. A window bigger than its zone stays on its monitor.
+- **Put back:** clicking the active workspace again puts its windows back into the saved layout.
+- **Apps without a zone** (the tray) show **More options** and a visible **Remove** button. The **New window** bar only shows when you turn on **Ask about new windows** for a workspace, so new windows are no longer added by accident.
+
 ## [1.4.5] - 2026-12-01
 
 ### New

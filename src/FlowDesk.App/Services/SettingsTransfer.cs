@@ -27,6 +27,8 @@ public sealed class WorkspaceTransfer
     public List<Workspace> Items { get; set; } = [];
     public List<string> AutosaveOff { get; set; } = [];
     public List<string> AlwaysAddNewWindows { get; set; } = [];
+    /// <summary>Optional: exports written before this existed have none.</summary>
+    public List<string>? AskNewWindows { get; set; }
 }
 public sealed record TransferPlan(FlowDeskData Data, AppSettings Settings, IReadOnlyList<string> Warnings,
     PalettePersonalizationData? Palette = null);
@@ -75,7 +77,8 @@ public static class SettingsTransfer
             var ids = data.Workspaces.Select(w => w.Id).ToHashSet(StringComparer.Ordinal);
             sections["workspaces"] = JsonSerializer.SerializeToNode(new WorkspaceTransfer { Items = data.Workspaces,
                 AutosaveOff = settings.AutosaveOff.Where(ids.Contains).ToList(),
-                AlwaysAddNewWindows = settings.AlwaysAddNewWindows.Where(ids.Contains).ToList() }, ExportOptions);
+                AlwaysAddNewWindows = settings.AlwaysAddNewWindows.Where(ids.Contains).ToList(),
+                AskNewWindows = settings.AskNewWindows.Where(ids.Contains).ToList() }, ExportOptions);
         }
         if (selection.Focus) sections["focus"] = JsonSerializer.SerializeToNode(data.Focus, ExportOptions);
         if (selection.Settings)
@@ -282,7 +285,7 @@ public static class SettingsTransfer
         }
         if (selection.Workspaces && preview.Workspaces is { } workspaces)
         {
-            if (selection.Replace) { data.Workspaces.Clear(); settings.AutosaveOff.Clear(); settings.AlwaysAddNewWindows.Clear(); }
+            if (selection.Replace) { data.Workspaces.Clear(); settings.AutosaveOff.Clear(); settings.AlwaysAddNewWindows.Clear(); settings.AskNewWindows.Clear(); }
             var ids = data.Workspaces.Select(w => w.Id).ToHashSet(StringComparer.Ordinal);
             var names = data.Workspaces.Select(w => w.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var source in workspaces.Items)
@@ -309,6 +312,7 @@ public static class SettingsTransfer
                 data.Workspaces.Add(w);
                 if (workspaces.AutosaveOff.Contains(source.Id)) settings.SetAutosaveEnabled(w.Id, false);
                 if (workspaces.AlwaysAddNewWindows.Contains(source.Id)) settings.SetAlwaysAddNewWindows(w.Id, true);
+                if (workspaces.AskNewWindows?.Contains(source.Id) == true) settings.SetAskNewWindows(w.Id, true);
             }
             if (selection.Replace) settings.ActiveWorkspaceId = null; // never attach current windows to imported identities
         }

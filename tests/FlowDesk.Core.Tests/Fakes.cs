@@ -59,11 +59,18 @@ internal sealed class FakeWindowSystem : IWindowSystem
         if (GetAppWindowsFailure is { } failure) throw failure;
         return Windows.Where(w => w.IsOnCurrentDesktop != false).ToList();
     }
-    public WindowInfo? Get(long handle) { GetCalls++; return Windows.FirstOrDefault(w => w.Handle == handle); }
+    /// <summary>Like the real Get: a hidden (tray) window is still described, marked <see cref="WindowInfo.IsHidden"/>.</summary>
+    public WindowInfo? Get(long handle)
+    {
+        GetCalls++;
+        return Windows.FirstOrDefault(w => w.Handle == handle)
+            ?? (Hidden.FirstOrDefault(w => w.Handle == handle) is { } hidden ? hidden with { IsHidden = true } : null);
+    }
     public int GetCalls { get; private set; }
     public bool IsAlive(long handle) => Windows.Any(w => w.Handle == handle) || Hidden.Any(w => w.Handle == handle);
     public IReadOnlyList<MonitorInfo> GetMonitors() => Monitors;
 
+    public Dictionary<long, (int W, int H)> MinSize { get; } = [];
     public PlaceOutcome Place(long handle, PixelRect rect, WindowShow show)
     {
         int i = Windows.FindIndex(w => w.Handle == handle);
@@ -71,6 +78,9 @@ internal sealed class FakeWindowSystem : IWindowSystem
         if (Denied.Contains(handle)) return PlaceOutcome.AccessDenied;
         if (Failed.Contains(handle)) return PlaceOutcome.Failed;
         Placed.Add((handle, rect, show));
+        // Like a real app with a minimum size: it grows to the right/down from the requested corner.
+        if (MinSize.TryGetValue(handle, out var min))
+            rect = rect with { Width = Math.Max(rect.Width, min.W), Height = Math.Max(rect.Height, min.H) };
         Windows[i] = Windows[i] with { NormalRect = rect, Show = show };
         return PlaceOutcome.Ok;
     }
@@ -109,6 +119,17 @@ internal sealed class FakeWindowSystem : IWindowSystem
         Hidden.Add(w);
         return w;
     }
+    public List<long> ShownNoActivate { get; } = [];
+    public bool ShowNoActivate(long handle)
+    {
+        ShownNoActivate.Add(handle);
+        int i = Hidden.FindIndex(w => w.Handle == handle);
+        if (i < 0) return Windows.Any(w => w.Handle == handle);
+        Windows.Add(Hidden[i] with { IsHidden = false });
+        Hidden.RemoveAt(i);
+        return true;
+    }
+
     public bool ShowHiddenAppWindow(string exeName)
     {
         ShowHiddenCalls.Add(exeName);

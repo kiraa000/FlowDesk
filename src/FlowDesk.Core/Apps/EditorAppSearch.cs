@@ -1,10 +1,14 @@
 namespace FlowDesk.Core.Apps;
 
-/// <summary>One row in the editor's app panel. Open windows carry an "Open now" caption.</summary>
+/// <summary>
+/// One row in the editor's app panel. Open windows carry "Open now", or "Open on Desktop 3" when the window
+/// is on another virtual desktop (a plain "Open now" there looked like an app that was not open at all).
+/// </summary>
 public sealed record AppSearchEntry(AppChoice Choice, bool IsOpen)
 {
     public string Name => Choice.Name;
-    public string Detail => IsOpen ? "Open now" : Choice.Detail;
+    public string Detail => !IsOpen ? Choice.Detail
+        : Choice.OpenOnDesktop is { Length: > 0 } desktop ? "Open on " + desktop : "Open now";
     public bool HasDetail => Detail.Length > 0;
 }
 
@@ -30,8 +34,11 @@ public sealed class EditorAppSearch
         foreach (var choice in lists.Installed)
             byApp.TryAdd(Identity(choice), new(choice, false));
         // An open window wins over its installed shortcut: one row per app, marked "Open now".
+        // Several windows of one app: the one on the current desktop is the row to offer.
         foreach (var choice in lists.Open)
-            byApp[Identity(choice)] = new(choice, true);
+            if (!byApp.TryGetValue(Identity(choice), out var existing) || !existing.IsOpen
+                || (existing.Choice.OpenOnDesktop is not null && choice.OpenOnDesktop is null))
+                byApp[Identity(choice)] = new(choice, true);
         return byApp.Values
             .OrderBy(e => e.IsOpen ? 0 : 1)
             .ThenBy(e => e.Name, StringComparer.CurrentCultureIgnoreCase)

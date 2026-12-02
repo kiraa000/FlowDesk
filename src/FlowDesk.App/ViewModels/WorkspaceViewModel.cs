@@ -27,6 +27,7 @@ public partial class WorkspaceViewModel : ObservableObject
     [ObservableProperty] public partial string OpeningText { get; set; } = "";
     [ObservableProperty] public partial bool AutosaveEnabled { get; set; }
     [ObservableProperty] public partial bool AlwaysAddNewWindows { get; set; }
+    [ObservableProperty] public partial bool AskNewWindows { get; set; }
     [ObservableProperty] public partial bool OpenOnMonitors { get; set; }
     public string MonitorSetCaption => owner.Services.Docking.CurrentSignature.DisplayText;
     public string MonitorSetNote
@@ -46,6 +47,9 @@ public partial class WorkspaceViewModel : ObservableObject
     public bool HasMonitorSetNote => MonitorSetNote.Length > 0;
     public ObservableCollection<ItemViewModel> Items { get; } = [];
     public bool IsActive => owner.Services.Switcher.ActiveWorkspaceId == Model.Id;
+    /// <summary>The open button of the active workspace puts drifted windows back into the layout.</summary>
+    public string OpenLabel => IsActive ? "Put windows back" : "Open workspace";
+    public string OpenShortLabel => IsActive ? "Put back" : "Open";
     public bool HasDuplicateName => UxDecisions.DuplicateWorkspaceName(Name,
         owner.WorkspacesCollection.Where(w => !ReferenceEquals(w, this)).Select(w => w.Name));
     internal void RefreshDuplicateName() => OnPropertyChanged(nameof(HasDuplicateName));
@@ -81,6 +85,7 @@ public partial class WorkspaceViewModel : ObservableObject
         catch { Glyph = "\uE8A1"; }
         AutosaveEnabled = owner.Services.Settings.IsAutosaveEnabled(model.Id);
         AlwaysAddNewWindows = owner.Services.Settings.AlwaysAddsNewWindows(model.Id);
+        AskNewWindows = owner.Services.Settings.AsksAboutNewWindows(model.Id);
         OpenOnMonitors = owner.Services.Settings.WorkspaceMonitorSignatures.ContainsKey(model.Id);
         ReloadItems(); initializing = false;
         RefreshAutosaveText();
@@ -120,6 +125,17 @@ public partial class WorkspaceViewModel : ObservableObject
     {
         if (!initializing && !syncingSettings) owner.SetAlwaysAddNewWindows(this, value);
     }
+    partial void OnAskNewWindowsChanged(bool value)
+    {
+        if (!initializing && !syncingSettings) owner.SetAskNewWindows(this, value);
+    }
+    internal void SetAskNewWindowsFromSettings(bool value)
+    {
+        if (AskNewWindows == value) return;
+        syncingSettings = true;
+        AskNewWindows = value;
+        syncingSettings = false;
+    }
     partial void OnOpenOnMonitorsChanged(bool value)
     {
         if (!initializing && !syncingSettings) owner.SetOpenOnMonitors(this, value);
@@ -152,7 +168,7 @@ public partial class WorkspaceViewModel : ObservableObject
         AlwaysAddNewWindows = value;
         syncingSettings = false;
     }
-    internal void RefreshSummary() { OnPropertyChanged(nameof(Summary)); OnPropertyChanged(nameof(IsActive)); }
+    internal void RefreshSummary() { OnPropertyChanged(nameof(Summary)); OnPropertyChanged(nameof(IsActive)); OnPropertyChanged(nameof(OpenLabel)); OnPropertyChanged(nameof(OpenShortLabel)); }
     internal void ReloadItems()
     {
         Items.Clear();
@@ -180,10 +196,12 @@ public partial class WorkspaceViewModel : ObservableObject
     [RelayCommand] private Task OpenAsync() => owner.OpenAsync(this);
     [RelayCommand] private void Edit() { CommitName(); owner.Edit(this); }
     [RelayCommand] private Task SavePositionsAsync() => owner.SavePositionsAsync(this);
-    [RelayCommand] private void Reset()
+    [RelayCommand] private async Task ResetAsync()
     {
         owner.Services.Switcher.ResetSession(Model.Id);
-        owner.ShowStatus("The next open will use the saved layout instead of the session positions.");
+        // Active: put the windows back now. Otherwise the next open uses the saved layout.
+        if (IsActive) await owner.OpenAsync(this);
+        else owner.ShowStatus("The next open will use the saved layout instead of the session positions.");
     }
     [RelayCommand] private void Duplicate()
     {

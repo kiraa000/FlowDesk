@@ -86,6 +86,7 @@ public sealed class AutoSaveCoordinator
     private long? _offerHandle;
     private bool _enabled;
     private bool _alwaysAdd;
+    private bool _askNew = true;
     private string? _lastSignature;
     private DateTimeOffset? _changedAt;
     private DateTimeOffset? _lastSavedAt;
@@ -167,7 +168,7 @@ public sealed class AutoSaveCoordinator
 
     /// <summary>Starts watching a workspace. Baseline handles are the windows that existed when it was activated.</summary>
     public void Activate(string workspaceId, IEnumerable<long> baselineHandles, bool enabled, bool alwaysAdd,
-        DateTimeOffset? lastSavedAt = null)
+        DateTimeOffset? lastSavedAt = null, bool askNewWindows = true)
     {
         AutoSaveState state;
         long generation;
@@ -185,6 +186,7 @@ public sealed class AutoSaveCoordinator
             _offerHandle = null;
             _enabled = enabled;
             _alwaysAdd = alwaysAdd;
+            _askNew = askNewWindows;
             _lastSignature = null;
             _changedAt = null;
             _lastSavedAt = lastSavedAt;
@@ -199,7 +201,7 @@ public sealed class AutoSaveCoordinator
     /// Resumes the SAME activation after a quiesced UI operation. A new epoch/token keeps queued work stale,
     /// but baseline, Not-now/handled handles and settle/failure state are preserved. No pending offer is kept.
     /// </summary>
-    public void Resume(bool enabled, bool alwaysAdd)
+    public void Resume(bool enabled, bool alwaysAdd, bool askNewWindows = true)
     {
         AutoSaveState state;
         string? message = null;
@@ -214,6 +216,7 @@ public sealed class AutoSaveCoordinator
             _suspended = false;
             _enabled = enabled;
             _alwaysAdd = alwaysAdd;
+            _askNew = askNewWindows;
             _offerHandle = null;
             state = !enabled ? AutoSaveState.Off
                 : _failed ? AutoSaveState.Failed
@@ -278,6 +281,21 @@ public sealed class AutoSaveCoordinator
     public void SetAlwaysAdd(bool always)
     {
         lock (_sync) _alwaysAdd = always;
+    }
+
+    /// <summary>Turns the "New window" bar on or off. Off also closes an offer that is showing.</summary>
+    public void SetAskNewWindows(bool ask)
+    {
+        long generation;
+        bool dismiss;
+        lock (_sync)
+        {
+            _askNew = ask;
+            generation = _generation;
+            dismiss = !ask && _offerHandle is not null;
+            if (dismiss) _offerHandle = null;
+        }
+        if (dismiss) _host.DismissOffer(generation);
     }
 
     public bool IsSuspended { get { lock (_sync) return _suspended; } }
@@ -381,6 +399,8 @@ public sealed class AutoSaveCoordinator
         lock (_sync)
         {
             if (!IsCurrentLocked(id, generation)) return;
+            // Neither asking nor always adding: new windows are left alone (positions are still kept up to date).
+            if (!_alwaysAdd && !_askNew) return;
             pending = _offerHandle;
             always = _alwaysAdd;
             baseline = [.. _baseline];

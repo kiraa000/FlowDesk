@@ -35,6 +35,9 @@ public sealed class AppSettings
     public List<string> AutosaveOff { get; set; } = [];
     /// <summary>Workspace ids that add newly opened windows without asking.</summary>
     public List<string> AlwaysAddNewWindows { get; set; } = [];
+    /// <summary>Workspace ids that show the "New window" bar for newly opened windows. Opt-in: off by default,
+    /// also for files written before this existed, so one stray click can no longer add an app.</summary>
+    public List<string> AskNewWindows { get; set; } = [];
     /// <summary>Browser notice keys the user has acknowledged (one per browser family).</summary>
     public List<string> BrowserRestoreNoticesSeen { get; set; } = [];
     /// <summary>Optional global Alt window shortcuts. Off by default, also for files written before this existed.</summary>
@@ -132,7 +135,7 @@ public sealed class AppSettings
         var settings = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json, FlowDesk.Core.Storage.JsonStore.Options)
             ?? throw new System.Text.Json.JsonException("Empty settings file");
         settings.FocusIconPaths ??= [];
-        settings.AutosaveOff ??= []; settings.AlwaysAddNewWindows ??= [];
+        settings.AutosaveOff ??= []; settings.AlwaysAddNewWindows ??= []; settings.AskNewWindows ??= [];
         settings.BrowserRestoreNoticesSeen ??= []; settings.DisabledShortcuts ??= [];
         settings.ShortcutOverrides ??= [];
         settings.AutoStartTools ??= [];
@@ -250,6 +253,17 @@ public sealed class AppSettings
         bool on = AutoStartTools.Contains(toolId, StringComparer.Ordinal);
         if (start && !on) AutoStartTools.Add(toolId);
         else if (!start && on) AutoStartTools.RemoveAll(id => string.Equals(id, toolId, StringComparison.Ordinal));
+    }
+
+    public bool AsksAboutNewWindows(string workspaceId) =>
+        (AskNewWindows ?? []).Contains(workspaceId, StringComparer.Ordinal);
+
+    public void SetAskNewWindows(string workspaceId, bool ask)
+    {
+        AskNewWindows ??= [];
+        bool on = AskNewWindows.Contains(workspaceId, StringComparer.Ordinal);
+        if (ask && !on) AskNewWindows.Add(workspaceId);
+        else if (!ask && on) AskNewWindows.RemoveAll(id => string.Equals(id, workspaceId, StringComparison.Ordinal));
     }
 
     public void SetAlwaysAddNewWindows(string workspaceId, bool always)

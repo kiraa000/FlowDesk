@@ -101,7 +101,8 @@ public sealed class WorkspaceCapture(IWindowSystem windows, SessionTracker track
         return live.ToDictionary(kv => kv.Key, kv =>
         {
             var saved = ToSaved(kv.Value, z.GetValueOrDefault(kv.Value.Handle, 999), monitors,
-                session?.GetValueOrDefault(kv.Key) ?? itemsById[kv.Key].Window);
+                session?.GetValueOrDefault(kv.Key) ?? itemsById[kv.Key].Window,
+                keepMinimized: StartsMinimized(itemsById[kv.Key].Window));
             // A session snapshot means the actual current position, not an edit to the saved plan.
             saved.Zone = null;
             return saved;
@@ -125,25 +126,43 @@ public sealed class WorkspaceCapture(IWindowSystem windows, SessionTracker track
         foreach (var (id, w) in WindowMatcher.Assign(missing.Select(i => (i.Id, MatchSpec.For(i))).ToList(), open, claimed,
             bonus: (id, w) => (tracker.IsBoundToOtherWorkspace(ws.Id, w) ? 0 : 1000)
                 + WindowMatcher.DesktopPreference(w, ExpectedPlacement(id)),
+            allowed: (id, w) => !tracker.IsBoundToOtherLaunch(ws.Id, w, SessionTracker.LaunchIdentity(missingById[id])),
             tieBreaker: (id, w) => WindowMatcher.PlacementPreference(w, ExpectedPlacement(id), monitors)))
         {
             live[id] = w;
-            if (bindNewMatches) tracker.Bind(ws.Id, id, w);
+            if (bindNewMatches) tracker.Bind(ws.Id, missingById[id], w);
         }
         return live;
     }
 
-    public static SavedWindow ToSaved(WindowInfo w, int zOrder, IReadOnlyList<MonitorInfo> monitors, SavedWindow? previous = null)
+    /// <summary>
+    /// True only for the editor's explicit "Start minimized" (a zoned app set to minimized). Every other saved
+    /// Minimized is a passing state that was captured by accident (see <see cref="StartShow"/>).
+    /// </summary>
+    public static bool StartsMinimized(SavedWindow? saved) => saved is { Zone: not null, Show: WindowShow.Minimized };
+
+    /// <summary>
+    /// The show state to save as a START state. A minimize is a passing state (the user tucked the window
+    /// away, or FlowDesk did when leaving the workspace): saving it would make every later open, A -> B -> A
+    /// switch or Put back keep the app down ("it does not come up"). So a minimized window is saved as the
+    /// state it goes back to (maximized or normal), unless the item explicitly starts minimized.
+    /// </summary>
+    public static WindowShow StartShow(WindowInfo w, bool keepMinimized) =>
+        w.Show != WindowShow.Minimized || keepMinimized ? w.Show
+        : w.RestoresMaximized ? WindowShow.Maximized : WindowShow.Normal;
+
+    public static SavedWindow ToSaved(WindowInfo w, int zOrder, IReadOnlyList<MonitorInfo> monitors, SavedWindow? previous = null,
+        bool? keepMinimized = null)
     {
         var m = monitors.FirstOrDefault(x => x.Device == w.MonitorDevice) ?? DisplayMapper.BestOverlap(w.NormalRect, monitors);
         return new SavedWindow
         {
-            Rect = w.NormalRect, Show = w.Show, MonitorDevice = m?.Device ?? w.MonitorDevice,
+            Rect = w.NormalRect, Show = StartShow(w, keepMinimized ?? StartsMinimized(previous)), MonitorDevice = m?.Device ?? w.MonitorDevice,
             MonitorStableId = !string.IsNullOrWhiteSpace(m?.StableId) ? m.StableId
                 : string.Equals(previous?.MonitorDevice, m?.Device ?? w.MonitorDevice, StringComparison.OrdinalIgnoreCase)
                     ? previous?.MonitorStableId ?? "" : "",
             MonitorName = m is null ? previous?.MonitorName ?? "" : MonitorLabel(m, monitors),
-            MonitorBounds = m?.Bounds ?? default, MonitorWorkArea = m?.WorkArea ?? default,
+            MonitorBounds = m?.Bounds ?? default, MonitorWorkArea = m?.WorkArea ?? default, MonitorDpi = m?.Dpi ?? 0,
             Title = w.Title, ClassName = w.ClassName, ZOrder = zOrder,
             DesktopIndex = w.DesktopIndex ?? previous?.DesktopIndex, DesktopId = w.DesktopId ?? previous?.DesktopId,
             Zone = previous?.Zone is { } zone ? zone with { } : null,

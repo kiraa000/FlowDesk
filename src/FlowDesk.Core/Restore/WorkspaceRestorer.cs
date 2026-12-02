@@ -1,3 +1,4 @@
+using FlowDesk.Core.Capture;
 using FlowDesk.Core.Model;
 using FlowDesk.Core.Windows;
 using FlowDesk.Core.Desktops;
@@ -198,10 +199,20 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             if (o == ItemOutcome.Pending || !deferredBrowserReports.Contains(item.Id)) progress?.Report(r);
         }
 
-        SavedWindow? Placement(WorkspaceItem item) =>
+        SavedWindow? RawPlacement(WorkspaceItem item) =>
             roamingIds.Contains(item.Id) && zonePlacements.TryGetValue(item.Id, out var roamingZone) ? roamingZone
             : opt.Overrides is not null && opt.Overrides.TryGetValue(item.Id, out var s) ? s
             : zonePlacements.TryGetValue(item.Id, out var z) ? z : item.Window;
+        // Opening a workspace brings its windows up. A Minimized placement that is not the editor's explicit
+        // "Start minimized" was captured from a passing minimize (older autosave/snapshot data): open normal.
+        var comesUp = new Dictionary<SavedWindow, SavedWindow>(ReferenceEqualityComparer.Instance);
+        SavedWindow? Placement(WorkspaceItem item)
+        {
+            var raw = RawPlacement(item);
+            if (raw is not { Show: WindowShow.Minimized } || WorkspaceCapture.StartsMinimized(item.Window)) return raw;
+            if (!comesUp.TryGetValue(raw, out var up)) { up = raw.Clone(); up.Show = WindowShow.Normal; comesUp[raw] = up; }
+            return up;
+        }
         string? DesktopFailure(WindowInfo w, SavedWindow saved) => RestoreDesktop(w, saved, opt.LaunchTimeout, ct,
             ref desktopCreationAttempted, createdDesktops);
         void PlaceItem(WorkspaceItem item, WindowInfo w, bool launched)
@@ -251,6 +262,9 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             foreach (var (id, w) in WindowMatcher.Assign(candidates, open, claimed,
                 bonus: (id, w) => (tracker.IsBoundToOtherWorkspace(ws.Id, w) ? 0 : 1000)
                     + WindowMatcher.DesktopPreference(w, Placement(itemsById[id])),
+                // Another workspace's window of the same program but a different item (other arguments) is
+                // not shared: start this item's own window instead of pulling that one away (live check).
+                allowed: (id, w) => !tracker.IsBoundToOtherLaunch(ws.Id, w, SessionTracker.LaunchIdentity(itemsById[id])),
                 tieBreaker: (id, w) => WindowMatcher.PlacementPreference(w, Placement(itemsById[id]), monitors)))
             {
                 matched[id] = w;
@@ -523,7 +537,7 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         {
             // A single-instance window reused from another workspace has one owner: this restore.
             tracker.UnbindFromOtherWorkspaces(ws.Id, w);
-            tracker.Bind(ws.Id, id, w);
+            tracker.Bind(ws.Id, itemsById[id], w);
         }
 
         // Undo desktops this restore created when nothing ended up on them (e.g. their moves failed).
@@ -616,6 +630,15 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
             if (liveBeforePlace is null || liveBeforePlace.ProcessId != w.ProcessId || liveBeforePlace.AppKey != w.AppKey)
                 return Finish(PlaceOutcome.WindowGone, null);
             w = liveBeforePlace; // state/desktop may have changed since matching; stage from the live state
+            // A bound tray app window closed with X is hidden, not minimized: SetWindowPos alone would "place" it
+            // and leave it invisible (reported as reused, never seen). Show it first, without activating it.
+            if (w.IsHidden && saved.Show != WindowShow.Minimized)
+            {
+                if (!windows.ShowNoActivate(w.Handle)) return Finish(PlaceOutcome.Failed, null);
+                if (windows.Get(w.Handle) is not { } shown || shown.ProcessId != w.ProcessId || shown.AppKey != w.AppKey)
+                    return Finish(PlaceOutcome.WindowGone, null);
+                w = shown;
+            }
             // ShowWindow's restore/maximize commands can activate a foreign-desktop window. For a
             // background state transition, temporarily move the WINDOW through the current desktop,
             // apply its state there, then return it to the saved/original desktop. Never GoTo a desktop.

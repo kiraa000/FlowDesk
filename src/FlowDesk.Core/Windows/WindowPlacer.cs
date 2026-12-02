@@ -16,6 +16,11 @@ internal interface IWindowPlacementApi
     uint Dpi { get; }
     bool SetRect(PixelRect target, bool asynchronous = false);
     bool SetPlacementAsync(PixelRect target, WindowShow show);
+    /// <summary>
+    /// Sets only the restore (normal) rect and keeps the current state, so the next restore opens the window
+    /// at the target. False when unsupported; the placer then restores first and moves after.
+    /// </summary>
+    bool SetRestoreRect(PixelRect target) => false;
     bool RectMatches(PixelRect target);
     int LastError { get; }
     void Show(int command);
@@ -34,6 +39,9 @@ internal static class WindowPlacer
         if (show == WindowShow.Minimized && min) return PlaceOutcome.Ok;
         if (show == WindowShow.Maximized && !min && max && api.IsOnTargetMonitor(target)) return PlaceOutcome.Ok;
 
+        // Without this, a minimized or maximized window first opens at its OLD normal position and then
+        // jumps to the target. Setting the restore rect first makes the restore land in place.
+        if ((min || max) && show != WindowShow.Minimized && api.CanActivate) api.SetRestoreRect(target);
         // SW_SHOWNOACTIVATE normally restores to normal without stealing focus. Some hosted windows
         // can ignore the request; use the explicit restore only if the window remains iconic.
         if (min || max) api.Show(SW_SHOWNOACTIVATE);

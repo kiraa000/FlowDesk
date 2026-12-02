@@ -13,7 +13,7 @@
             <Grid>
                 <TextBlock Text="{Binding Workspace.Name}" Style="{StaticResource TitleTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                <Button Content="Open workspace" HorizontalAlignment="Right" Command="{Binding Workspace.OpenCommand}"
+                <Button Content="{Binding Workspace.OpenLabel}" HorizontalAlignment="Right" Command="{Binding Workspace.OpenCommand}"
                         Style="{StaticResource AccentButtonStyle}" AccessKey="O" />
             </Grid>
             <views:WorkspaceEditor x:Name="Editor" />
@@ -56,7 +56,14 @@
                 <ToggleSwitch Header="Keep this workspace up to date"
                               IsOn="{Binding Workspace.AutosaveEnabled, Mode=TwoWay}"
                               AutomationProperties.Name="Keep this workspace up to date" />
-                <TextBlock Text="Saves window positions after they settle. New windows are offered before they are added."
+                <TextBlock Text="Saves window positions after they settle."
+                           Style="{StaticResource CaptionTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           TextWrapping="Wrap" />
+                <ToggleSwitch Header="Ask about new windows"
+                              IsOn="{Binding Workspace.AskNewWindows, Mode=TwoWay}"
+                              AutomationProperties.Name="Ask about adding new windows to this workspace" />
+                <TextBlock Text="Shows a bar when you open a new window, so you can add it to this workspace."
                            Style="{StaticResource CaptionTextBlockStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            TextWrapping="Wrap" />

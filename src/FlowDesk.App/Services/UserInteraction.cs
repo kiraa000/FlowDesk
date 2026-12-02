@@ -84,9 +84,12 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
     }
     /// <summary>The picker's two providers, loaded together for the editor's persistent app panel.</summary>
     public Task<AppSourceLists> LoadAppSourcesAsync() =>
-        AppPickerSources.LoadAllAsync(PaletteShellIndex.InstalledAppsAsync, OpenWindowChoicesAsync);
+        AppPickerSources.LoadAllAsync(PaletteShellIndex.InstalledAppsAsync, OpenWindowsWithFoldersAsync);
     private static Task<IReadOnlyList<AppChoice>> OpenWindowChoicesAsync() =>
         Task.Run<IReadOnlyList<AppChoice>>(() => OpenWindowAppChoices.Read(App.ViewModels.Services.Capture));
+    // The workspace editor's panel adds workspace items, so open File Explorer folders belong there too.
+    private static Task<IReadOnlyList<AppChoice>> OpenWindowsWithFoldersAsync() =>
+        Task.Run<IReadOnlyList<AppChoice>>(() => OpenWindowAppChoices.Read(App.ViewModels.Services.Capture, includeFolders: true));
     public async Task<WorkspaceItem?> NewWebsiteAsync()
     {
         if (!TryBeginDialog()) return null;

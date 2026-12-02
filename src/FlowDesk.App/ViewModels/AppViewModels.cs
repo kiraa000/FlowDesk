@@ -141,7 +141,8 @@ public partial class AppViewModels : ObservableObject
     /// <summary>One activation shape for a successful Open and a startup resume.</summary>
     private void ActivateAutoSave(string workspaceId, IReadOnlyList<long> baseline,
         bool enabled, bool always, DateTimeOffset? savedAt) =>
-        AutoSave.Coordinator.Activate(workspaceId, baseline, enabled, always, savedAt);
+        AutoSave.Coordinator.Activate(workspaceId, baseline, enabled, always, savedAt,
+            Services.Settings.AsksAboutNewWindows(workspaceId));
 
     private void ClearStoredActiveWorkspace()
     {
@@ -231,6 +232,13 @@ public partial class AppViewModels : ObservableObject
         Services.Settings.SetAlwaysAddNewWindows(workspace.Model.Id, always);
         Services.Changed();
         if (activeWorkspace?.Model.Id == workspace.Model.Id) AutoSave.Coordinator.SetAlwaysAdd(always);
+    }
+
+    internal void SetAskNewWindows(WorkspaceViewModel workspace, bool ask)
+    {
+        Services.Settings.SetAskNewWindows(workspace.Model.Id, ask);
+        Services.Changed();
+        if (activeWorkspace?.Model.Id == workspace.Model.Id) AutoSave.Coordinator.SetAskNewWindows(ask);
     }
 
     internal void SetOpenOnMonitors(WorkspaceViewModel workspace, bool open)
@@ -362,8 +370,10 @@ public partial class AppViewModels : ObservableObject
         bool enabled = Services.Settings.IsAutosaveEnabled(workspace.Model.Id);
         bool always = Services.Settings.AlwaysAddsNewWindows(workspace.Model.Id);
         workspace.SetAutosaveEnabledFromSettings(enabled);
+        bool ask = Services.Settings.AsksAboutNewWindows(workspace.Model.Id);
         workspace.SetAlwaysAddFromSettings(always);
-        AutoSave.Coordinator.Resume(enabled, always);
+        workspace.SetAskNewWindowsFromSettings(ask);
+        AutoSave.Coordinator.Resume(enabled, always, ask);
     }
 
     /// <summary>

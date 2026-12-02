@@ -104,6 +104,11 @@ public sealed class AppAutoSaveHost : IAutoSaveHost
                     var applied = placement.Clone();
                     applied.DesktopIndex ??= item.Window?.DesktopIndex;
                     applied.DesktopId ??= item.Window?.DesktopId;
+                    // Zones belong to the editor: a save that started before a zone edit must not undo it.
+                    applied.Zone = item.Window?.Zone;
+                    // So does a zoned app's start state ("Start minimized"): minimizing or maximizing it for a
+                    // moment must not make every later open start it that way (live check 2026-12-01).
+                    if (applied.Zone is not null) applied.Show = item.Window?.Show ?? WindowShow.Normal;
                     item.Window = applied;
                 }
             }
@@ -160,7 +165,7 @@ public sealed class AppAutoSaveHost : IAutoSaveHost
                 var workspace = _workspace(workspaceId);
                 if (workspace is null) return AddWindowOutcome.NotEligible;
                 workspace.Items.Add(item);
-                _services.Tracker.Bind(workspace.Id, item.Id, candidate.Window);
+                _services.Tracker.Bind(workspace.Id, item, candidate.Window);
                 _itemsChanged();
                 bool saved = await _services.SaveNowAsync();
                 SetPendingPersistence(workspaceId, !saved);

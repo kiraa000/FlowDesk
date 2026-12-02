@@ -28,11 +28,19 @@ public class WorkspaceEditorTests
     }
 
     [Fact]
-    public void Delete_in_a_multi_window_zone_removes_the_last_placed_item()
+    public void Delete_in_a_multi_window_zone_removes_the_visible_top_item()
     {
+        // The top item (slot 0) is the one the zone shows, drags and was placed last (PlaceOnTop).
         var code = Source("Views", "WorkspaceEditor.xaml.cs");
-        Assert.Contains("Remove(items[^1])", code);
-        Assert.DoesNotContain("Remove(items[0])", code);
+        Assert.Contains("Remove(items[0])", code);
+        Assert.DoesNotContain("Remove(items[^1])", code);
+        Assert.Contains("WorkspacePlanEditor.Move(", code);
+        Assert.Contains("WorkspacePlanEditor.Unplace(", code);
+        Assert.DoesNotContain("item.Window = null", code);
+        // Buttons capture the pointer: zone and tray drags must be started explicitly.
+        Assert.Contains("StartDragAsync(point)", code);
+        Assert.Contains("EnableButtonDrag(button);", code);
+        Assert.Contains("EnableButtonDrag(body);", code);
     }
 
     [Fact]

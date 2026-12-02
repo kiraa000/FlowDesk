@@ -32,7 +32,40 @@ public static class DisplayMapper
         if (target.Bounds == saved.MonitorBounds && target.WorkArea == saved.MonitorWorkArea)
             return KeepVisible(saved.Rect, target.WorkArea);
         var from = saved.MonitorWorkArea.IsEmpty ? target.WorkArea : saved.MonitorWorkArea;
-        return KeepVisible(Scale(saved.Rect, from, target.WorkArea), target.WorkArea);
+        return KeepVisible(Relocate(saved.Rect, from, target.WorkArea, saved.MonitorDpi, target.Dpi), target.WorkArea);
+    }
+
+    /// <summary>
+    /// Moves a window to a different work area the way a person expects: it keeps its real size (corrected for
+    /// a DPI change) and its relative place on the screen. Only a side that spans nearly the whole work area
+    /// (a maximized-looking window) or that sits on snap lines (a snapped window) stretches with the screen.
+    /// </summary>
+    public static PixelRect Relocate(PixelRect r, PixelRect from, PixelRect to, int fromDpi = 0, int toDpi = 0)
+    {
+        double size = fromDpi > 0 && toDpi > 0 ? (double)toDpi / fromDpi : 1;
+        (int Pos, int Len) Axis(int pos, int len, int fromPos, int fromLen, int toPos, int toLen)
+        {
+            if (fromLen <= 0 || toLen <= 0) return (toPos, Math.Max(1, len));
+            double scale = (double)toLen / fromLen;
+            if (len >= fromLen * 0.9 || Snapped((pos - fromPos) / (double)fromLen, (pos + len - fromPos) / (double)fromLen))
+                return (toPos + (int)Math.Round((pos - fromPos) * scale), Math.Max(1, (int)Math.Round(len * scale)));
+            int newLen = Math.Max(1, (int)Math.Round(len * size));
+            double center = (pos + len / 2.0 - fromPos) / fromLen;
+            return (toPos + (int)Math.Round(center * toLen - newLen / 2.0), newLen);
+        }
+        var (x, w) = Axis(r.X, r.Width, from.X, from.Width, to.X, to.Width);
+        var (y, h) = Axis(r.Y, r.Height, from.Y, from.Height, to.Y, to.Height);
+        return new PixelRect(x, y, w, h);
+    }
+
+    /// <summary>
+    /// True when both edges sit on a snap line (halves, thirds, quarters) and the window spans at least a
+    /// quarter: a snapped or tiled window, which should keep its share of the screen.
+    /// </summary>
+    private static bool Snapped(double start, double end)
+    {
+        static bool OnLine(double f) => new[] { 2, 3, 4 }.Any(n => Math.Abs(f * n - Math.Round(f * n)) <= 0.03 * n);
+        return end - start >= 0.24 && OnLine(start) && OnLine(end);
     }
 
     /// <summary>The monitor a rect mostly lies on (null if it lies on none).</summary>

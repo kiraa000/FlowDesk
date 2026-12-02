@@ -8,7 +8,7 @@ namespace FlowDesk.Core.Tests;
 public sealed class AdversarialRestoreTests
 {
     [Fact]
-    public async Task Reopening_active_session_keeps_live_edits_and_autosave_reads_them()
+    public async Task Reopening_the_active_workspace_puts_windows_back_to_the_saved_layout()
     {
         var sys = new FakeWindowSystem();
         var tracker = new SessionTracker();
@@ -23,16 +23,19 @@ public sealed class AdversarialRestoreTests
         await switcher.SwitchToAsync(a, null, options: Build.Fast());
         await switcher.SwitchToAsync(b, a, options: Build.Fast());
         await switcher.SwitchToAsync(a, b, options: Build.Fast());
-        var edited = new PixelRect(240, 160, 700, 500);
-        sys.Place(window.Handle, edited, WindowShow.Normal);
+        var saved = item.Window!.Rect;
+        var drifted = new PixelRect(240, 160, 700, 500);
+        sys.Place(window.Handle, drifted, WindowShow.Normal);
+        // Open on the active workspace = "put windows back", never a replay of where they drifted to.
         await switcher.SwitchToAsync(a, a, options: Build.Fast());
-        Assert.Equal(edited, sys.Get(window.Handle)!.NormalRect);
+        Assert.Equal(saved, sys.Get(window.Handle)!.NormalRect);
+        // Saving (also what autosave does) makes the new position the layout; the next put-back keeps it.
+        sys.Place(window.Handle, drifted, WindowShow.Normal);
         capture.SaveLayout(a);
-        Assert.Equal(edited, item.Window!.Rect);
-        switcher.ResetSession(a.Id);
+        Assert.Equal(drifted, item.Window!.Rect);
         sys.Place(window.Handle, new(10, 10, 400, 400), WindowShow.Normal);
         await switcher.SwitchToAsync(a, a, options: Build.Fast());
-        Assert.Equal(edited, sys.Get(window.Handle)!.NormalRect); // explicit reset still uses saved layout
+        Assert.Equal(drifted, sys.Get(window.Handle)!.NormalRect);
     }
 
     [Theory]

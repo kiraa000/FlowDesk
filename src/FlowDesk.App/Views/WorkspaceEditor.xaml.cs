@@ -180,6 +180,7 @@ public sealed partial class WorkspaceEditor : UserControl
         var button = new Button { Style = (Style)Resources["ZoneButton"], AllowDrop = true, CanDrag = items.Count > 0,
             Tag = new ZoneKey(monitorId, zoneIndex) };
         button.DragStarting += (_, e) => { if (items.Count > 0) { e.Data.Properties[DragKey] = items[0].Id; e.Data.RequestedOperation = DataPackageOperation.Move; } };
+        EnableButtonDrag(button);
         var stack = new StackPanel { Spacing = 4 };
         string label = items.Count == 0 ? "Drop an app" : items.Count == 1 ? items[0].Name
             : items.All(i => i.Name == items[0].Name) ? $"{items[0].Name} ×{items.Count}" : $"{items[0].Name} +{items.Count - 1}";
@@ -189,7 +190,8 @@ public sealed partial class WorkspaceEditor : UserControl
         button.Content = stack;
         AutomationProperties.SetName(button, $"Desktop {desktop + 1}, {MonitorFold.Label(monitor)}, zone {zoneIndex + 1}: {(items.Count == 0 ? "Pick an app" : string.Join(", ", items.Select(i => i.Name)))}");
         button.Click += (_, _) => ZoneFlyout(button, monitorId, zoneIndex, items);
-        button.KeyDown += (_, e) => { if (e.Key == VirtualKey.Delete && items.Count > 0) { Remove(items[^1]); e.Handled = true; } }; // last placed (highest Slot)
+        // The visible, dragged and Delete target are the same app: the top one (slot 0, most recently placed).
+        button.KeyDown += (_, e) => { if (e.Key == VirtualKey.Delete && items.Count > 0) { Remove(items[0]); e.Handled = true; } };
         button.DragOver += (_, e) =>
         {
             if (!e.DataView.Properties.ContainsKey(DragKey) &&
@@ -203,7 +205,7 @@ public sealed partial class WorkspaceEditor : UserControl
         {
             button.ClearValue(Control.BorderBrushProperty);
             if (e.DataView.Properties.TryGetValue(DragKey, out var key) && key is string itemId && workspace.Model.Items.FirstOrDefault(i => i.Id == itemId) is { } item)
-            { WorkspacePlanEditor.Place(workspace.Model, item, desktop, monitorId, zoneIndex); Save(); e.AcceptedOperation = DataPackageOperation.Move; }
+            { WorkspacePlanEditor.Move(workspace.Model, item, desktop, monitorId, zoneIndex); Save(); e.AcceptedOperation = DataPackageOperation.Move; }
             else if (e.DataView.Properties.TryGetValue(WorkspaceAppSearch.NewAppDragKey, out var newKey) &&
                      newKey is string choiceId && SearchPanel.FindChoice(choiceId) is { } choice)
             { AddNewApp(choice, monitorId, zoneIndex); e.AcceptedOperation = DataPackageOperation.Copy; }
@@ -236,12 +238,13 @@ public sealed partial class WorkspaceEditor : UserControl
                 panel.Children.Add(roaming);
             }
             AddDetails(panel, item);
-            panel.Children.Add(Button("Unplace", (_, _) => { item.Window = null; flyout.Hide(); Save(); }));
+            // Keeps the saved position: the app moves to the tray as "Custom position" instead of losing its window.
+            panel.Children.Add(Button("Move out of the layout", (_, _) => { WorkspacePlanEditor.Unplace(item); flyout.Hide(); Save(); }));
             panel.Children.Add(Button("Remove", (_, _) => { flyout.Hide(); Remove(item); }));
         }
         var available = workspace!.Model.Items.Where(i => i.Window?.Zone is null).ToList();
         foreach (var item in available)
-            panel.Children.Add(Button(item.Name, (_, _) => { WorkspacePlanEditor.Place(workspace.Model, item, desktop, monitorId, zoneIndex); flyout.Hide(); Save(); }));
+            panel.Children.Add(Button(item.Name, (_, _) => { WorkspacePlanEditor.PlaceOnTop(workspace.Model, item, desktop, monitorId, zoneIndex); flyout.Hide(); Save(); }));
         panel.Children.Add(Button("Add app", async (_, _) =>
         {
             flyout.Hide();
@@ -305,15 +308,85 @@ public sealed partial class WorkspaceEditor : UserControl
         {
             var item = items[n];
             if (n % cols == 0) Tray.RowDefinitions.Add(new());
-            var chip = Button(item.Name + (item.Window is not null ? " · Custom position" : ""), (_, _) => PickPlacement(item));
-            chip.Content = AppLabel(item, item.Name + (item.Window is not null ? " · Custom position" : ""), 16);
-            chip.HorizontalAlignment = HorizontalAlignment.Stretch; chip.CanDrag = true;
-            chip.DragStarting += (_, e) => { e.Data.Properties[DragKey] = item.Id; e.Data.RequestedOperation = DataPackageOperation.Move; };
+            var chip = TrayChip(item);
             Grid.SetColumn(chip, n % cols); Grid.SetRow(chip, n / cols); Tray.Children.Add(chip);
         }
     }
 
-    private void PickPlacement(WorkspaceItem item)
+    /// <summary>
+    /// One tray entry: the app (drag it onto a zone, or select it for the menu), a "More options" button and
+    /// a visible Remove (X) button, so removing never hides behind a click. Remove keeps its Undo bar.
+    /// </summary>
+    private Grid TrayChip(WorkspaceItem item)
+    {
+        string label = item.Name + (item.Window is not null ? " · Custom position" : "");
+        var chip = new Grid { ColumnSpacing = 4, HorizontalAlignment = HorizontalAlignment.Stretch };
+        chip.ColumnDefinitions.Add(new() { Width = new GridLength(1, GridUnitType.Star) });
+        chip.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        chip.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+
+        var body = Button(label, (s, _) => PickPlacement(item, s as FrameworkElement));
+        body.Content = AppLabel(item, label, 16);
+        body.HorizontalAlignment = HorizontalAlignment.Stretch; body.HorizontalContentAlignment = HorizontalAlignment.Left;
+        body.CanDrag = true;
+        body.DragStarting += (_, e) => { e.Data.Properties[DragKey] = item.Id; e.Data.RequestedOperation = DataPackageOperation.Move; };
+        EnableButtonDrag(body);
+        ToolTipService.SetToolTip(body, item.Window is not null
+            ? "Opens where it was saved. Drag it onto a zone to snap it there."
+            : "Drag it onto a zone to place it.");
+        chip.Children.Add(body);
+
+        var more = IconButton("", $"More options for {item.Name}", (s, _) => PickPlacement(item, s as FrameworkElement));
+        Grid.SetColumn(more, 1); chip.Children.Add(more);
+        var remove = IconButton("", $"Remove {item.Name}", (_, _) => Remove(item));
+        Grid.SetColumn(remove, 2); chip.Children.Add(remove);
+        return chip;
+    }
+
+    /// <summary>
+    /// A Button captures the pointer on press, so CanDrag alone never starts a drag with a mouse (live check
+    /// 2026-12-01: zone and tray apps could not be dragged at all). Start it ourselves once the pressed pointer
+    /// moves a few pixels; DragStarting still fills the data. Releasing capture also cancels the Click.
+    /// </summary>
+    private static void EnableButtonDrag(Button button)
+    {
+        Windows.Foundation.Point? start = null;
+        bool dragging = false;
+        button.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+        {
+            var point = e.GetCurrentPoint(button);
+            start = point.Properties.IsLeftButtonPressed ? point.Position : null;
+        }), true);
+        button.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler(async (_, e) =>
+        {
+            if (start is not { } origin || dragging || !button.CanDrag) return;
+            var point = e.GetCurrentPoint(button);
+            if (!point.Properties.IsLeftButtonPressed) { start = null; return; }
+            if (Math.Abs(point.Position.X - origin.X) < 6 && Math.Abs(point.Position.Y - origin.Y) < 6) return;
+            start = null; dragging = true;
+            button.ReleasePointerCaptures();
+            try { await button.StartDragAsync(point); }
+            catch (Exception ex) { new CrashLog().TryWrite(CrashSource.UiThread, ex); }
+            finally { dragging = false; }
+        }), true);
+        button.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => start = null), true);
+        button.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => { if (!dragging) start = null; }), true);
+    }
+
+    private static Button IconButton(string glyph, string name, RoutedEventHandler click)
+    {
+        var button = new Button
+        {
+            Content = new FontIcon { Glyph = glyph, FontSize = 14 },
+            Width = 36, VerticalAlignment = VerticalAlignment.Stretch, Padding = new Thickness(0),
+        };
+        button.Click += click;
+        AutomationProperties.SetName(button, name);
+        ToolTipService.SetToolTip(button, name);
+        return button;
+    }
+
+    private void PickPlacement(WorkspaceItem item, FrameworkElement? anchor = null)
     {
         var menu = new MenuFlyout();
         var edit = new MenuFlyoutItem { Text = "Change details" };
@@ -326,7 +399,6 @@ public sealed partial class WorkspaceEditor : UserControl
             workspace.Model.Items[index] = edited; workspace.ReloadItems(); Save();
         });
         menu.Items.Add(edit);
-        var remove = new MenuFlyoutItem { Text = "Remove" }; remove.Click += (_, _) => Remove(item); menu.Items.Add(remove);
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach (var plan in workspace!.Model.Desktops.OrderBy(d => d.Index))
             foreach (var monitor in plan.Monitors.Where(m => m.Preset is not null))
@@ -334,11 +406,11 @@ public sealed partial class WorkspaceEditor : UserControl
                 {
                     int zone = z;
                     var choice = new MenuFlyoutItem { Text = $"Desktop {plan.Index + 1} · {monitor.MonitorName} · Zone {z + 1}" };
-                    choice.Click += (_, _) => { WorkspacePlanEditor.Place(workspace.Model, item, plan.Index, monitor.MonitorStableId, zone); Save(); };
+                    choice.Click += (_, _) => { WorkspacePlanEditor.Move(workspace.Model, item, plan.Index, monitor.MonitorStableId, zone); Save(); };
                     menu.Items.Add(choice);
                 }
-        if (menu.Items.Count == 3) ShowStatus("Choose a layout first, then select this app to place it.");
-        menu.ShowAt(Tray);
+        if (menu.Items.Count == 2) ShowStatus("Choose a layout first, then drag this app onto a zone.");
+        menu.ShowAt(anchor ?? Tray);
     }
 
     private void Remove(WorkspaceItem item)
@@ -367,7 +439,7 @@ public sealed partial class WorkspaceEditor : UserControl
             if (selected is null || workspace != targetWorkspace) return;
             var added = WorkspaceItemFactory.FromItem(selected);
             workspace.Model.Items.Add(added);
-            if (monitorId is not null) WorkspacePlanEditor.Place(workspace.Model, added, desktop, monitorId, zoneIndex);
+            if (monitorId is not null) WorkspacePlanEditor.PlaceOnTop(workspace.Model, added, desktop, monitorId, zoneIndex);
             workspace.ReloadItems(); Save();
         }
         finally { RestoreFocusAfterDialog(invoker); }
@@ -380,7 +452,7 @@ public sealed partial class WorkspaceEditor : UserControl
         var added = WorkspaceItemFactory.FromChoice(choice);
         workspace.Model.Items.Add(added);
         if (monitorId is not null && zoneIndex is int zone)
-            WorkspacePlanEditor.Place(workspace.Model, added, desktop, monitorId, zone);
+            WorkspacePlanEditor.PlaceOnTop(workspace.Model, added, desktop, monitorId, zone);
         workspace.ReloadItems(); Save();
     }
 
@@ -409,8 +481,9 @@ public sealed partial class WorkspaceEditor : UserControl
 
     private void Tray_DragOver(object sender, DragEventArgs e)
     {
-        if (!e.DataView.Properties.ContainsKey(WorkspaceAppSearch.NewAppDragKey)) return;
-        e.AcceptedOperation = DataPackageOperation.Copy;
+        bool existing = e.DataView.Properties.ContainsKey(DragKey);
+        if (!existing && !e.DataView.Properties.ContainsKey(WorkspaceAppSearch.NewAppDragKey)) return;
+        e.AcceptedOperation = existing ? DataPackageOperation.Move : DataPackageOperation.Copy;
         TrayArea.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SubtleFillColorSecondaryBrush"];
     }
     private void Tray_DragLeave(object sender, DragEventArgs e) =>
@@ -418,11 +491,21 @@ public sealed partial class WorkspaceEditor : UserControl
     private void Tray_Drop(object sender, DragEventArgs e)
     {
         TrayArea.Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        // A zoned app dragged here leaves the layout but keeps its saved position.
+        if (e.DataView.Properties.TryGetValue(DragKey, out var dragged) && dragged is string itemId &&
+            workspace?.Model.Items.FirstOrDefault(i => i.Id == itemId) is { Window.Zone: not null } moved)
+        {
+            WorkspacePlanEditor.Unplace(moved); Save();
+            e.AcceptedOperation = DataPackageOperation.Move;
+            return;
+        }
         if (e.DataView.Properties.TryGetValue(WorkspaceAppSearch.NewAppDragKey, out var key) &&
             key is string choiceId && SearchPanel.FindChoice(choiceId) is { } choice)
         {
             AddNewApp(choice, null, null);
             e.AcceptedOperation = DataPackageOperation.Copy;
+            // A drop on this area is easy to do by accident: say what happened and how to undo it.
+            ShowStatus($"{choice.Item.Name} was added without a zone. Drag it onto a zone, or select X to remove it.");
         }
     }
 

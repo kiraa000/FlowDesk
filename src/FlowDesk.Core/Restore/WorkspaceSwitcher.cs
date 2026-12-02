@@ -26,13 +26,20 @@ public sealed class WorkspaceSwitcher(IWindowSystem windows, SessionTracker trac
             var currentLive = capture.LiveWindowsFor(current, bindNewMatches: false);
             tracker.SetSession(current.Id, capture.SnapshotSession(current, currentLive));
             // Include unbound matches for a startup-resumed workspace, but never minimize a window bound to a third workspace.
-            outgoing = currentLive.Values.Where(w => !tracker.IsBoundToOtherWorkspace(current.Id, w)).ToArray();
+            // A hidden tray window is already out of the way; minimizing it would SHOW it (SW_SHOWMINNOACTIVE).
+            outgoing = currentLive.Values.Where(w => !w.IsHidden && !tracker.IsBoundToOtherWorkspace(current.Id, w)).ToArray();
+            // A startup-resumed workspace has no bindings yet. Claim its matched windows now, so the target's restore
+            // sees them as owned and never pulls a differently-started window of the same program out of it.
+            var itemsById = current.Items.ToDictionary(i => i.Id);
+            foreach (var (id, w) in currentLive)
+                if (!tracker.IsBoundToOtherWorkspace(current.Id, w) && itemsById.TryGetValue(id, out var item))
+                    tracker.Bind(current.Id, item, w);
         }
 
-        // An existing session describes the last departure, not subsequent live edits. Preserve
-        // ResetSession's explicit saved-layout request (no session), but never replay a stale one.
-        if (current?.Id == target.Id && tracker.GetSession(target.Id) is not null)
-            tracker.SetSession(target.Id, capture.SnapshotSession(target));
+        // Opening the workspace that is already active means "put my windows back": use the saved layout
+        // (zones and saved positions), not a snapshot of where windows drifted to. A -> B -> A still returns
+        // to A exactly as it was left, because leaving A wrote that session above.
+        if (current?.Id == target.Id) tracker.ClearSession(target.Id);
         var session = tracker.GetSession(target.Id);
         var o = options ?? new RestoreOptions();
         var effective = new RestoreOptions
@@ -48,7 +55,7 @@ public sealed class WorkspaceSwitcher(IWindowSystem windows, SessionTracker trac
             foreach (var old in outgoing.Where(w => !targetHandles.Contains(w.Handle)))
             {
                 // Restore may await launches for seconds; a recycled HWND is not our outgoing app.
-                if (windows.IsAlive(old.Handle) && windows.Get(old.Handle) is { } live &&
+                if (windows.IsAlive(old.Handle) && windows.Get(old.Handle) is { IsHidden: false } live &&
                     live.ProcessId == old.ProcessId && live.AppKey == old.AppKey)
                     windows.Minimize(old.Handle);
             }

@@ -102,7 +102,7 @@
                                 <ProgressRing Grid.Column="2" IsActive="{Binding IsOpening}"
                                               Visibility="{Binding IsOpening, Converter={StaticResource BoolVisibility}}"
                                               Width="24" Height="24" />
-                                <Button Grid.Column="3" Content="Open" Command="{Binding OpenCommand}"
+                                <Button Grid.Column="3" Content="{x:Bind OpenShortLabel, Mode=OneWay}" Command="{Binding OpenCommand}"
                                         MinWidth="64" />
                                 <Button Grid.Column="4" Content="Edit layout" Command="{Binding EditCommand}"
                                         AutomationProperties.Name="{x:Bind EditLayoutAutomationName, Mode=OneWay}" />
