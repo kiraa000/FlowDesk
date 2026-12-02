@@ -69,7 +69,7 @@ internal sealed class EncryptedClipboardStore(string folder)
         if (!purgePending) return;
         File.Delete(path); File.Delete(path + ".tmp"); purgePending = false;
     }
-    private static byte[] Transform(byte[] input, bool protect)
+    internal static byte[] Transform(byte[] input, bool protect, int maximumBytes = MaxFileBytes)
     {
         var source = new Blob { Length = input.Length, Data = Marshal.AllocHGlobal(input.Length) };
         Blob output = default;
@@ -78,7 +78,7 @@ internal sealed class EncryptedClipboardStore(string folder)
             Marshal.Copy(input, 0, source.Data, input.Length);
             bool ok = protect ? CryptProtectData(ref source, null, 0, 0, 0, 1, out output) : CryptUnprotectData(ref source, 0, 0, 0, 0, 1, out output);
             if (!ok) throw new CryptographicException("Clipboard encryption is unavailable.");
-            if (output.Length < 0 || output.Length > MaxFileBytes) throw new CryptographicException("Clipboard data is too large.");
+            if (output.Length < 0 || output.Length > maximumBytes) throw new CryptographicException("Encrypted data is too large.");
             byte[] result = new byte[output.Length]; Marshal.Copy(output.Data, result, 0, output.Length); return result;
         }
         finally

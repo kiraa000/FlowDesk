@@ -10,10 +10,11 @@ public sealed record AiOptions
     public AiOptions(AiProviderKind provider = AiProviderKind.Anthropic, string? baseUrl = "https://api.openai.com/v1",
         string? model = null, bool showFallback = true, string? anthropicModel = null,
         string? openAICompatibleModel = null, string? openRouterModel = null, string? deepSeekModel = null,
-        string? openCodeGoModel = null, bool sharePcInfo = true, bool searchWeb = true)
+        string? openCodeGoModel = null, bool sharePcInfo = true, bool searchWeb = true, bool saveConversations = true)
     {
         Provider = provider; BaseUrl = baseUrl ?? "https://api.openai.com/v1"; ShowFallback = showFallback;
         SharePcInfo = sharePcInfo; SearchWeb = searchWeb;
+        SaveConversations = saveConversations;
         if (model is not null) Model = model;
         if (anthropicModel is not null) AnthropicModel = anthropicModel;
         if (openAICompatibleModel is not null) OpenAICompatibleModel = openAICompatibleModel;
@@ -55,6 +56,7 @@ public sealed record AiOptions
     public bool SharePcInfo { get; init; } = true;
     /// <summary>Let the provider search the web for an ordinary answer (see AiRules.SearchesWeb for which providers can).</summary>
     public bool SearchWeb { get; init; } = true;
+    public bool SaveConversations { get; init; } = true;
 }
 public interface IAiCredentialStore
 {
@@ -194,7 +196,11 @@ public interface IAiAnswerProvider
         => StreamAsync(question, token);
 }
 
-public sealed record AiTurn(string Question, string Answer, string Status = "");
+public sealed record AiTurn(string Question, string Answer, string Status = "", string AttachmentNote = "", string? DisplayQuestion = null)
+{
+    public string ShownQuestion => string.IsNullOrEmpty(DisplayQuestion) ? Question : DisplayQuestion;
+    public string ContextQuestion => AttachmentNote.Length == 0 ? Question : Question + "\n" + AttachmentNote;
+}
 
 public sealed class AiCommandSource(Func<AiAvailability> available, Func<string, Task> ask) : IModeCommandSource
 {
@@ -225,20 +231,23 @@ public sealed class AiAnswerSession(TimeSpan? timeout = null)
     public IReadOnlyList<AiTurn> Turns => turns;
     public event Action? Changed;
     public string Question { get; private set; } = "";
+    public string DisplayQuestion { get; private set; } = "";
+    public string ShownQuestion => DisplayQuestion.Length == 0 ? Question : DisplayQuestion;
     public string Answer { get; private set; } = "";
     public string Status { get; private set; } = "";
     public bool Visible { get; private set; }
     public bool Streaming { get; private set; }
-    public async Task AskAsync(IAiAnswerProvider provider, string question, TimeSpan? limit = null)
+    public string AttachmentNote { get; private set; } = "";
+    public async Task AskAsync(IAiAnswerProvider provider, string question, TimeSpan? limit = null, string attachmentNote = "", string displayQuestion = "")
     {
         Cancel();
-        if (Visible && Question.Length > 0) turns.Add(new(Question, Answer, Status));
-        while (turns.Count > 10) turns.RemoveAt(0);
+        if (Visible && Question.Length > 0) turns.Add(new(Question, Answer, Status, AttachmentNote, DisplayQuestion));
         var history = turns.Where(t => t.Status.Length == 0 && t.Answer.Length > 0).ToArray();
         long expected = ++generation;
         TimeSpan budget = limit ?? timeout ?? TimeSpan.FromSeconds(60);
         using var cancellation = new CancellationTokenSource(budget);
-        request = cancellation; Question = question; Answer = ""; Status = AiRules.AnsweringStatus; Visible = true; Streaming = true; Changed?.Invoke();
+        request = cancellation; Question = question; DisplayQuestion = displayQuestion.Length == 0 ? question : displayQuestion;
+        AttachmentNote = attachmentNote; Answer = ""; Status = AiRules.AnsweringStatus; Visible = true; Streaming = true; Changed?.Invoke();
         try
         {
             await foreach (var chunk in provider.StreamAsync(question, history, cancellation.Token))
@@ -273,7 +282,18 @@ public sealed class AiAnswerSession(TimeSpan? timeout = null)
         if (!Streaming) return;
         ++generation; request?.Cancel(); request = null; Streaming = false; Status = "Cancelled"; Changed?.Invoke();
     }
-    public void Close() { Cancel(); ++generation; turns.Clear(); Question = ""; Answer = ""; Status = ""; Visible = false; Changed?.Invoke(); }
+    public AiTurn[] Snapshot() => turns.Append(new(Question, Answer, Status, AttachmentNote, DisplayQuestion)).Where(t => t.Question.Length > 0 && t.Answer.Length > 0 && t.Status.Length == 0).ToArray();
+    public void Restore(IReadOnlyList<AiTurn> saved)
+    {
+        Close();
+        var successful = saved.Where(t => t.Status.Length == 0 && t.Answer.Length > 0).ToArray();
+        if (successful.Length == 0) return;
+        turns.AddRange(successful.SkipLast(1));
+        var last = successful[^1]; Question = last.Question; DisplayQuestion = last.DisplayQuestion ?? "";
+        Answer = last.Answer; AttachmentNote = last.AttachmentNote;
+        Visible = true; Changed?.Invoke();
+    }
+    public void Close() { Cancel(); ++generation; turns.Clear(); Question = ""; DisplayQuestion = ""; Answer = ""; AttachmentNote = ""; Status = ""; Visible = false; Changed?.Invoke(); }
 }
 
 /// <summary>Incremental SSE framing, bounded against malformed endpoints; accepts arbitrary read boundaries.</summary>

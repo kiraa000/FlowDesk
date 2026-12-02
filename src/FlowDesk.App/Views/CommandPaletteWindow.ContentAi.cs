@@ -47,8 +47,10 @@ internal sealed partial class CommandPaletteWindow
     public void UpdateContentPreview(long version, PaletteContentPreview preview)
     {
         if (!IsOpen || version != contentPreviewVersion || contentPreview is null) return;
+        bool focusLanguage = contentPreview.Language is null && preview.Language is not null;
         contentPreview = preview;
         RenderAnswer();
+        if (focusLanguage) SchedulePreviewFocus(version);
     }
 
     public bool IsContentPreview(long version) => IsOpen && version == contentPreviewVersion && contentPreview is not null;
@@ -81,6 +83,7 @@ internal sealed partial class CommandPaletteWindow
     {
         if (contentPreview is null) return;
         contentPreview = null;
+        CancelAiFindRequest();
         contentPreviewLanguageBox = null;
         contentPreviewVersion++;
         contentPreviewFocusVersion++;
@@ -124,7 +127,8 @@ internal sealed partial class CommandPaletteWindow
     {
         if (contentPreview is not { Language: not null } preview) return;
         string language = (value ?? "").Trim();
-        AnswerQuestion.Text = "Translate clipboard to " + (language.Length == 0 ? "…" : language);
+        string subject = preview.Title.Contains("selection", StringComparison.OrdinalIgnoreCase) && !preview.Title.Contains("Clipboard", StringComparison.Ordinal) ? "selection" : "clipboard";
+        AnswerQuestion.Text = "Translate " + subject + " to " + (language.Length == 0 ? "…" : language);
         KeyboardHint.Text = preview.SubmitLanguage is null ? preview.Hint
             : language.Length == 0 ? "Enter · Choose a language   Esc · Cancel"
             : "Enter · Send to " + language + "   Esc · Cancel";

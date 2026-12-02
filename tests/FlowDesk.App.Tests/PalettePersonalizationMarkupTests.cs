@@ -72,7 +72,7 @@ public sealed class PalettePersonalizationMarkupTests
         Assert.Contains("KeepsPaletteOpen: true", decorate);
         Assert.DoesNotContain("NeedsConfirm: true", decorate);
         Assert.DoesNotContain("RequiresEnter: true", decorate);
-        Assert.Contains("!PalettePin.IsEphemeral(item.Kind)", decorate); // aliases: stable commands only
+        Assert.Contains("!PalettePin.IsEphemeral(item.Kind, item.Id)", decorate); // stable AI command ids support aliases too
         Assert.Contains("(session ? \"Pinned for this session", source); // ephemeral pins are session-only
     }
 

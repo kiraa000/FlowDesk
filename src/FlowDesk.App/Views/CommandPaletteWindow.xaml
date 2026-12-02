@@ -5,7 +5,7 @@
     <!-- Size, placement, theme and behaviour live in CommandPaletteWindow.xaml.cs.
          At 640 x 564 this is 44 search + a 24 px prefix-hint row + up to 416 results + a 32 px footer,
          on the 4 px grid. -->
-    <Grid x:Name="Root"
+    <Grid x:Name="Root" AllowDrop="True" DragOver="Attachments_DragOver" Drop="Attachments_Drop"
           Background="{ThemeResource PaletteSurfaceBackgroundBrush}"
           BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
           BorderThickness="1"
@@ -47,7 +47,9 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid Grid.Row="0">
+            <StackPanel Grid.Row="0" Spacing="8">
+            <StackPanel x:Name="AttachmentChips" Spacing="4" Visibility="Collapsed" />
+            <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -75,7 +77,10 @@
                          Style="{StaticResource PaletteSearchBoxStyle}"
                          PlaceholderText="Search workspaces, apps, actions…"
                          AutomationProperties.Name="Command palette search"
-                         TextChanged="SearchBox_TextChanged" />
+                          Paste="AiInput_Paste" TextChanged="SearchBox_TextChanged" />
+                <Button x:Name="AttachFileButton" Grid.Column="2" Content="Attach file" Visibility="Collapsed"
+                        Margin="8,0,0,0" MinHeight="32" Click="AttachFile_Click" AutomationProperties.Name="Attach file"
+                        ToolTipService.ToolTip="Attach file (Ctrl+O)" />
                 <Button x:Name="ClearClipboardButton"
                         Grid.Column="2"
                         Content="Clear"
@@ -85,6 +90,7 @@
                         Visibility="Collapsed"
                         Click="ClearClipboard_Click" />
             </Grid>
+            </StackPanel>
 
             <!-- Prefix hint and the shared content surface share one layout row, so recent rows
                  never sit under the hint. Code collapses the hint when it does not apply. -->
@@ -196,6 +202,7 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <Button x:Name="NewQuestionButton" Content="New question" HorizontalAlignment="Right"
                                 Click="NewQuestion_Click" ToolTipService.ToolTip="New question (Ctrl+N)" Visibility="Collapsed" />
@@ -230,6 +237,8 @@
                                    TextWrapping="Wrap"
                                    AutomationProperties.LiveSetting="Polite"
                                    AutomationProperties.Name="AI answer status" />
+                        <StackPanel x:Name="AnswerActionButtons" Grid.Row="3" Orientation="Horizontal" Spacing="8"
+                                    Margin="0,8,0,0" Visibility="Collapsed" />
                     </Grid>
 
                     <!-- Command output pane: same surface as the results list and the answer; code keeps
@@ -360,6 +369,8 @@
                            AutomationProperties.LiveSetting="Polite"
                            AutomationProperties.Name="Command palette results"
                            VerticalAlignment="Center"
+                           TextWrapping="NoWrap"
+                           MaxLines="1"
                            TextTrimming="CharacterEllipsis" />
                 <!-- Inline caution for confirm rows; code shows it and raises LiveRegionChanged. -->
                 <TextBlock x:Name="ConfirmationText"

@@ -64,6 +64,14 @@ internal interface IUIAutomationElement
     void BuildUpdatedCache([MarshalAs(UnmanagedType.Interface)] object cacheRequest,
         [MarshalAs(UnmanagedType.Interface)] out IUIAutomationElement updatedElement);
     void GetCurrentPropertyValue(int propertyId, [MarshalAs(UnmanagedType.Struct)] out object value);
+    void GetCurrentPropertyValueEx(int propertyId, [MarshalAs(UnmanagedType.Bool)] bool ignoreDefaultValue,
+        [MarshalAs(UnmanagedType.Struct)] out object value);
+    void GetCachedPropertyValue(int propertyId, [MarshalAs(UnmanagedType.Struct)] out object value);
+    void GetCachedPropertyValueEx(int propertyId, [MarshalAs(UnmanagedType.Bool)] bool ignoreDefaultValue,
+        [MarshalAs(UnmanagedType.Struct)] out object value);
+    void GetCurrentPatternAs(int patternId, in Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object pattern);
+    void GetCachedPatternAs(int patternId, in Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object pattern);
+    void GetCurrentPattern(int patternId, [MarshalAs(UnmanagedType.IUnknown)] out object pattern);
 }
 
 [ComImport, Guid("14314595-b4bc-4055-95f2-58f2e42c9855"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

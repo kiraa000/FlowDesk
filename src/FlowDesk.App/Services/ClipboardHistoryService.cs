@@ -15,6 +15,19 @@ internal sealed class ClipboardHistoryService : IDisposable
     private readonly uint cloud = RegisterClipboardFormatW("CanUploadToCloudClipboard");
     private bool listening, writing;
     private uint ownSequence;
+    private int suppression;
+    public IDisposable SuppressCapture() { suppression++; return new CaptureScope(this); }
+    private sealed class CaptureScope(ClipboardHistoryService owner) : IDisposable
+    {
+        private bool disposed;
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            owner.ownSequence = GetClipboardSequenceNumber();
+            owner.suppression--;
+        }
+    }
     public ClipboardHistory History { get; } = new();
     public ClipboardHistoryService(nint hwnd, Action changed) { this.hwnd = hwnd; this.changed = changed; callback = OnMessage; }
     public void SetEnabled(bool enabled)
@@ -39,7 +52,7 @@ internal sealed class ClipboardHistoryService : IDisposable
     public void Delete(long id) { History.Delete(id); changed(); }
     private nint OnMessage(nint window, uint message, nuint wParam, nint lParam, nuint id, nuint data)
     {
-        if (message == 0x031D && listening && !writing && GetClipboardSequenceNumber() != ownSequence)
+        if (message == 0x031D && listening && !writing && suppression == 0 && GetClipboardSequenceNumber() != ownSequence)
         {
             // Never let clipboard failures (or contents) escape into a native callback or a crash log.
             try { Capture(); } catch { }
@@ -124,11 +137,8 @@ internal sealed class ClipboardHistoryService : IDisposable
     {
         // Mark every write as excluded as well as suppressing its sequence: queued notifications must
         // not re-capture it, and Windows/cloud history should not persist our memory-only history.
-        nint value = AllocateText(text), marker = GlobalAlloc(0x42, 4);
-        if (marker == 0) { GlobalFree(value); throw new InvalidOperationException("Clipboard unavailable."); }
-        nint p = GlobalLock(marker);
-        if (p == 0) { GlobalFree(value); GlobalFree(marker); throw new InvalidOperationException("Clipboard unavailable."); }
-        Marshal.WriteInt32(p, 1); GlobalUnlock(marker);
+        if (exclude == 0 || history == 0 || cloud == 0) throw new InvalidOperationException("Clipboard privacy unavailable.");
+        nint value = AllocateText(text);
         writing = true;
         try
         {
@@ -137,15 +147,30 @@ internal sealed class ClipboardHistoryService : IDisposable
             {
                 if (!EmptyClipboard()) throw new InvalidOperationException("Clipboard unavailable.");
                 // Set the exclusion before text; if it fails, do not expose text without its privacy flag.
-                if (SetClipboardData(exclude, marker) == 0) throw new InvalidOperationException("Clipboard unavailable.");
-                marker = 0;
+                SetPrivacyMarker(exclude, 1);
+                SetPrivacyMarker(history, 0);
+                SetPrivacyMarker(cloud, 0);
                 if (SetClipboardData(13, value) == 0) throw new InvalidOperationException("Clipboard unavailable.");
                 value = 0;
                 ownSequence = GetClipboardSequenceNumber();
             }
             finally { CloseClipboard(); }
         }
-        finally { writing = false; if (value != 0) GlobalFree(value); if (marker != 0) GlobalFree(marker); }
+        finally { writing = false; if (value != 0) GlobalFree(value); }
+    }
+    private static void SetPrivacyMarker(uint format, int flag)
+    {
+        nint marker = GlobalAlloc(0x42, 4);
+        if (marker == 0) throw new InvalidOperationException("Clipboard unavailable.");
+        try
+        {
+            nint pointer = GlobalLock(marker);
+            if (pointer == 0) throw new InvalidOperationException("Clipboard unavailable.");
+            try { Marshal.WriteInt32(pointer, flag); } finally { GlobalUnlock(marker); }
+            if (SetClipboardData(format, marker) == 0) throw new InvalidOperationException("Clipboard unavailable.");
+            marker = 0;
+        }
+        finally { if (marker != 0) GlobalFree(marker); }
     }
     public void CopyEntry(ClipboardEntry entry)
     {

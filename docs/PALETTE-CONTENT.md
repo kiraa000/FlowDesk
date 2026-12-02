@@ -64,6 +64,12 @@ Ctrl+Enter copies. Pin/Unpin keeps the item in the list. Licence: Unicode Licens
 its source hashes are documented in `third_party/Unicode/README.md` with `LICENSE.txt` alongside it.
 The hashes are local provenance only; there is no download step.
 
+## Mixed search order
+
+Explicit `find:`, `do:`/`actions:`, `timer …`, `remind …` and exact window-name rows lead their results.
+The web-search fallback (**Search the web for …**) is always last: it never outranks a matching AI,
+selection-action or AI-command row, so Enter runs the matching row instead of opening a search tab.
+
 ## Snippets and text expansion
 
 Snippets are managed in Settings (Snippets section) with name, keyword and text. Searchable in the palette
@@ -82,6 +88,19 @@ layouts/controls, when accessibility state is unknown, and while game mode is on
 focus change, a stale key or a batch older than 250 ms cancels the replacement. The low-level keyboard hook
 only buffers keys; decoding, UIA and injection run on a background worker, and the feature fails closed.
 Automatic replacement is skipped if the expanded text exceeds 16,000 characters.
+
+## Timers and reminders
+
+Type `timer <length> [label]`, e.g. `timer 10m`, `timer 1h 30m tea` or `timer 25 min break`; a timer is
+between 1 second and 24 hours. Type `remind <when> <text>`, with a clock time (`17:00`, `5pm`), `tomorrow
+9:00` or a delay (`in 20m`). The reminder must be in the future within 30 days and the text 1-200
+characters. Input times accept the current culture's 12/24 h forms; rows and notifications show 24 h.
+
+`timers` and `reminders` list active items with time left. Enter cancels a row, Ctrl+Enter restarts a timer,
+and `Cancel all timers` appears when two or more timers are running. Up to 50 active items are saved in
+`palette-timers.json` in the FlowDesk data folder. When an item is due, a Windows notification titled
+**Timer done** or **Reminder** shows its label or text with a **Snooze 5 min** action. At startup a missed
+reminder fires once with `(missed at 17:00)` and past timers are dropped.
 
 ## Clipboard history
 
@@ -102,6 +121,12 @@ Preview (decoded bitmap or full path list); nothing is launched or uploaded.
 
 ## AI on clipboard or text
 
+Selected-text actions, editable AI command templates, paste-back, code-copy and Save as snippet are
+documented in [AI questions in the palette](PALETTE-AI.md). Selection reads happen only on explicit actions,
+never while searching. Direct UI Automation selection reads are tried first, then guarded Ctrl+C (also with
+Windows history/sync on). The preview warns when Windows history may keep the copied text. Unsupported
+clipboard formats still cause a safe refusal before copying; paste-back writes all three privacy markers.
+
 Rows: **Summarise clipboard**, **Rewrite clipboard**, **Explain clipboard**, **Translate clipboard to…**,
 plus the same actions on a text clipboard-history row. Nothing is read or sent when the row is highlighted.
 
@@ -119,7 +144,7 @@ language is rejected before sending.
 Entry points:
 
 - Commands row: `ai safe actions <request>` (e.g. `ai safe actions lower brightness to 40`).
-- AI mode: select **Plan safe actions** for the typed request, or begin with `do:` or `actions ` (e.g. `do: mute`). A question that starts with a plain "Do ..." gets a normal answer.
+- AI mode: select **Plan safe actions** for the typed request, or begin with `do:` or `actions:` (e.g. `do: mute`). Questions starting with plain "Do ..." or "Actions ..." get normal answers.
 
 The request is planned, never run while planning. The preview lists each action with plain names and
 values; disallowed rows say **Not allowed** and are skipped. A plan runs only once, on a fresh plain Enter;
@@ -127,7 +152,9 @@ Esc cancels, and a late plan response is discarded. Each action is revalidated a
 before it runs. Page names come from the curated ms-settings catalogue; app, workspace and layout names
 must match exactly and be unique.
 
-Safe actions send the names of your apps, workspaces and settings to the provider so it can plan.
+Safe actions send the names of your apps, workspaces, settings, monitors and running apps to the provider so it can plan.
+Running apps use process display names only: no window titles or executable paths are sent. Several windows of one
+app use its most recent visible window, as stated in the preview; two apps with the same name are refused.
 
 | Allowed action | Value / range |
 |---|---|
@@ -136,8 +163,28 @@ Safe actions send the names of your apps, workspaces and settings to the provide
 | `mute`, `do_not_disturb`, `game_mode` | `on` or `off` |
 | `theme` | `light` or `dark` |
 | `open_app`, `open_settings`, `open_workspace`, `switch_workspace`, `apply_layout` | exact catalogue name |
-| `start_focus` | 1-240 minutes, mode `normal` |
+| `start_focus` | 1-240 minutes, mode `normal`; optional `blocked_apps` (1-10 unique app catalogue names, this session only) |
 | `stop_focus`, `show_desktop` | no value |
+| `snap_window` | exact running `app`; `position`: left, right, top, bottom, top_left, top_right, bottom_left, bottom_right, maximize, center |
+| `move_window_to_monitor` | exact running `app`; `monitor`: next or a unique friendly monitor name |
+| `focus_window` | exact running `app` |
+| `minimize_other_windows` | optional running `app` to keep; FlowDesk is always kept |
+| `save_workspace` | new name only, no overwrite; tool argument `name` (strict JSON actions use `workspace_name`) |
+| `set_timer` | exactly one integer: `minutes` 1-1440 or `seconds` 1-86400; optional `label`, up to 200 characters |
+| `set_reminder` | future local `at` in `yyyy-MM-ddTHH:mm`, at most 30 days away; required `text`, up to 200 characters |
+
+Timer/reminder plans show their length or local day/time and text before you confirm. Planning includes the current
+local date/time and UTC offset. Reminder times are checked again immediately before execution: a time that passed
+while reviewing is skipped, never moved to tomorrow. Ambiguous or nonexistent daylight-saving times are refused.
+A full timer list or a time that passes at execution reports a plain failure; later steps continue. These actions
+use the same timer service, persistence and notifications as the normal palette timer commands.
+
+Window actions never request elevation. A window that cannot be controlled reports **Failed: needs administrator**;
+later steps still run. Save workspace uses the same capture, fit-to-monitor and live-window binding path as Save open
+windows; unsupported captures are skipped. Browser tabs still need links supplied on the workspace page.
+With `blocked_apps`, Focus uses that temporary app list instead of the saved profile's app rules for this session.
+The saved profile is unchanged; saved blocked sites and break preferences still apply. An app without a safe executable
+or packaged-app identity cannot be blocked from AI. Without `blocked_apps`, the saved profile is used as before.
 
 At most 8 actions. The provider may answer with strict JSON or a complete Anthropic/OpenAI tool-call
 envelope; partial deltas, unknown fields, duplicate keys and unknown actions are refused. There is no
@@ -145,6 +192,10 @@ shell, script, process, power, registry, file, network, import or arbitrary-sett
 brightness is not implemented and reports as unsupported; use Windows Settings.
 
 ## Not verified / open points
+
+AI file finding is described in [PALETTE-AI.md](PALETTE-AI.md#find-files-with-ai). It sends only the typed request and
+today's date (plus fixed filter instructions), then executes a validated filter locally. Unknown keys, duplicate keys,
+invalid dates, paths and search operators in filename terms are refused. No file names, paths or results go to AI.
 
 - No runtime, UI or privacy-marker verification has been done for this document. One headless test bounds warm
   local tool/colour/emoji queries under 50 ms, and the `{clipboard}` read bound is unit-tested.

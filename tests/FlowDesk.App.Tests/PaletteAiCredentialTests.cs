@@ -34,7 +34,9 @@ public sealed class PaletteAiCredentialTests
         string window = File.ReadAllText(Path.Combine(root, "CommandPaletteWindow.Ai.cs"));
         Assert.Contains("if (answer.Streaming) answer.Cancel(); else ReturnFromAnswer()", window);
         Assert.Contains("SearchBox.IsReadOnly = visible", window);
-        Assert.Contains("_ = LoadAnswerAsync(provider, question)", window);
+        Assert.Contains("_ = LoadAnswerAsync(", window);
+        Assert.Contains("live.WithAttachments(submitted)", window);
+        Assert.Contains("question, AiAttachments.Note(submitted)", window);
         Assert.Contains("TimeSpan.FromMilliseconds(40)", window);
         Assert.Contains("AnswerBody.Focus(FocusState.Programmatic)", window);
         Assert.DoesNotContain("WebView", markup);

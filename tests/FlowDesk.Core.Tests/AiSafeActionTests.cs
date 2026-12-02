@@ -21,13 +21,14 @@ public sealed class AiSafeActionTests
     [InlineData("do you know a good recipe")]
     [InlineData("don't explain, just answer")]
     [InlineData("actionscript question")]
+    [InlineData("actions speak louder than words - explain")]
     public void OrdinaryQuestionsAreNotSafeActionRequests(string question)
         => Assert.Null(AiSafeActions.SafeActionRequest(question));
 
     [Theory]
     [InlineData("do: mute", "mute")]
     [InlineData("  DO:   volume 40 ", "volume 40")]
-    [InlineData("actions mute", "mute")]
+    [InlineData("actions: mute", "mute")]
     [InlineData("safe actions open Notepad", "open Notepad")]
     public void ExplicitPrefixesStartTheSafeActionPlanner(string question, string request)
         => Assert.Equal(request, AiSafeActions.SafeActionRequest(question));

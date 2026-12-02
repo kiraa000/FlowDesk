@@ -17,6 +17,7 @@ public sealed class FocusNotifications : IDisposable
     private readonly Dictionary<string, WindowInfo> allowances = [];
     private readonly Dictionary<string, string> siteAllowances = [];
     private readonly Dictionary<string, NotificationPrompt> prompts = [];
+    private readonly Dictionary<string, Action> snoozes = [];
     private bool registered;
     private bool subscribed;
     internal const string TrayNotice = "FlowDesk is still running in the tray. Use Exit in the tray menu to close it.";
@@ -80,6 +81,23 @@ public sealed class FocusNotifications : IDisposable
     /// <summary>Short app notification for non-focus state changes (window shortcuts pause toggle).</summary>
     public bool ShowMessage(string message) => Show(message);
 
+    /// <summary>Timer or reminder toast with a Snooze action. The callback runs on the activation queue.</summary>
+    public bool ShowTimer(string title, string message, Action? snooze = null)
+    {
+        string token = "";
+        string actions = "";
+        if (snooze is not null)
+        {
+            if (snoozes.Count >= 128) snoozes.Remove(snoozes.Keys.First());
+            token = Guid.NewGuid().ToString("N");
+            snoozes[token] = snooze;
+            actions = $"<actions><action content=\"Snooze 5 min\" arguments=\"snooze={token}\" activationType=\"foreground\"/></actions>";
+        }
+        if (Show(title, message, actions)) return true;
+        if (token.Length > 0) snoozes.Remove(token);
+        return false;
+    }
+
     /// <summary>
     /// Toast with one Cancel action. The returned handle is disposed when the caller's opportunity ends; a
     /// click after that does nothing. The cancel callback may run on the notification activation thread.
@@ -102,7 +120,8 @@ public sealed class FocusNotifications : IDisposable
         prompt.InvokeCancel();
         return true;
     }
-    private bool Show(string message, string actions = "")
+    private bool Show(string message, string actions = "") => Show("FlowDesk", message, actions);
+    private bool Show(string title, string message, string actions)
     {
         LastNotificationId = 0; LastFailure = null; LastSetting = null;
         if (!registered) { LastFailure = RegistrationFailure ?? "NotRegistered"; return false; }
@@ -111,7 +130,9 @@ public sealed class FocusNotifications : IDisposable
             var setting = manager.Setting;
             LastSetting = setting.ToString();
             if (setting != AppNotificationSetting.Enabled) { LastFailure = "NotificationsNotEnabled"; return false; }
-            var xml = $"<toast duration=\"long\"><visual><binding template=\"ToastGeneric\"><text>FlowDesk</text><text>{SecurityElement.Escape(message)}</text></binding></visual>{actions}</toast>";
+            title = new string(title.Where(c => !char.IsControl(c)).ToArray());
+            message = new string(message.Where(c => !char.IsControl(c)).ToArray());
+            var xml = $"<toast duration=\"long\"><visual><binding template=\"ToastGeneric\"><text>{SecurityElement.Escape(title)}</text><text>{SecurityElement.Escape(message)}</text></binding></visual>{actions}</toast>";
             var notification = new AppNotification(xml);
             manager.Show(notification);
             LastNotificationId = notification.Id;
@@ -143,6 +164,12 @@ public sealed class FocusNotifications : IDisposable
             TryCancelPrompt(argument[7..]); // an old toast after the opportunity ended changes nothing
             return;
         }
+        if (argument.StartsWith("snooze=", StringComparison.Ordinal))
+        {
+            if (snoozes.Remove(argument[7..], out var snooze)) snooze();
+            else error("That timer is no longer available.");
+            return;
+        }
         activate();
         if (argument.StartsWith("allow=", StringComparison.Ordinal))
         {
@@ -165,6 +192,7 @@ public sealed class FocusNotifications : IDisposable
         allowances.Clear();
         siteAllowances.Clear();
         prompts.Clear();
+        snoozes.Clear();
     }
 
     public sealed class NotificationPrompt(FocusNotifications owner, string token, Action cancelled) : IDisposable

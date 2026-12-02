@@ -4,6 +4,25 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.9] - 2026-12-02
+
+### New
+- **AI on selected text.** Select text in any app, open the palette and choose **Rewrite selection**, **Fix spelling and grammar**, **Make shorter**, **Make more formal**, **Translate selection to…**, **Explain selection** or **Summarise selection**. You see what will be sent first; a second Enter sends. **Replace selection** puts the result back in place, and your clipboard is restored.
+- **Your own AI commands.** Settings has a new **AI commands** list: save a prompt with `{selection}`, `{clipboard}` or `{query}`, choose to show, replace or copy the result, and find it by name or keyword in the palette. Four editable examples are included.
+- **Answer actions.** AI answers can be pasted into the app you came from, code blocks can be copied on their own, and an answer can be saved as a snippet.
+- **More AI actions.** Palette AI can now snap an app window, move it to another monitor, bring it to the front, minimize other windows, save your open windows as a new workspace, start Focus with blocked apps, and set timers and reminders. Every plan is shown first and runs only after you press Enter.
+- **Timers and reminders.** Type `timer 10m tea` or `remind 17:00 call mom`. A Windows notification comes at the time, with **Snooze 5 min**. `timers` and `reminders` list and cancel them.
+- **Find files with AI.** Type `find: pdf files from last week`. Only your words go to the AI; the search runs on your PC and shows what it searched for.
+- **Attachments.** Attach text files, images and (where the provider supports it) PDFs to an AI question with **Attach file**, Ctrl+O, drag and drop or Ctrl+V.
+- **Recent chats.** AI conversations are saved on this PC, encrypted, and listed as **Recent chats**. Open one to read it again or continue it. Turn saving off or clear everything in AI settings.
+
+### Fixed
+- **Replace selection** and **Paste into app** fall back to Copy when the app did not take the text, and never overwrite something you copied in the meantime.
+- Reminders keep the right time across daylight-saving changes. A timer or reminder whose notification cannot be shown is kept as missed instead of lost.
+- Long selected-text questions are saved to Recent chats, and one damaged record no longer clears the whole history.
+- Importing settings no longer turns **Save AI conversations** back on.
+- AI actions never control administrator windows, even when FlowDesk runs as administrator.
+
 ## [1.4.8] - 2026-12-01
 
 ### New

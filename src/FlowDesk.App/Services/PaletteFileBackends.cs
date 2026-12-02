@@ -8,6 +8,28 @@ namespace FlowDesk.App.Services;
 
 internal static class PaletteFileBackends
 {
+    internal static string Profile => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    internal static IReadOnlyDictionary<string, string> KnownFolders() => new Dictionary<string, string>
+    {
+        ["documents"] = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        ["desktop"] = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+        ["pictures"] = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+        ["music"] = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
+        ["videos"] = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
+        ["downloads"] = DownloadsFolder()
+    };
+    private static string DownloadsFolder()
+    {
+        nint pointer = 0;
+        try
+        {
+            // Known-folder resolution includes a redirected Downloads folder, never guesses a user path.
+            var id = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+            return SHGetKnownFolderPath(ref id, 0, 0, out pointer) == 0 ? Marshal.PtrToStringUni(pointer) ?? "" : "";
+        }
+        finally { if (pointer != 0) Marshal.FreeCoTaskMem(pointer); }
+    }
+    [DllImport("shell32.dll")] private static extern int SHGetKnownFolderPath(ref Guid id, uint flags, nint token, out nint path);
     public static async Task<IPaletteFileBackend?> DetectAsync()
     {
         // Called once per palette open, away from the dispatcher. No service start, disk walk or install.
@@ -34,7 +56,7 @@ internal static class PaletteFileBackends
     }
 }
 
-internal sealed class WindowsSearchFileBackend : IPaletteFileBackend
+internal sealed class WindowsSearchFileBackend : IAiFileSearchBackend
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     public string Name => "Windows Search · User profile";
@@ -59,6 +81,10 @@ internal sealed class WindowsSearchFileBackend : IPaletteFileBackend
         catch (Exception) { return false; }
     }
     public Task<IReadOnlyList<PaletteFile>> SearchAsync(string query, int limit, CancellationToken token)
+        => SearchSqlAsync(() => FileSearchQuery.WindowsSearch(query, PaletteFileBackends.Profile, limit), limit, token);
+    public Task<IReadOnlyList<PaletteFile>> SearchAsync(AiFileFilter filter, int limit, CancellationToken token)
+        => SearchSqlAsync(() => AiFileFinder.WindowsSearch(filter, PaletteFileBackends.Profile, PaletteFileBackends.KnownFolders(), limit), limit, token);
+    private static Task<IReadOnlyList<PaletteFile>> SearchSqlAsync(Func<string> query, int limit, CancellationToken token)
         => PaletteFileBackends.WithLeaseAsync<IReadOnlyList<PaletteFile>>(Gate, () =>
         {
             object? connection = null, rows = null;
@@ -66,7 +92,7 @@ internal sealed class WindowsSearchFileBackend : IPaletteFileBackend
             {
                 token.ThrowIfCancellationRequested();
                 connection = Connect();
-                string sql = FileSearchQuery.WindowsSearch(query, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), limit);
+                string sql = query();
                 rows = ((dynamic)connection).Execute(sql);
                 var result = new List<PaletteFile>();
                 while (!((dynamic)rows).EOF && result.Count < Math.Clamp(limit, 1, 80))
@@ -112,7 +138,7 @@ internal sealed class WindowsSearchFileBackend : IPaletteFileBackend
 
 /// <summary>Documented Everything IPC v1 Unicode queries, with a private message-only reply window.
 /// Wire definitions: voidtools Everything SDK ipc/everything_ipc.h, QUERYW and LISTW. Never loads a DLL.</summary>
-internal sealed class EverythingFileBackend(nint target) : IPaletteFileBackend
+internal sealed class EverythingFileBackend(nint target) : IAiFileSearchBackend
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly ConcurrentDictionary<nint, Reply> Replies = new();
@@ -135,8 +161,10 @@ internal sealed class EverythingFileBackend(nint target) : IPaletteFileBackend
     public string Name => "Everything";
     public static nint Find() => FindWindowW("EVERYTHING_TASKBAR_NOTIFICATION", null);
     public Task<IReadOnlyList<PaletteFile>> SearchAsync(string query, int limit, CancellationToken token)
-        => PaletteFileBackends.WithLeaseAsync(Gate, () => Read(query, limit, token), token);
-    private IReadOnlyList<PaletteFile> Read(string query, int limit, CancellationToken token)
+        => PaletteFileBackends.WithLeaseAsync(Gate, () => Read(query, null, limit, token), token);
+    public Task<IReadOnlyList<PaletteFile>> SearchAsync(AiFileFilter filter, int limit, CancellationToken token)
+        => PaletteFileBackends.WithLeaseAsync(Gate, () => Read("", filter, limit, token), token);
+    private IReadOnlyList<PaletteFile> Read(string query, AiFileFilter? filter, int limit, CancellationToken token)
     {
         _ = WindowClass.Value;
         nint hwnd = CreateWindowExW(0, "FlowDesk.FileSearchReply", "", 0, 0, 0, 0, 0, -3, 0, GetModuleHandleW(null), 0);
@@ -146,7 +174,8 @@ internal sealed class EverythingFileBackend(nint target) : IPaletteFileBackend
         {
             uint id = unchecked((uint)Interlocked.Increment(ref nextReply));
             var reply = new Reply(id, limit); Replies[hwnd] = reply;
-            byte[] bytes = EverythingIpcWire.Query(unchecked((uint)(long)hwnd), id, query, limit);
+            byte[] bytes = filter is null ? EverythingIpcWire.Query(unchecked((uint)(long)hwnd), id, query, limit) :
+                EverythingIpcWire.Query(unchecked((uint)(long)hwnd), id, filter, PaletteFileBackends.Profile, PaletteFileBackends.KnownFolders(), limit);
             buffer = Marshal.AllocHGlobal(bytes.Length); Marshal.Copy(bytes, 0, buffer, bytes.Length);
             var data = new CopyData { Id = 2, Size = bytes.Length, Data = buffer };
             token.ThrowIfCancellationRequested();

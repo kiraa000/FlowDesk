@@ -22,11 +22,35 @@ internal sealed class AiSafeActionExecutor(
     Action<string> report,
     Func<AiSafeAction, bool> settingApplied) : IAiActionExecutor
 {
+    private readonly AiWindowActions windowActions = CreateWindowActions(services);
+    internal static AiWindowActions CreateWindowActions(AppServices services)
+    {
+        var ops = new FlowDesk.Core.Hotkeys.Win32WindowOps();
+        return new(services.Windows, ops, new(ops, services.Windows, services.Desktops),
+            ProcessDisplayName, AiWindowAccess.CanControl);
+    }
+    private static string ProcessDisplayName(FlowDesk.Core.Windows.WindowInfo window)
+    {
+        // WorkspaceCapture.DisplayName uses a UWP window title as a fallback: never send that to AI.
+        if (string.IsNullOrWhiteSpace(window.ExePath)) return "";
+        try { return FileVersionInfo.GetVersionInfo(window.ExePath).FileDescription?.Trim() is { Length: > 0 } name ? name : window.ExeName; }
+        catch (Exception) { return window.ExeName; }
+    }
     public async Task<bool> ExecuteAsync(AiSafeAction action, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         switch (action.Kind)
         {
+            case AiSafeActionKind.SetTimer:
+            case AiSafeActionKind.SetReminder:
+                return AiTimerActions.Execute(action, services.PaletteTimers.Start, services.PaletteTimers.Remind);
+            case AiSafeActionKind.SnapWindow:
+            case AiSafeActionKind.MoveWindowToMonitor:
+            case AiSafeActionKind.MinimizeOtherWindows:
+            case AiSafeActionKind.FocusWindow:
+                return await Task.Run(() => windowActions.Execute(action), token);
+            case AiSafeActionKind.SaveWorkspace:
+                return await SaveWorkspaceAsync(action.Value, token);
             case AiSafeActionKind.Guide:
                 return action.Guide is { } guide && AiGuidance.Open(guide, Environment.SystemDirectory, LaunchPage);
             case AiSafeActionKind.SetSetting:
@@ -79,12 +103,27 @@ internal sealed class AiSafeActionExecutor(
         }
     }
 
-    private async Task<bool> OpenAppAsync(string name)
+    private async Task<bool> SaveWorkspaceAsync(string name, CancellationToken token)
+    {
+        bool Available() => AiDesktopActions.ValidName(name) && !vm.IsBusy &&
+            !vm.WorkspacesCollection.Any(w => string.Equals(w.Name.Trim(), name, StringComparison.OrdinalIgnoreCase));
+        if (!Available()) return false;
+        var captured = await Task.Run(() => services.Capture.CaptureOpenWindows(), token);
+        token.ThrowIfCancellationRequested();
+        if (!Available()) return false; // Recheck after asynchronous capture; never replace a workspace.
+        var selected = captured.Where(c => c.Problem is null).ToArray();
+        if (selected.Length == 0) { report("No open windows can be saved."); return false; }
+        var saved = selected.Select(c => (Item: c.Item.Clone(), c.Window)).ToList();
+        vm.Capture.SaveCaptured(name, saved.Select(s => s.Item).ToList(), saved, captured.Select(c => c.Item.Window));
+        return true;
+    }
+
+    private Task<bool> OpenAppAsync(string name)
     {
         var match = apps.Snapshot.Where(item => item.Title == name).Take(2).ToArray();
-        if (match.Length != 1) { report("That app is no longer available or no longer unique."); return false; }
-        await match[0].Primary();
-        return true;
+        if (match.Length != 1) { report("That app is no longer available or no longer unique."); return Task.FromResult(false); }
+        // App entries carry the code-owned AppsFolder launch identity in Icon (not provider text).
+        return Task.FromResult(PaletteShellIndex.TryLaunch(match[0].Icon, report));
     }
 
     private Task<bool> OpenSettingsAsync(string title)
@@ -148,6 +187,12 @@ internal sealed class AiSafeActionExecutor(
             report("Choose a focus length from 1 to 240 minutes.");
             return false;
         }
+        if (action.BlockedApps is { } names)
+        {
+            var rules = AiFocusActions.Resolve(names, apps.Snapshot);
+            if (rules is null) { report("A blocked app is no longer available or cannot be matched safely."); return false; }
+            return await vm.Focus.StartWithBlockedAppsAsync(minutes, rules);
+        }
         // Start through the existing focus command, then restore the user's stored last choice.
         int previousDuration = vm.Focus.Duration, previousStrictness = vm.Focus.StrictnessIndex;
         try
@@ -172,7 +217,7 @@ internal sealed class AiSafeActionExecutor(
 
     private async Task<bool> StopFocusAsync()
     {
-        var state = services.Focus.State;
+        var state = await Task.Run(() => services.Focus.State);
         if (state is null) { report("No focus session is running."); return false; }
         if (state.Strictness == FocusStrictness.Strict)
         {

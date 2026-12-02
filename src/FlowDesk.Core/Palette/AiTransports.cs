@@ -12,6 +12,45 @@ namespace FlowDesk.Core.Palette;
 
 public static class AiRequestBuilder
 {
+    /// <summary>Closed desktop planner schemas in either provider's complete-tool-call format.
+    /// The text planner includes these schemas too; it does not enable executable provider tools.</summary>
+    public static string DesktopActionToolSchemas(bool anthropic)
+    {
+        var tools = new JsonArray();
+        foreach (string name in new[] { "snap_window", "move_window_to_monitor", "focus_window", "minimize_other_windows", "save_workspace" })
+        {
+            var properties = new JsonObject();
+            var required = new JsonArray();
+            void Text(string key, bool needed = true)
+            {
+                properties[key] = new JsonObject { ["type"] = "string" };
+                if (needed) required.Add(key);
+            }
+            if (name == "save_workspace") Text("name");
+            else Text("app", name != "minimize_other_windows");
+            if (name == "snap_window")
+            {
+                Text("position");
+                properties["position"]!["enum"] = new JsonArray(AiDesktopActions.Positions.Select(p => (JsonNode?)JsonValue.Create(p)).ToArray());
+            }
+            if (name == "move_window_to_monitor") Text("monitor");
+            var schema = new JsonObject { ["type"] = "object", ["properties"] = properties,
+                ["required"] = required, ["additionalProperties"] = false };
+            tools.Add(anthropic ? new JsonObject { ["name"] = name, ["input_schema"] = schema } :
+                new JsonObject { ["type"] = "function", ["function"] = new JsonObject { ["name"] = name, ["parameters"] = schema } });
+        }
+        var focus = JsonNode.Parse("""
+            {"name":"start_focus","parameters":{"type":"object","properties":{"value":{"type":"integer","minimum":1,"maximum":240},"mode":{"type":"string","enum":["normal"]},"blocked_apps":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":10,"uniqueItems":true}},"required":["value","mode"],"additionalProperties":false}}
+            """)!.AsObject();
+        if (anthropic)
+        {
+            var schema = focus["parameters"]!.DeepClone(); focus.Remove("parameters"); focus["input_schema"] = schema;
+            tools.Add(focus);
+        }
+        else tools.Add(new JsonObject { ["type"] = "function", ["function"] = focus });
+        foreach (var tool in AiTimerActions.ToolSchemas(anthropic)) tools.Add(tool!.DeepClone());
+        return tools.ToJsonString();
+    }
     // Credentials never enter request parameters/bodies, settings, error strings or their ToString().
     public static IReadOnlyList<AiTurn> History(string question, IReadOnlyList<AiTurn>? history)
     {
@@ -20,8 +59,8 @@ public static class AiRequestBuilder
         foreach (var turn in (history ?? []).Reverse().Take(10))
         {
             if (turn.Status.Length > 0 || turn.Answer.Length == 0) continue;
-            if ((long)length + turn.Question.Length + turn.Answer.Length > 12000) break;
-            kept.Add(turn); length += turn.Question.Length + turn.Answer.Length;
+            if ((long)length + turn.ContextQuestion.Length + turn.Answer.Length > 12000) break;
+            kept.Add(turn with { Question = turn.ContextQuestion, AttachmentNote = "" }); length += turn.ContextQuestion.Length + turn.Answer.Length;
         }
         kept.Reverse(); return kept;
     }
@@ -373,8 +412,10 @@ public static class AiRequestBuilder
     });
 }
 
-public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null, string? apiKeyOverride = null, Func<string>? machineContext = null, bool webSearch = false, Func<DateTimeOffset>? clock = null) : IAiAnswerProvider
+public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null, string? apiKeyOverride = null, Func<string>? machineContext = null, bool webSearch = false, Func<DateTimeOffset>? clock = null, IReadOnlyList<AiAttachment>? attachments = null) : IAiAnswerProvider
 {
+    public AiOptions Options => options;
+    public PaletteAiProvider WithAttachments(IReadOnlyList<AiAttachment> items) => new(options, credentials, http, apiKeyOverride, machineContext, webSearch, clock, items);
     private static readonly HttpClient SharedHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
     // A web search can legitimately outlast the normal answer budget.
     private static readonly HttpClient SharedHttpSearch = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
@@ -390,6 +431,7 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(RequestTimeout(UsesWebSearch)); token = timeout.Token;
         if (AiRules.Validate(options) is { } error) throw new AiAnswerException(error);
+        var content = await AiAttachments.PrepareAsync(attachments ?? [], options, token).ConfigureAwait(false);
         if (options.SharePcInfo && machineContext is not null)
             question += await Task.Run(machineContext, token).ConfigureAwait(false);
         string key;
@@ -405,9 +447,9 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
         if (diagnostics is not null) AiStreamDiagnostics.WriteRequest(diagnostics, options.Provider, UsesWebSearch);
         // Catch transport failures at MoveNext, so no SDK exception (which might contain headers)
         // can escape to a caller, logger or crash reporter. Never retain an inner exception.
-        var source = options.Provider == AiProviderKind.Anthropic ? AnthropicStream(question, history, key, token)
-            : AiRequestBuilder.UsesResponsesApi(options, UsesWebSearch) ? ResponsesStream(question, history, key, token)
-            : OpenAIStream(question, history, key, token, diagnostics);
+        var source = options.Provider == AiProviderKind.Anthropic ? AnthropicStream(question, history, key, content, token)
+            : AiRequestBuilder.UsesResponsesApi(options, UsesWebSearch) || content.Any(c => c.Kind == AiAttachmentKind.Pdf) ? ResponsesStream(question, history, key, content, token)
+            : OpenAIStream(question, history, key, content, token, diagnostics);
         await using var iterator = source.GetAsyncEnumerator(token);
         while (true)
         {
@@ -420,9 +462,9 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
             yield return iterator.Current;
         }
     }
-    private async IAsyncEnumerable<AiChunk> AnthropicStream(string question, IReadOnlyList<AiTurn> history, string key, [EnumeratorCancellation] CancellationToken token)
+    private async IAsyncEnumerable<AiChunk> AnthropicStream(string question, IReadOnlyList<AiTurn> history, string key, IReadOnlyList<AiAttachmentContent> content, [EnumeratorCancellation] CancellationToken token)
     {
-        using var sdkHttp = new HttpClient(new ForwardHttp(http ?? SharedHttp)) { Timeout = Timeout.InfiniteTimeSpan };
+        using var sdkHttp = new HttpClient(new ForwardHttp(http ?? SharedHttp, content)) { Timeout = Timeout.InfiniteTimeSpan };
         bool search = UsesWebSearch;
         using var client = new AnthropicClient { ApiKey = key, MaxRetries = 0, BaseUrl = "https://api.anthropic.com", HttpClient = sdkHttp, Timeout = RequestTimeout(search), OpenTelemetry = false };
         DateTimeOffset? today = search ? clock?.Invoke() : null;
@@ -457,11 +499,13 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
         }
         if (search && AiRequestBuilder.SourceBlock(cited.Count > 0 ? cited : results) is { } sources) yield return new(sources);
     }
-    private async IAsyncEnumerable<AiChunk> ResponsesStream(string question, IReadOnlyList<AiTurn> history, string key,
+    private async IAsyncEnumerable<AiChunk> ResponsesStream(string question, IReadOnlyList<AiTurn> history, string key, IReadOnlyList<AiAttachmentContent> content,
         [EnumeratorCancellation] CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AiRules.BaseUrl(options).TrimEnd('/') + "/responses");
-        request.Content = new StringContent(AiRequestBuilder.OpenAIResponses(options, question, history, clock?.Invoke()), Encoding.UTF8, "application/json");
+        var payload = JsonNode.Parse(AiRequestBuilder.OpenAIResponses(options, question, history, clock?.Invoke()))!.AsObject();
+        if (!UsesWebSearch) payload.Remove("tools");
+        request.Content = new StringContent(AiAttachments.AddToPayload(payload.ToJsonString(), content, false, true), Encoding.UTF8, "application/json");
         if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         using var response = await (http ?? SharedHttpSearch).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode || string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
@@ -475,12 +519,12 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
         }
         if (AiRequestBuilder.SourceBlock(sources) is { } block) yield return new(block);
     }
-    private async IAsyncEnumerable<AiChunk> OpenAIStream(string question, IReadOnlyList<AiTurn> history, string key,
+    private async IAsyncEnumerable<AiChunk> OpenAIStream(string question, IReadOnlyList<AiTurn> history, string key, IReadOnlyList<AiAttachmentContent> content,
         [EnumeratorCancellation] CancellationToken token, string? diagnostics)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AiRules.BaseUrl(options).TrimEnd('/') + "/chat/completions");
         DateTimeOffset? today = UsesWebSearch ? clock?.Invoke() : null;
-        request.Content = new StringContent(AiRequestBuilder.OpenAI(options, question, history, UsesWebSearch, today), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(AiAttachments.AddToPayload(AiRequestBuilder.OpenAI(options, question, history, UsesWebSearch, today), content, false, false), Encoding.UTF8, "application/json");
         if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         if (AiKeyRules.UsesOpenCodeSession(AiRules.BaseUrl(options))) request.Headers.TryAddWithoutValidation(AiKeyRules.OpenCodeSessionHeader, OpenCodeSession);
         using var response = await (http ?? (UsesWebSearch ? SharedHttpSearch : SharedHttp)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
@@ -525,7 +569,7 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
         return new(error is HttpRequestException ? "Could not reach the provider. Check your connection and base URL." : "The provider could not answer. Check the model and AI settings.");
     }
     // Disposing a per-request SDK client must not dispose the shared transport or a test's fake.
-    private sealed class ForwardHttp(HttpClient client) : HttpMessageHandler
+    private sealed class ForwardHttp(HttpClient client, IReadOnlyList<AiAttachmentContent> content) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
@@ -535,8 +579,11 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
             foreach (var header in request.Headers) forwarded.Headers.TryAddWithoutValidation(header.Key, header.Value);
             if (request.Content is not null)
             {
-                forwarded.Content = new ByteArrayContent(await request.Content.ReadAsByteArrayAsync(token).ConfigureAwait(false));
-                foreach (var header in request.Content.Headers) forwarded.Content.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                string json = await request.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+                forwarded.Content = new StringContent(AiAttachments.AddToPayload(json, content, true, false), Encoding.UTF8, "application/json");
+                foreach (var header in request.Content.Headers)
+                    if (!header.Key.Equals("Content-Length", StringComparison.OrdinalIgnoreCase) && !header.Key.Equals("Content-Type", StringComparison.OrdinalIgnoreCase))
+                        forwarded.Content.Headers.TryAddWithoutValidation(header.Key, header.Value);
             }
             return await client.SendAsync(forwarded, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         }

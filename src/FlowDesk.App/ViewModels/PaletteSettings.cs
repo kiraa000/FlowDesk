@@ -33,6 +33,7 @@ public partial class SettingsViewModel
     public Visibility PaletteWebTemplateErrorVisibility => PaletteWebTemplateError.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     internal Action? PaletteSourcesChanged { get; set; }
     internal Action? AiSettingsChanged { get; set; }
+    internal Func<Task>? ClearAiConversations { get; set; }
     internal void NotifyAiSettingsChanged() => AiSettingsChanged?.Invoke();
     partial void OnPaletteMonitorIndexChanged(int value)
     {

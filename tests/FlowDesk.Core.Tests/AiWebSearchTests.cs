@@ -236,7 +236,8 @@ public sealed class AiWebSearchTests
     [Fact]
     public async Task DiagnosticsLogOnlyTheChunkShapeAndNeverTextUrlsOrQuestions()
     {
-        string path = Path.Combine(Path.GetTempPath(), "flowdesk-ai-diag-" + Guid.NewGuid().ToString("N") + ".log");
+        Directory.CreateDirectory(TestPaths.Root);
+        string path = Path.Combine(TestPaths.Root, "flowdesk-ai-diag-" + Guid.NewGuid().ToString("N") + ".log");
         Environment.SetEnvironmentVariable(AiStreamDiagnostics.Variable, path);
         try
         {
@@ -249,7 +250,7 @@ public sealed class AiWebSearchTests
             var options = new AiOptions { Provider = AiProviderKind.DeepSeek };
             await foreach (var _ in new PaletteAiProvider(options, new Keys(), http, webSearch: true)
                 .StreamAsync("SECRET_QUESTION", CancellationToken.None)) { }
-            string log = await File.ReadAllTextAsync(path);
+            string log = await ReadSharedLogAsync(path);
             Assert.Contains("ai request provider=DeepSeek tools=yes", log);
             Assert.Contains("top=[server_tool_event]", log);
             Assert.Contains("event=call_started@root", log);
@@ -263,13 +264,21 @@ public sealed class AiWebSearchTests
             Assert.DoesNotContain("secret.example", log);
             await foreach (var _ in new PaletteAiProvider(options, new Keys(), http, webSearch: false)
                 .StreamAsync("q", CancellationToken.None)) { }
-            Assert.Contains("tools=no", await File.ReadAllTextAsync(path));
+            Assert.Contains("tools=no", await ReadSharedLogAsync(path));
         }
         finally
         {
             Environment.SetEnvironmentVariable(AiStreamDiagnostics.Variable, null);
             try { File.Delete(path); } catch (Exception) { }
         }
+    }
+
+    private static async Task<string> ReadSharedLogAsync(string path)
+    {
+        // Other provider tests can capture this process-wide diagnostic setting and append while we read.
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return await reader.ReadToEndAsync();
     }
 
     [Fact]

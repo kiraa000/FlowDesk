@@ -92,6 +92,7 @@ public sealed class AppSettings
     public bool PaletteFirefoxBookmarks { get; set; } = true;
     public FlowDesk.Core.Palette.CustomCommandSettings CustomCommands { get; set; } = new();
     public FlowDesk.Core.Palette.AiOptions Ai { get; set; } = new();
+    public AiCommandSettings AiCommands { get; set; } = AiCommandRules.FirstRun();
     /// <summary>Saved snippets, bounded and validated by SnippetRules. Empty on older files.</summary>
     public List<FlowDesk.Core.Palette.SnippetDefinition> Snippets { get; set; } = [];
     /// <summary>Opt-in keyword expansion; absent in old files means off.</summary>
@@ -142,6 +143,8 @@ public sealed class AppSettings
         settings.CustomCommands ??= new(); settings.CustomCommands.Entries ??= [];
         settings.CustomCommands.Entries.RemoveAll(e => e is null);
         settings.Ai ??= new();
+        settings.AiCommands ??= AiCommandRules.FirstRun();
+        AiCommandRules.SeedOnce(settings.AiCommands);
         settings.Snippets = NormalizeSnippets(settings.Snippets);
         settings.EmojiRecent = NormalizeEmojiIds(settings.EmojiRecent, MaxEmojiRecent);
         settings.EmojiPinned = NormalizeEmojiIds(settings.EmojiPinned, MaxEmojiPinned);

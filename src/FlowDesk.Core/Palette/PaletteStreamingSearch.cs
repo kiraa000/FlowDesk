@@ -61,8 +61,9 @@ public sealed class PaletteStreamingSearch(CommandSearch synchronous, IEnumerabl
 public static class PaletteResultMerge
 {
     public static int Group(CommandMatch match, PaletteMode mode) => mode != PaletteMode.Commands ? 0 :
-        match.Item.Id == "ai:ask" && match.Score == AiCommandSource.SafeActionScore ? -1 :
-        match.Item.Kind == CommandKind.Ai ? 4 : match.Score == WebSearch.FallbackScore ? 3 : match.Item.IsFileSearch ? 2 : match.Item.Kind == CommandKind.Bookmark ? 1 : 0;
+        match.Item.Id == "ai:ask" && match.Score == AiCommandSource.SafeActionScore || match.Item.LeadsResults ? -1 :
+        match.Item.Kind == CommandKind.Ai ? 4 : match.Score == WebSearch.FallbackScore ? 5 :
+        match.Item.IsFileSearch ? 2 : match.Item.Kind == CommandKind.Bookmark ? 1 : 0;
     public static IReadOnlyList<CommandMatch> Merge(IEnumerable<CommandMatch> matches, PaletteMode mode)
     {
         var ranked = matches.DistinctBy(m => m.Item.Id)
@@ -72,7 +73,20 @@ public static class PaletteResultMerge
             .ThenBy(m => m.Item.Title, StringComparer.OrdinalIgnoreCase);
         int files = 0;
         var all = ranked.Where(m => mode != PaletteMode.Commands || !m.Item.IsFileSearch || ++files <= 5).ToArray();
-        return all.Length > 80 && all[^1].Item.Kind == CommandKind.Ai ? [.. all.Take(79), all[^1]] : all.Take(80).ToArray();
+        return Cap(all);
+    }
+    /// <summary>The web fallback is always last; a long list keeps it and the AI fallback above it.</summary>
+    public static IReadOnlyList<CommandMatch> Cap(IReadOnlyList<CommandMatch> ranked)
+    {
+        if (ranked.Count <= 80) return ranked;
+        var tail = new List<CommandMatch>();
+        if (ranked[^1].Score == WebSearch.FallbackScore)
+        {
+            tail.Insert(0, ranked[^1]);
+            if (ranked[^2].Item.Kind == CommandKind.Ai) tail.Insert(0, ranked[^2]);
+        }
+        else if (ranked[^1].Item.Kind == CommandKind.Ai) tail.Add(ranked[^1]);
+        return [.. ranked.Take(80 - tail.Count), .. tail];
     }
     public static int Selection(IReadOnlyList<CommandMatch> results, string? selectedId)
     {

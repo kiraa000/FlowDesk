@@ -34,6 +34,7 @@ public sealed class AppServices : ObservableObject, IDisposable
     public HotkeyService Hotkeys { get; }
     public QuickLookService? QuickLook { get; set; }
     public HotCornerService? HotCorners { get; set; }
+    public PaletteTimerService PaletteTimers { get; }
     public DockingAutoRestore Docking { get; }
     public PlacementService Placement { get; }
     public FlowDeskData Data { get; private set; } = new();
@@ -62,6 +63,7 @@ public sealed class AppServices : ObservableObject, IDisposable
     {
         Windows = new(Desktops);
         FocusStatsStore = new(Store.Folder);
+        PaletteTimers = new(Store.Folder);
         Hotkeys = new(Store.Folder, Desktops);
         Hotkeys.TerminalProgram = () => Settings.TerminalProgram;
         Capture = new(Windows, Tracker);

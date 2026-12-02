@@ -51,7 +51,7 @@ public sealed class PaletteAiTests
     }
     [Theory]
     [InlineData("do: make my mouse faster")]
-    [InlineData(" ACTIONS switch to light mode")]
+    [InlineData(" ACTIONS: switch to light mode")]
     [InlineData("safe actions turn on accent colours")]
     public async Task Explicit_safe_requests_rank_first_and_cannot_fall_through_to_web(string query)
     {

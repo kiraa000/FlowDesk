@@ -63,7 +63,11 @@ internal sealed partial class CommandPaletteService
                     new("Delete from history", () => { ForgetClipboardEntry(entry.Id); clipboard.Delete(entry.Id); return Task.CompletedTask; }, "\uE74D", KeepsPaletteOpen: true)
                 };
                 if (entry.Kind == ClipboardContentKind.Text) actions.AddRange(CreateAiTextActions(entry));
-                else actions.Add(new("Preview", () => window.ShowClipboardPreviewAsync(entry), "\uE890", KeepsPaletteOpen: true));
+                else
+                {
+                    actions.Add(new("Preview", () => window.ShowClipboardPreviewAsync(entry), "\uE890", KeepsPaletteOpen: true));
+                    actions.Add(new("Ask AI about this file", () => window.AttachClipboardEntryAsync(entry), "\uE945", KeepsPaletteOpen: true));
+                }
                 var item = new CommandItem("clipboard:" + entry.Id, title, entry.Subtitle(DateTimeOffset.UtcNow), CommandKind.Clipboard, "\uE8A5",
                     () => UseClipboardV3Async(entry, true), ActionHint: "Paste", RecordUsage: false, NamedActions: actions);
                 matches.Add(new(item, entry.Pinned ? 2 : 1, CommandMatcher.Match(title, query, allowFuzzy: false).Highlights));

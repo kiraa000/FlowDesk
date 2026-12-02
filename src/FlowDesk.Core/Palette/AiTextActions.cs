@@ -4,6 +4,13 @@ public enum AiTextOperation { Summarise, Rewrite, Explain, Translate }
 public sealed record AiTextSubmission(AiTextOperation Operation, string Text, string Language = "")
 {
     public const int MaxCharacters = 24000;
+    public string Title => Operation switch
+    {
+        AiTextOperation.Summarise => "Summarise clipboard",
+        AiTextOperation.Rewrite => "Rewrite clipboard",
+        AiTextOperation.Explain => "Explain clipboard",
+        _ => Language.Length == 0 ? "Translate clipboard" : "Translate clipboard to " + Language
+    };
     public string Preview
     {
         get

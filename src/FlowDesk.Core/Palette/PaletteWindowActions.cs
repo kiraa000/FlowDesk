@@ -31,8 +31,19 @@ public sealed class PaletteWindowActions(IWindowOps ops, IWindowSystem windows, 
         if (info is null || monitors.Count < 2) return false;
         int index = monitors.ToList().FindIndex(m => m.Device.Equals(info.MonitorDevice, StringComparison.OrdinalIgnoreCase));
         if (index < 0) return false;
-        var source = monitors[index].WorkArea;
-        var destination = monitors[(index + (next ? 1 : monitors.Count - 1)) % monitors.Count].WorkArea;
+        return MoveToMonitor(handle, monitors[(index + (next ? 1 : monitors.Count - 1)) % monitors.Count].Device, valid);
+    }
+
+    public bool MoveToMonitor(long handle, string device, Func<bool> valid)
+    {
+        if (!valid() || ops.IsShellWindow(handle) || ops.IsOwnWindow(handle)) return false;
+        var info = windows.Get(handle);
+        var monitors = windows.GetMonitors();
+        var from = monitors.SingleOrDefault(m => m.Device == info?.MonitorDevice);
+        var to = monitors.SingleOrDefault(m => m.Device == device);
+        if (info is null || from is null || to is null) return false;
+        var source = from.WorkArea;
+        var destination = to.WorkArea;
         var rect = info.NormalRect;
         int width = Math.Min(rect.Width, destination.Width), height = Math.Min(rect.Height, destination.Height);
         if (width <= 0 || height <= 0) return false;

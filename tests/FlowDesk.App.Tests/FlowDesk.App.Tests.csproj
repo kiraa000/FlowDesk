@@ -47,6 +47,7 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\ImportedShortcuts.cs" Link="ImportedShortcuts.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ClipboardInput.cs" Link="ClipboardInput.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\EncryptedClipboardStore.cs" Link="EncryptedClipboardStore.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\EncryptedAiConversationStore.cs" Link="EncryptedAiConversationStore.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteWindowStyle.cs" Link="PaletteWindowStyle.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteBackdropPolicy.cs" Link="PaletteBackdropPolicy.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteAcrylicAppearance.cs" Link="PaletteAcrylicAppearance.cs" />
@@ -78,6 +79,8 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteShellIndex.cs" Link="PaletteShellIndex.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ShellInstalledAppSource.cs" Link="ShellInstalledAppSource.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteV3Sources.cs" Link="PaletteV3Sources.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\AiFileFindCommandSource.cs" Link="AiFileFindCommandSource.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\AiTextSources.cs" Link="AiTextSources.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ClipboardTextReader.cs" Link="ClipboardTextReader.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ClipboardPrivacyReader.cs" Link="ClipboardPrivacyReader.cs" />
     <Compile Include="..\..\src\FlowDesk.App\ViewModels\CalmScanSession.cs" Link="CalmScanSession.cs" />
@@ -97,8 +100,12 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\ShellWindowEntry.cs" Link="ShellWindowEntry.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ShortcutTerminal.cs" Link="ShortcutTerminal.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\TimerOneShotScheduler.cs" Link="TimerOneShotScheduler.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\PaletteTimerService.cs" Link="PaletteTimerService.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\AiWindowAccess.cs" Link="AiWindowAccess.cs" />
     <!-- Headless interop declarations so a reflection test guards the UIA vtable order (no COM calls). -->
     <Compile Include="..\..\src\FlowDesk.App\Services\UiaInterop.cs" Link="UiaInterop.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\UiaSelectionInterop.cs" Link="UiaSelectionInterop.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\SelectionDiagnostics.cs" Link="SelectionDiagnostics.cs" />
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

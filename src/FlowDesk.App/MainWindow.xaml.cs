@@ -212,6 +212,11 @@ public sealed partial class MainWindow : Window
         {
             await App.ViewModels.LoadAsync(); loaded = true;
             notifications.Initialize();
+            services.PaletteTimers.Failed += message => DispatcherQueue.TryEnqueue(() =>
+                App.ViewModels.ShowStatus(message, StatusKind.Warning));
+            services.PaletteTimers.Attach(new DispatcherQueuePaletteTimerScheduler(DispatcherQueue),
+                (title, body, snooze) => notifications.ShowTimer(title, body, snooze));
+            services.PaletteTimers.Initialize();
             services.Docking.Start();
             services.Placement.Start();
             palette = new(services, App.ViewModels, DispatcherQueue, BringForward, ExitFromTrayAsync,
@@ -478,6 +483,7 @@ public sealed partial class MainWindow : Window
             void Cleanup(Action action) { try { action(); } catch (Exception ex) { services.LogContextFailure(ex); } }
             Cleanup(() => services.HotCorners?.Dispose());
             Cleanup(() => palette?.Dispose());
+            Cleanup(() => services.PaletteTimers.Dispose());
             Cleanup(() => { gameTimer.Stop(); gameFlyout?.Shutdown(); gameFlyout = null; });
             try { await Task.Run(() => services.Focus.Dispose()); } catch (Exception ex) { services.LogContextFailure(ex); }
             Cleanup(() => services.QuickLook?.Dispose());
@@ -543,6 +549,7 @@ public sealed partial class MainWindow : Window
         updater?.Stop();
         services.HotCorners?.Dispose();
         palette?.Dispose();
+        services.PaletteTimers.Dispose();
         endingSession = true; allowClose = true;
         gameTimer.Stop(); gameFlyout?.Shutdown(); gameFlyout = null;
         focusTimer.Stop(); autosaveTimer.Stop();

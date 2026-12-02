@@ -39,7 +39,7 @@ internal sealed partial class CommandPaletteWindow
             extras.Add(new(pinned ? "Unpin result" : "Pin result", () => TogglePinAsync(item), "\uE718",
                 Shortcut: "Ctrl+Shift+P", KeepsPaletteOpen: true));
         }
-        if (SetAlias is not null && !PalettePin.IsEphemeral(item.Kind))
+        if (SetAlias is not null && !PalettePin.IsEphemeral(item.Kind, item.Id))
             extras.Add(new("Set alias", () => { OpenAliasEditor(item); return Task.CompletedTask; }, "\uE8AC",
                 KeepsPaletteOpen: true));
         if (extras.Count == 0) return match;
@@ -61,7 +61,7 @@ internal sealed partial class CommandPaletteWindow
             if (IsOpen) RefreshResults();
             return;
         }
-        bool session = PalettePin.IsEphemeral(item.Kind);
+        bool session = PalettePin.IsEphemeral(item.Kind, item.Id);
         personalizationStatus = after switch
         {
             true => (session ? "Pinned for this session · " : "Pinned · ") + item.Title,
@@ -76,7 +76,7 @@ internal sealed partial class CommandPaletteWindow
     private void OpenAliasEditor(CommandItem item)
     {
         if (!IsOpen || answer.Visible || outputVisible) return;
-        if (PalettePin.IsEphemeral(item.Kind)) { SetStatus("Aliases work with saved commands only."); return; }
+        if (PalettePin.IsEphemeral(item.Kind, item.Id)) { SetStatus("Aliases work with saved commands only."); return; }
         query?.Cancel(); generation++;
         aliasEditorVersion++; aliasEditorBusy = false;
         aliasEditorOpen = true; aliasEditorItem = item;

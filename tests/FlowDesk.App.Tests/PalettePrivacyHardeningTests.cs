@@ -38,10 +38,14 @@ public sealed class PalettePrivacyHardeningTests
         foreach (string method in new[] { "public void Copy(string text)", "public void CopyFile(string path)" })
         {
             string body = Slice(service, method, "\n    }\n");
-            int marker = body.IndexOf("SetClipboardData(exclude, marker)", StringComparison.Ordinal);
+            string markerCall = method == "public void Copy(string text)" ? "SetPrivacyMarker(exclude, 1)" : "SetClipboardData(exclude, marker)";
+            int marker = body.IndexOf(markerCall, StringComparison.Ordinal);
             int empty = body.IndexOf("EmptyClipboard()", StringComparison.Ordinal);
             Assert.True(marker > empty && empty >= 0, method + " must empty the clipboard, then set the exclusion marker");
         }
+        string helper = Slice(service, "private static void SetPrivacyMarker", "public void CopyEntry");
+        Assert.Contains("Marshal.WriteInt32(pointer, flag)", helper);
+        Assert.Contains("if (SetClipboardData(format, marker) == 0) throw", helper);
         int fileMarker = service.IndexOf("SetClipboardData(exclude, marker)", service.IndexOf("public void CopyFile", StringComparison.Ordinal), StringComparison.Ordinal);
         int fileData = service.IndexOf("SetClipboardData(15, value)", service.IndexOf("public void CopyFile", StringComparison.Ordinal), StringComparison.Ordinal);
         Assert.True(fileMarker >= 0 && fileMarker < fileData, "CopyFile sets the exclusion marker before CF_HDROP");
@@ -112,7 +116,7 @@ public sealed class PalettePrivacyHardeningTests
 
         string reader = Source("Services", "ClipboardTextReader.cs");
         Assert.Contains("int limit = MaxCharacters(respectPrivacy);", reader);
-        Assert.Contains("new string(' ', limit + 1)", reader);
+        Assert.Contains("new string('x', limit + 1)", reader);
     }
 
     [Fact]

@@ -25,7 +25,9 @@ public sealed record PalettePin(
     public static bool IsEphemeral(CommandKind kind) => kind is CommandKind.Window or CommandKind.Clipboard or CommandKind.Ai
         or CommandKind.Calculator or CommandKind.Web or CommandKind.Help;
 
-    public bool IsPersistent => !SessionOnly && !IsEphemeral(Kind);
+    public static bool IsEphemeral(CommandKind kind, string id) => IsEphemeral(kind) &&
+        !(kind == CommandKind.Ai && id.StartsWith("ai-command:", StringComparison.Ordinal));
+    public bool IsPersistent => !SessionOnly && !IsEphemeral(Kind, Id);
 
     public const string QueryResultMessage = "Tool, colour and emoji results cannot be pinned or given an alias. Emoji have their own Pin action.";
 
@@ -41,7 +43,7 @@ public sealed record PalettePin(
     public static PalettePin Capture(CommandItem item, string? target = null)
     {
         ArgumentNullException.ThrowIfNull(item);
-        bool ephemeral = IsEphemeral(item.Kind);
+        bool ephemeral = IsEphemeral(item.Kind, item.Id);
         // A long display title (notably clipboard text) must not make an otherwise valid
         // result impossible to pin. The live result retains its complete action payload.
         return new(item.Id, LimitDisplay(item.Title, MaxTitleLength), LimitDisplay(item.Subtitle, MaxSubtitleLength), item.Kind, item.Icon,
@@ -62,7 +64,7 @@ public sealed record PalettePin(
         if (!Text(source.Synonyms, MaxSynonymsLength, required: false, out string synonyms)) { error = "The pin search terms are too long."; return false; }
         if (!Text(source.Target, MaxTargetLength, required: false, out string target)) { error = "The pin target is invalid."; return false; }
         string icon = NormalizeIcon(source.Icon);
-        bool ephemeral = IsEphemeral(source.Kind);
+        bool ephemeral = IsEphemeral(source.Kind, id);
         result = new(id, title, subtitle, source.Kind, icon,
             ephemeral ? null : target.Length == 0 ? null : target, synonyms, source.SessionOnly || ephemeral);
         return true;

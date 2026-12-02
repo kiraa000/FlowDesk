@@ -12,6 +12,8 @@ See [the changelog](CHANGELOG.md) for changes not yet released.
 
 ## Features
 
+- **Reviewed AI actions:** plan window snapping, monitor moves, focusing, minimizing other apps, saving open windows as a new workspace, timers and reminders. Review the plan, then press Enter to apply it once.
+- **AI file finder:** use `find:` to turn a file request into a local Everything/Windows Search filter; file paths and results are never sent to AI.
 - **Workspaces:** save what's open now, including windows on other virtual desktops and the desktop each one
   is on, edit items (apps, files, folders, website links), open a workspace and watch each window come back
   into place. Switching A -> B -> A returns A exactly as you left it.
@@ -43,9 +45,17 @@ See [the changelog](CHANGELOG.md) for changes not yet released.
   result before you open it.
 - **Snippets and text expansion:** save named text snippets, search them in the palette, and expand a keyword into
   its text in the focused app when you type the keyword and press Space (off by default).
+- **Timers and reminders:** type `timer 10m tea` or `remind 17:00 call mom` in the palette, list them with
+  `timers` and `reminders`, and get a Windows notification with **Snooze 5 min** when one is due.
 - **AI answer providers:** Anthropic, OpenAI-compatible, OpenRouter, DeepSeek and OpenCode Go, each with its own model,
   endpoint and securely stored key. AI text actions preview what will be sent and send only on a second Enter.
+  Rewrite or explain selected text, create your own prompt commands, paste answers back, copy code blocks or
+  open an answer in the snippet editor. Selection capture tries direct UI Automation first, then guarded Ctrl+C;
+  a preview notice explains when Windows clipboard history may keep copied text. See [palette AI](docs/PALETTE-AI.md).
   **Search the web** lets DeepSeek, Anthropic and OpenAI (api.openai.com) look up current facts and list sources.
+- **AI attachments and recent chats:** attach text/code, images or supported PDFs only on explicit submission;
+  reopen locally encrypted conversations, continue with a follow-up, or copy/delete them. Save AI conversations
+  can be turned off or cleared in AI settings; history never travels in settings exports.
 - **AI safe actions:** ask for things like "lower brightness to 40" or "open Display settings"; FlowDesk plans a
   fixed allow-list of actions, shows every step, and runs the plan only after you confirm. The plan request sends
   the names of your apps, workspaces and settings to the provider so it can plan.

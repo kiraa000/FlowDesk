@@ -20,6 +20,7 @@ public sealed partial class AiSettingsPanel : UserControl
         FallbackSwitch.IsOn = draft.ShowFallback;
         SharePcSwitch.IsOn = draft.SharePcInfo;
         SearchWebSwitch.IsOn = draft.SearchWeb;
+        SaveConversationsSwitch.IsOn = draft.SaveConversations;
         UpdateSearchWebVisibility();
         loading = false;
         ProviderBox.SelectionChanged += Provider_SelectionChanged;
@@ -68,7 +69,8 @@ public sealed partial class AiSettingsPanel : UserControl
         BaseUrl = draft.Provider == AiProviderKind.OpenAICompatible ? EndpointBox.Text.Trim() : draft.BaseUrl,
         ShowFallback = FallbackSwitch.IsOn,
         SharePcInfo = SharePcSwitch.IsOn,
-        SearchWeb = SearchWebSwitch.IsOn
+        SearchWeb = SearchWebSwitch.IsOn,
+        SaveConversations = SaveConversationsSwitch.IsOn
     };
     private void Persist(AiOptions options)
     {
@@ -91,6 +93,25 @@ public sealed partial class AiSettingsPanel : UserControl
         App.ViewModels.Services.Settings.Ai = saved with { SearchWeb = SearchWebSwitch.IsOn };
         draft = draft with { SearchWeb = SearchWebSwitch.IsOn };
         App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged();
+    }
+    private void SaveConversations_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (loading) return;
+        var saved = App.ViewModels.Services.Settings.Ai ?? new();
+        App.ViewModels.Services.Settings.Ai = saved with { SaveConversations = SaveConversationsSwitch.IsOn };
+        draft = draft with { SaveConversations = SaveConversationsSwitch.IsOn };
+        App.ViewModels.Services.Changed(); App.ViewModels.Settings.NotifyAiSettingsChanged();
+    }
+    private async void ClearConversations_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "Clear all AI conversations?", Content = "This deletes saved chats on this PC. It cannot be undone.", PrimaryButtonText = "Clear all", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
+        try
+        {
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (App.ViewModels.Settings.ClearAiConversations is not { } clear) { ErrorText.Text = "Conversation history is unavailable. Try again after restarting FlowDesk."; return; }
+            await clear(); ErrorText.Text = "Saved conversations cleared.";
+        }
+        catch (Exception) { ErrorText.Text = "Conversation history could not be cleared. Try again."; }
     }
     private void OpenMachineNotes_Click(object sender, RoutedEventArgs e)
     {

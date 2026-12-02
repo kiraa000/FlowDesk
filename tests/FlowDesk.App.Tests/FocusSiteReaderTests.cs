@@ -36,6 +36,8 @@ public sealed class FocusSiteReaderTests
         Assert.Equal([
             "SetFocus", "GetRuntimeId", "FindFirst", "FindAll", "FindFirstBuildCache", "FindAllBuildCache",
             "BuildUpdatedCache", "GetCurrentPropertyValue",
+            "GetCurrentPropertyValueEx", "GetCachedPropertyValue", "GetCachedPropertyValueEx",
+            "GetCurrentPatternAs", "GetCachedPatternAs", "GetCurrentPattern",
         ], Members(typeof(IUIAutomationElement)));
         Assert.Equal([
             "GetParentElement", "GetFirstChildElement", "GetLastChildElement", "GetNextSiblingElement",

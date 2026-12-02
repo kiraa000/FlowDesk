@@ -40,7 +40,7 @@ internal static class ClipboardTextReader
                 int length = 0;
                 while (length < max && Marshal.ReadInt16(value, length * 2) != 0) length++;
                 // Return one char over the bound so callers see an explicit over-limit value, not a truncation.
-                return length < max ? Marshal.PtrToStringUni(value, length) ?? "" : new string(' ', limit + 1);
+                return length < max ? Marshal.PtrToStringUni(value, length) ?? "" : new string('x', limit + 1);
             }
             finally { GlobalUnlock(handle); }
         }

@@ -188,15 +188,21 @@ public partial class SaveOpenWindowsViewModel(AppViewModels owner) : ObservableO
             }
             items.Add(item); saved.Add((item, candidate.Source.Window));
         }
-        var model = new Workspace { Name = Name.Trim(), Items = items };
-        FlowDesk.Core.Layout.WorkspacePlanEditor.FitCaptured(model, Candidates.Select(c => c.Source.Item.Window)
+        var workspace = SaveCaptured(Name.Trim(), items, saved, Candidates.Select(c => c.Source.Item.Window));
+        owner.Edit(workspace);
+    }
+    internal WorkspaceViewModel SaveCaptured(string name, List<WorkspaceItem> items,
+        List<(WorkspaceItem Item, WindowInfo Window)> saved, IEnumerable<SavedWindow?> placements)
+    {
+        var model = new Workspace { Name = name, Items = items };
+        FlowDesk.Core.Layout.WorkspacePlanEditor.FitCaptured(model, placements
             .Where(w => w is not null).Select(w => new MonitorInfo(w!.MonitorDevice, w.MonitorBounds,
                 w.MonitorWorkArea, false, 96, w.MonitorName, w.MonitorStableId)).DistinctBy(m => m.Device).ToList());
         var workspace = owner.Add(model);
         // The workspace now owns these exact windows: the first Open reuses them instead of matching
         // identical titles against windows that belong to another workspace.
         SaveOpenWindowsBinding.Bind(owner.Services.Tracker, workspace.Model, saved);
-        owner.Edit(workspace);
+        return workspace;
     }
     [RelayCommand] private void Cancel() => owner.Navigate(AppPage.Workspaces);
 }

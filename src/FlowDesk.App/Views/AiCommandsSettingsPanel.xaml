@@ -1,0 +1,40 @@
+<UserControl
+    x:Class="FlowDesk.App.Views.AiCommandsSettingsPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:settings="using:CommunityToolkit.WinUI.Controls">
+    <settings:SettingsExpander Header="AI commands" Description="Your prompts, with a preview before sending.">
+        <settings:SettingsExpander.Items>
+            <settings:SettingsCard HorizontalContentAlignment="Stretch" ContentAlignment="Vertical">
+                <StackPanel Spacing="8">
+                    <ItemsControl ItemsSource="{Binding AiCommandEntries}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnSpacing="12" Margin="0,4">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="4">
+                                        <TextBlock Text="{Binding Name}" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding Prompt}" Style="{StaticResource CaptionTextBlockStyle}"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxLines="2" TextTrimming="CharacterEllipsis" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="More" AutomationProperties.Name="AI command actions" VerticalAlignment="Center">
+                                        <Button.Flyout><MenuFlyout>
+                                            <MenuFlyoutItem Text="Edit" Tag="{Binding}" Click="Edit_Click"/>
+                                            <MenuFlyoutItem Text="Move up" Tag="{Binding}" Click="Up_Click"/>
+                                            <MenuFlyoutItem Text="Move down" Tag="{Binding}" Click="Down_Click"/>
+                                            <MenuFlyoutSeparator/>
+                                            <MenuFlyoutItem Text="Delete" Tag="{Binding}" Click="Delete_Click"/>
+                                        </MenuFlyout></Button.Flyout>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="Add a command to use your own prompt. Deleting the examples does not bring them back."
+                        Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                    <Button Content="Add command" Click="Add_Click" HorizontalAlignment="Left" AutomationProperties.Name="Add AI command"/>
+                </StackPanel>
+            </settings:SettingsCard>
+        </settings:SettingsExpander.Items>
+    </settings:SettingsExpander>
+</UserControl>

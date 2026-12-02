@@ -50,7 +50,7 @@ public static class SettingsTransfer
         "HotCornerTopRight", "HotCornerBottomLeft", "HotCornerBottomRight", "TerminalProgram", "PlacementRules",
         // Snippets are user content like custom commands. TextExpansionEnabled is NOT here: the keyboard
         // expansion consent stays per machine, so an import never turns typing replacement on by itself.
-        "Snippets"];
+        "Snippets", "AiCommands"];
     private static readonly string[] AiAllowed = ["Provider", "BaseUrl", "Model", "ShowFallback", "SearchWeb",
         "AnthropicModel", "OpenAICompatibleModel", "OpenRouterModel", "DeepSeekModel", "OpenCodeGoModel"];
     private static JsonObject Object<T>(T value) => JsonSerializer.SerializeToNode(value, ExportOptions)!.AsObject();
@@ -267,6 +267,7 @@ public static class SettingsTransfer
             {
                 ShowFallback = aiFields?.ContainsKey("ShowFallback") == true ? importedAi.ShowFallback : local.Ai.ShowFallback,
                 SearchWeb = aiFields?.ContainsKey("SearchWeb") == true ? importedAi.SearchWeb : local.Ai.SearchWeb,
+                SaveConversations = local.Ai.SaveConversations,
                 AnthropicModel = HasModel("AnthropicModel", AiProviderKind.Anthropic) ? importedAi.AnthropicModel : local.Ai.AnthropicModel,
                 OpenAICompatibleModel = HasModel("OpenAICompatibleModel", AiProviderKind.OpenAICompatible) ? importedAi.OpenAICompatibleModel : local.Ai.OpenAICompatibleModel,
                 OpenRouterModel = HasModel("OpenRouterModel", AiProviderKind.OpenRouter) ? importedAi.OpenRouterModel : local.Ai.OpenRouterModel,
@@ -277,6 +278,12 @@ public static class SettingsTransfer
             // takes the imported list. An older file without the field leaves local snippets untouched.
             settings.Snippets = !importedSettings.ContainsKey("Snippets") ? local.Snippets.ToList() :
                 AppSettings.NormalizeSnippets(selection.Replace ? settings.Snippets : local.Snippets.Concat(settings.Snippets ?? []).ToList());
+            settings.AiCommands = new AiCommandSettings
+            {
+                SeedVersion = 1,
+                Entries = !importedSettings.ContainsKey("AiCommands") ? local.AiCommands.Entries.ToList() :
+                    AiCommandRules.Normalize(selection.Replace ? settings.AiCommands?.Entries ?? [] : local.AiCommands.Entries.Concat(settings.AiCommands?.Entries ?? []))
+            };
             settings.TextExpansionEnabled = local.TextExpansionEnabled;
             settings.LaunchTimeoutSeconds = AppSettings.ClampLaunchTimeout(settings.LaunchTimeoutSeconds);
             settings.PlacementRules = AppSettings.NormalizePlacementRules(settings.PlacementRules);

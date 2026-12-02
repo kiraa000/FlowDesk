@@ -41,13 +41,20 @@ public sealed partial class ContentSettingsPanel : UserControl
 
     private async Task EditSnippetAsync(SnippetDefinition? existing, FrameworkElement? returnFocus)
     {
-        var name = new TextBox { Header = "Name", PlaceholderText = "Signature", Text = existing?.Name ?? "" };
+        await ShowSnippetEditorAsync(XamlRoot, existing);
+        returnFocus?.Focus(FocusState.Programmatic);
+    }
+
+    internal static async Task ShowSnippetEditorAsync(XamlRoot root, SnippetDefinition? existing = null, string? initialName = null, string? initialText = null)
+    {
+        var model = App.ViewModels.Settings;
+        var name = new TextBox { Header = "Name", PlaceholderText = "Signature", Text = existing?.Name ?? initialName ?? "" };
         AutomationProperties.SetName(name, "Snippet name");
         var keyword = new TextBox { Header = "Keyword", PlaceholderText = "e.g. sig", Text = existing?.Keyword ?? "" };
         AutomationProperties.SetName(keyword, "Snippet keyword");
         var text = new TextBox
         {
-            Header = "Text", PlaceholderText = "Best regards,\nFlowDesk", Text = existing?.Text ?? "",
+            Header = "Text", PlaceholderText = "Best regards,\nFlowDesk", Text = existing?.Text ?? initialText ?? "",
             AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 280
         };
         AutomationProperties.SetName(text, "Snippet text");
@@ -64,15 +71,15 @@ public sealed partial class ContentSettingsPanel : UserControl
         content.Children.Add(error);
         var dialog = new ContentDialog
         {
-            XamlRoot = XamlRoot, Title = existing is null ? "Add snippet" : "Edit snippet", Content = content,
+            XamlRoot = root, Title = existing is null ? "Add snippet" : "Edit snippet", Content = content,
             PrimaryButtonText = "Save", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Primary
         };
         dialog.PrimaryButtonClick += (_, args) =>
         {
             var snippet = new SnippetDefinition(existing?.Id ?? Guid.NewGuid().ToString("N"),
                 name.Text.Trim(), keyword.Text.Trim(), text.Text);
-            if (ViewModel.SaveSnippet(snippet)) return;
-            error.Text = ViewModel.SnippetsError;
+            if (model.SaveSnippet(snippet)) return;
+            error.Text = model.SnippetsError;
             args.Cancel = true;
             if (string.IsNullOrWhiteSpace(name.Text)) name.Focus(FocusState.Programmatic);
             else if (string.IsNullOrWhiteSpace(keyword.Text)) keyword.Focus(FocusState.Programmatic);
@@ -80,7 +87,6 @@ public sealed partial class ContentSettingsPanel : UserControl
         };
         dialog.Opened += (_, _) => name.Focus(FocusState.Programmatic);
         await dialog.ShowAsync();
-        returnFocus?.Focus(FocusState.Programmatic);
     }
 
     private async void RemoveSnippet_Click(object sender, RoutedEventArgs e)

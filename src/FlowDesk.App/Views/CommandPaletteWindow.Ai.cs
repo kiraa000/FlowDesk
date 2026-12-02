@@ -20,6 +20,7 @@ internal sealed partial class CommandPaletteWindow
     private IAiAnswerProvider? threadProvider;
     private bool answerWasVisible;
     private long answerFocusVersion;
+    private long answerLoadVersion;
     private readonly DispatcherTimer answerRenderTimer = new() { Interval = TimeSpan.FromMilliseconds(40) };
     public Func<string, Task>? CopyAnswerText { get; set; }
     public Func<string, Task>? AskAgain { get; set; }
@@ -29,35 +30,50 @@ internal sealed partial class CommandPaletteWindow
         if (!answer.Streaming || !answer.Visible || !answerWasVisible) { answerRenderTimer.Stop(); RenderAnswer(); }
         else if (!answerRenderTimer.IsEnabled) answerRenderTimer.Start();
     }
-    public async Task ShowAnswerAsync(IAiAnswerProvider provider, string question)
+    public async Task ShowAnswerAsync(IAiAnswerProvider provider, string question, string? displayQuestion = null)
     {
         if (!IsOpen) return;
+        if (attachments.Count > 0 && provider is PaletteAiProvider configured && AiAttachments.Validate(attachments, configured.Options) is { } attachmentError)
+        { SetStatus(attachmentError); return; }
+        ReplaceSelectionAnswer = null;
+        CopyCompletedAnswer = false;
         if (localContentPreview) answer.Close();
         localContentPreview = false;
         if (contentPreview is not null) ClearContentPreview(notifyClosed: true);
         // "do: …"/"actions …"/"safe actions …" in AI mode become a reviewed action plan, never a text answer.
-        if (HandleAiSafeRequest is { } handler && await handler(question)) return;
+        if (attachments.Count == 0 && HandleAiSafeRequest is { } handler && await handler(question)) return;
         threadProvider = provider;
         answerFocusVersion++;
         answerScroll.SubmissionStarted();
         ClosePreview?.Invoke(); CancelConfirmation(); CloseActions(); query?.Cancel(); generation++;
-        _ = LoadAnswerAsync(provider, question);
+        var submitted = attachments.ToArray();
+        ClearAttachments();
+        _ = LoadAnswerAsync(provider is PaletteAiProvider live ? live.WithAttachments(submitted) : provider, question, AiAttachments.Note(submitted), displayQuestion);
         // the launcher execution gate must not wait for network I/O
     }
-    private async Task LoadAnswerAsync(IAiAnswerProvider provider, string question)
+    private async Task LoadAnswerAsync(IAiAnswerProvider provider, string question, string attachmentNote = "", string? displayQuestion = null)
     {
+        long expected = ++answerLoadVersion;
         try
         {
             // A provider web search gets the 120 s budget; every other answer keeps 60 s.
             TimeSpan? limit = provider is PaletteAiProvider { UsesWebSearch: true } ? TimeSpan.FromSeconds(120) : null;
-            Task pending = answer.AskAsync(provider, question, limit);
+            Task pending = answer.AskAsync(provider, question, limit, attachmentNote, displayQuestion ?? "");
             if (!localContentPreview) { SearchBox.Text = ""; SearchBox.Focus(FocusState.Programmatic); }
             await pending;
+            if (expected == answerLoadVersion && answer.Visible && !answer.Streaming && answer.Status.Length == 0)
+                await SaveFinishedConversationAsync(provider);
+            if (expected == answerLoadVersion && CopyCompletedAnswer && IsOpen && answer.Visible && answer.Answer.Length > 0 && answer.Status.Length == 0)
+            {
+                CopyCompletedAnswer = false;
+                await CopyAnswerAsync();
+            }
         }
         catch (Exception) { if (IsOpen) SetStatus("The answer could not be displayed. Press Esc to return."); }
     }
     private bool HandleAnswerKey(KeyRoutedEventArgs e, bool ctrl)
     {
+        if (snippetEditorOpen) return true; // The dialog owns Enter/Esc and its editable fields.
         if (contentPreview is not null) return HandleContentPreviewKey(e, ctrl);
         if (!answer.Visible || panel is not null || (ctrl && e.Key == VirtualKey.K)) return false;
         if (!localContentPreview && ctrl && e.Key == VirtualKey.N)
@@ -75,6 +91,8 @@ internal sealed partial class CommandPaletteWindow
             if (!e.KeyStatus.WasKeyDown && !answer.Streaming && !ctrl && (GetKeyState(0x10) & 0x8000) == 0 && (GetKeyState(0x12) & 0x8000) == 0)
             {
                 if (localContentPreview && answer.Answer.Length > 0) _ = CopyAnswerAsync();
+                else if (string.IsNullOrWhiteSpace(SearchBox.Text) && ReplaceSelectionAnswer is { } replace && answer.Answer.Length > 0 && answer.Status.Length == 0)
+                    _ = replace(answer.Answer);
                 else if (threadProvider is { } provider && !string.IsNullOrWhiteSpace(SearchBox.Text))
                     _ = ShowAnswerAsync(provider, SearchBox.Text.Trim());
             }
@@ -87,12 +105,14 @@ internal sealed partial class CommandPaletteWindow
         answerFocusVersion++;
         localContentPreview = false;
         threadProvider = null;
+        ResetConversationIdentity();
         answer.Close(); SearchBox.IsReadOnly = false;
         SearchBox.PlaceholderText = PalettePrefixes.All.FirstOrDefault(p => p.Mode == Mode)?.Placeholder ?? "Search workspaces, apps, actions…";
         SearchBox.Focus(FocusState.Programmatic); RefreshResults();
     }
     private void NewQuestion_Click(object sender, RoutedEventArgs e)
     {
+        ClearAttachments();
         ReturnFromAnswer(); SetMode(PaletteMode.Ai);
     }
     private async Task CopyAnswerAsync()
@@ -127,17 +147,23 @@ internal sealed partial class CommandPaletteWindow
             return new(new(new("ai:answer", "Clipboard preview", "", CommandKind.Ai, "\uE8A5", copyPreview.Run,
                 NamedActions: [copyPreview], RecordUsage: false), 1, []));
         }
-        var actions = new PaletteAction[]
+        var actions = new List<PaletteAction>
         {
             new("Copy answer", CopyAnswerAsync, "\uE8C8", KeepsPaletteOpen: true),
             new("Ask again", () => AskAgain?.Invoke(answer.Question) ?? Task.CompletedTask, "\uE72C", KeepsPaletteOpen: true, RequiresEnter: true),
             new("Open in browser chat", () => OpenAiChat?.Invoke() ?? Task.CompletedTask, "\uE774", KeepsPaletteOpen: true),
-            new("Copy question", () => CopyAnswerText?.Invoke(answer.Question) ?? Task.CompletedTask, "\uE8C8", KeepsPaletteOpen: true)
+            new("Copy question", () => CopyAnswerText?.Invoke(answer.ShownQuestion) ?? Task.CompletedTask, "\uE8C8", KeepsPaletteOpen: true)
         };
+        if (ReplaceSelectionAnswer is { } replace && !answer.Streaming && answer.Answer.Length > 0 && answer.Status.Length == 0)
+            actions.Insert(0, new("Replace selection", () => replace(answer.Answer), "\uE77F", "Enter", KeepsPaletteOpen: true));
+        actions.Add(new("Ask a follow-up", () => { SearchBox.Focus(FocusState.Programmatic); return Task.CompletedTask; }, "\uE8F2", KeepsPaletteOpen: true));
+        actions.AddRange(ExtendedAnswerActions());
         return new(new(new("ai:answer", "AI answer", "", CommandKind.Ai, "\uE945", actions[0].Run, NamedActions: actions, RecordUsage: false), 1, []));
     }
     private void RenderAnswer()
     {
+        RenderAttachments();
+        RenderAnswerActionButtons();
         if (!answer.Visible) ClearAnswerThread();
         if (RenderContentPreview()) return;
         bool visible = answer.Visible;
@@ -243,9 +269,11 @@ internal sealed partial class CommandPaletteWindow
         double width = Math.Max(1, (Root.ActualWidth > 0 ? Root.ActualWidth : 640) - 26 - AnswerPane.Padding.Left - AnswerPane.Padding.Right);
         var available = new Size(width, double.PositiveInfinity);
         AnswerQuestion.Measure(available); AnswerBody.Measure(available); AnswerThread.Measure(available); NewQuestionButton.Measure(available);
+        AnswerActionButtons.Measure(available);
         if (AnswerStatus.Visibility == Visibility.Visible) AnswerStatus.Measure(available);
         static double ContentHeight(FrameworkElement element) => Math.Max(0, element.DesiredSize.Height - element.Margin.Top - element.Margin.Bottom);
         ResizeForHeight(PaletteAnswerLayout.Height(Math.Max(ContentHeight(AnswerQuestion), ContentHeight(NewQuestionButton)), ContentHeight(AnswerBody) + ContentHeight(AnswerThread),
-            AnswerStatus.Visibility == Visibility.Visible ? ContentHeight(AnswerStatus) : 0, SearchBox.ActualHeight, ActionsButton.ActualHeight));
+            (AnswerStatus.Visibility == Visibility.Visible ? ContentHeight(AnswerStatus) : 0) +
+            (AnswerActionButtons.Visibility == Visibility.Visible ? ContentHeight(AnswerActionButtons) + 8 : 0), SearchBox.ActualHeight, ActionsButton.ActualHeight));
     }
 }

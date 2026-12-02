@@ -24,15 +24,15 @@ internal sealed partial class CommandPaletteWindow
     private void RenderThread()
     {
         // Keep earlier replies (and their selection/focused links) stable while this turn streams.
-        if (streamingAnswerBlocks is null || AnswerThread.Children.Count == 0 || renderedQuestion != answer.Question ||
+        if (streamingAnswerBlocks is null || AnswerThread.Children.Count == 0 || renderedQuestion != answer.ShownQuestion ||
             !renderedTurns.SequenceEqual(answer.Turns))
         {
             AnswerThread.Children.Clear();
             foreach (var turn in answer.Turns) AnswerThread.Children.Add(RenderTurn(turn));
-            var current = RenderTurn(new(answer.Question, ""));
+            var current = RenderTurn(new(answer.Question, "", AttachmentNote: answer.AttachmentNote, DisplayQuestion: answer.ShownQuestion));
             streamingAnswerBlocks = (StackPanel)current.Children[1];
             AnswerThread.Children.Add(current);
-            renderedTurns = answer.Turns.ToArray(); renderedQuestion = answer.Question; renderedAnswer = "";
+            renderedTurns = answer.Turns.ToArray(); renderedQuestion = answer.ShownQuestion; renderedAnswer = "";
         }
         if (renderedAnswer == answer.Answer) return;
         streamingAnswerBlocks.Children.Clear();
@@ -43,11 +43,14 @@ internal sealed partial class CommandPaletteWindow
     private StackPanel RenderTurn(AiTurn turn)
     {
         var group = new StackPanel { Spacing = 8 };
-        group.Children.Add(new TextBlock { Text = turn.Question, TextWrapping = TextWrapping.Wrap,
+        group.Children.Add(new TextBlock { Text = turn.ShownQuestion, TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var body = new StackPanel();
         foreach (var block in AiMarkdown.Parse(turn.Answer)) body.Children.Add(RenderMarkdownBlock(block));
         group.Children.Add(body);
+        if (turn.AttachmentNote.Length > 0)
+            group.Children.Add(new TextBlock { Text = "Attachments: " + string.Join(", ", AiConversationTurn.FromTurn(turn).AttachmentNames), TextWrapping = TextWrapping.Wrap,
+                Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         if (turn.Status.Length > 0)
             group.Children.Add(new TextBlock { Text = turn.Status, TextWrapping = TextWrapping.Wrap,
                 Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });

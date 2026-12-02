@@ -2,6 +2,8 @@ using FlowDesk.Core.Palette;
 
 namespace FlowDesk.App.Services;
 
+internal interface IAiContentSource : ICommandSource { }
+
 /// <summary>
 /// One palette source for the content work: AI text actions, the explicit AI safe-action entry and
 /// saved snippets. Query only reads immutable snapshots; clipboard, placeholders and network work
@@ -19,7 +21,7 @@ internal sealed class PaletteContentSource(
     {
         foreach (var source in sources)
         {
-            if (mode == PaletteMode.Ai && source is not AiSafeActionCommandSource) continue;
+            if (mode == PaletteMode.Ai && source is not (AiSafeActionCommandSource or AiFileFindCommandSource or AiTextCommandSource or IAiContentSource)) continue;
             IReadOnlyList<CommandMatch> batch;
             try
             {
@@ -121,7 +123,7 @@ internal sealed class AiSafeActionCommandSource(Func<string, Task> plan) : IMode
     {
         var item = new CommandItem("ai-safe-actions", "Plan safe actions: " + request,
             "Plan first · Nothing runs until you confirm", CommandKind.Ai, "\uE945",
-            () => plan(request), ActionHint: "Plan", KeepsPaletteOpen: true, RecordUsage: false);
+            () => plan(request), ActionHint: "Plan", KeepsPaletteOpen: true, RecordUsage: false, LeadsResults: true);
         return new(item, score, []);
     }
 

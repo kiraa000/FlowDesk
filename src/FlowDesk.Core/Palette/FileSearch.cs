@@ -36,8 +36,13 @@ public static class FileSearchQuery
 public static class EverythingIpcWire
 {
     public static byte[] Query(uint replyWindow, uint replyId, string query, int limit)
+        => EncodeQuery(replyWindow, replyId, FileSearchQuery.Everything(query), limit);
+    public static byte[] Query(uint replyWindow, uint replyId, AiFileFilter filter, string profile,
+        IReadOnlyDictionary<string, string> folders, int limit)
+        => EncodeQuery(replyWindow, replyId, AiFileFinder.Everything(filter, profile, folders), limit);
+    private static byte[] EncodeQuery(uint replyWindow, uint replyId, string expression, int limit)
     {
-        byte[] text = Encoding.Unicode.GetBytes(FileSearchQuery.Everything(query) + '\0');
+        byte[] text = Encoding.Unicode.GetBytes(expression + '\0');
         // sizeof(QUERYW) is 24 due to DWORD alignment; the string begins at byte 20.
         byte[] data = new byte[22 + text.Length];
         Write(0, replyWindow); Write(4, replyId); Write(8, 0); Write(12, 0); Write(16, (uint)Math.Clamp(limit, 1, 80));

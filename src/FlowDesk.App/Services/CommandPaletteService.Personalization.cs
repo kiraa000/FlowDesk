@@ -56,6 +56,8 @@ internal sealed partial class CommandPaletteService
         if (pin.Id.StartsWith("snippet:", StringComparison.Ordinal))
             return SnippetItem(pin.Id) is { } snippet ? WithSavedId(snippet, pin) : null;
 
+        if (pin.Id.StartsWith("ai-command:", StringComparison.Ordinal)) return AiTemplateItem(pin.Id);
+
         if (PalettePin.IsEphemeral(pin.Kind)) return sessionPins.Find(pin.Id);
         if (!pin.IsPersistent) return null;
         return pin.Kind switch
@@ -85,6 +87,7 @@ internal sealed partial class CommandPaletteService
         if (id.StartsWith("file:", StringComparison.Ordinal)) return RehydrateFile(id["file:".Length..]);
         if (id.StartsWith("run:", StringComparison.Ordinal)) return RehydrateRun(id["run:".Length..]);
         if (id.StartsWith("snippet:", StringComparison.Ordinal)) return SnippetItem(id);
+        if (id.StartsWith("ai-command:", StringComparison.Ordinal)) return AiTemplateItem(id);
         return null;
     }
 

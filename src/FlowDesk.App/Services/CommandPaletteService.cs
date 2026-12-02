@@ -75,6 +75,7 @@ internal sealed partial class CommandPaletteService : IDisposable
               new SnapshotCommandSource("Bookmarks", BookmarkSnapshot, PaletteMode.Bookmarks),
               new AiCommandSource(() => Volatile.Read(ref ai), AskAiAsync),
              CreateContentSource(),
+             CreateTimerSource(),
              new SnapshotCommandSource("Open windows", () => Volatile.Read(ref openWindows), PaletteMode.Windows),
              new SnapshotCommandSource("System commands", () => Volatile.Read(ref systemCommands)),
              new CalculatorCommandSource(() => calculatorEnabled, CopyAsync),
@@ -90,9 +91,10 @@ internal sealed partial class CommandPaletteService : IDisposable
         window.PromoteResults = PromoteResults;
         clipboard = new(window.Handle, ClipboardChanged);
         files = new(usage, CopyAsync, path => clipboard.CopyFile(path), () =>
-        { showMain(); vm.OpenAdvancedFromCalm(); return Task.CompletedTask; }, () => window.Handle, PreviewPathAsync, notify: this.notify);
+        { showMain(); vm.OpenAdvancedFromCalm(); return Task.CompletedTask; }, () => window.Handle, PreviewPathAsync, notify: this.notify, askFile: window.AttachPathAsync);
         window.ClosePreview = () => services.QuickLook?.ClosePathPreview(window.Handle) == true;
         window.CopyAnswerText = CopyAsync;
+        window.PasteAnswerText = PasteAnswerAsync;
         window.AskAgain = AskAiAsync;
         window.OpenAiChat = () => PaletteShellIndex.LaunchAsync(AiRules.ChatUrl(Volatile.Read(ref ai).Options), this.notify);
         slowSources.Add(files);
@@ -121,6 +123,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         bookmarks.Changed += IndexChanged;
         InitializeContent();
         InitializeClipboardV3();
+        InitializeConversationHistory();
     }
     /// <summary>
     /// Every palette toggle routes to the Settings/hotkeys view-model property, never the raw
@@ -167,6 +170,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         try { saved = !string.IsNullOrEmpty(aiCredentials.Read(options.Provider)); }
         catch (Exception) { saved = false; }
         Volatile.Write(ref ai, new(options, saved));
+        conversationStore?.Configure(options.SaveConversations);
         if (window.IsOpen) window.RefreshResults();
     }
     public async Task InitializeAsync()
@@ -238,6 +242,8 @@ internal sealed partial class CommandPaletteService : IDisposable
             return;
         }
         capturedTarget = target; capturedProcess = CommandPaletteWindow.ProcessOf(target);
+        capturedFocus = UiaSelectionReader.CaptureFocusWindow(target);
+        window.PreviousAppName = TargetAppName(target, capturedProcess);
         StartFileDetection();
         StartSourceSnapshots(mode);
         Snapshot(capturedTarget, capturedProcess);
@@ -288,7 +294,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         PaletteMode.Web => services.Settings.PaletteWebEnabled,
         PaletteMode.Files => services.Settings.PaletteFilesEnabled,
         PaletteMode.Bookmarks => services.Settings.PaletteEdgeBookmarks || services.Settings.PaletteChromeBookmarks || services.Settings.PaletteFirefoxBookmarks,
-        PaletteMode.Ai => Volatile.Read(ref ai).Configured,
+        PaletteMode.Ai => true, // Saved chats remain readable even when no provider key is configured.
         _ => true
     };
     private void SourcesChanged()
@@ -524,7 +530,8 @@ internal sealed partial class CommandPaletteService : IDisposable
         vm.Settings.ApplyClipboardHistory = null; vm.Settings.ClearClipboardHistory = null; vm.Settings.PaletteSourcesChanged = null;
         vm.Settings.ClearRunHistory = null;
         vm.Settings.AiSettingsChanged = null;
-        DisposeClipboardV3(); DisposeContent();
+        vm.Settings.ClearAiConversations = null;
+        DisposeClipboardV3(); DisposeContent(); DisposeTimers();
         clipboard.Dispose(); window.Shutdown(); index.Dispose();
     }
 }

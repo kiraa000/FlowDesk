@@ -140,7 +140,10 @@ internal sealed class PaletteShellIndex : IDisposable
                         actions.Add(new("Open file location", () => OpenLocationAsync(target!), "\uE838"));
                         actions.Add(new("Copy path", () => copyPath?.Invoke(target!) ?? Task.CompletedTask, "\uE8C8"));
                     }
-                    result.Add(new("app:" + id, name, "App", CommandKind.App, identity, open, elevate, NamedActions: actions.AsReadOnly()));
+                    var focusRule = hasPath && string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase)
+                        ? new FlowDesk.Core.Model.FocusAppRule { Name = name, ExeName = Path.GetFileNameWithoutExtension(target!).ToLowerInvariant() }
+                        : id.Contains('!') ? new FlowDesk.Core.Model.FocusAppRule { Name = name, Aumid = id } : null;
+                    result.Add(new("app:" + id, name, "App", CommandKind.App, identity, open, elevate, NamedActions: actions.AsReadOnly(), FocusApp: focusRule));
                 }
                 catch (Exception ex) { Log(ex); }
                 finally { Release(entry); }

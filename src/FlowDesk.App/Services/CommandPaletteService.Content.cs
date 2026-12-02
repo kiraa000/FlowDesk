@@ -29,7 +29,10 @@ internal sealed partial class CommandPaletteService
             message => notify(message));
         var source = new PaletteContentSource([
             new AiTextCommandSource(ShowAiTextPreviewAsync),
+            new AiSelectionCommandSource(ShowSelectionPreviewAsync),
+            new AiTemplateCommandSource(() => services.Settings.AiCommands.Entries.ToArray(), PreviewAiCommandAsync),
             new AiSafeActionCommandSource(request => { PlanSafeActions(request); return Task.CompletedTask; }),
+            new AiFileFindCommandSource(words => window.PreviewAiFindAsync(words)),
             new SnapshotCommandSource("AI settings undo", () => settingsTransaction?.HasUndo == true
                 ? [new CommandItem("action:undo-ai-settings", "Undo AI settings changes", "Restore the previous Windows settings, including after a restart",
                     CommandKind.Action, "\uE7A7", UndoAiSettingsAsync, Synonyms: "undo restore mouse keyboard settings", KeepsPaletteOpen: true, RecordUsage: false)] : []),
@@ -54,6 +57,13 @@ internal sealed partial class CommandPaletteService
                 ? preparedSettings.Any(c => c.Id is "app_theme" or "windows_theme")
                 : preparedSettings.Any(c => c.Id == action.Setting)));
         window.HandleAiSafeRequest = InterceptAiSafeRequestAsync;
+        window.FileFindProvider = () =>
+        {
+            var configuration = Volatile.Read(ref ai);
+            // No PC context, catalogues, history or web-search tools in file-finder requests.
+            return (configuration.Configured ? new PaletteAiProvider(configuration.Options, aiCredentials) : null, configuration.Options.Model);
+        };
+        window.FindLocalFiles = (filter, token) => fileSearchEnabled ? files.FindAsync(filter, token) : throw new InvalidOperationException("Files are disabled.");
         window.ContentPreviewClosed = OnContentPreviewClosed;
         vm.Settings.ContentSettingsChanged += OnContentSettingsChanged;
         RefreshEmojiSnapshots();
@@ -61,11 +71,13 @@ internal sealed partial class CommandPaletteService
 
     private void DisposeContent()
     {
+        selectionRead?.Cancel();
         planRequest?.Cancel(); planRequest?.Dispose(); planRequest = null;
         planRun?.Cancel(); planRun?.Dispose(); planRun = null;
         currentPlan?.Cancel(); currentPlan = null;
         safeExecutor = null;
         window.HandleAiSafeRequest = null; window.ContentPreviewClosed = null;
+        window.FileFindProvider = null; window.FindLocalFiles = null;
         vm.Settings.ContentSettingsChanged -= OnContentSettingsChanged;
     }
 
@@ -158,6 +170,7 @@ internal sealed partial class CommandPaletteService
 
     private void OnContentPreviewClosed()
     {
+        selectionRead?.Cancel();
         planRequest?.Cancel();
         planRun?.Cancel();
         currentPlan?.Cancel(); currentPlan = null;
@@ -249,7 +262,8 @@ internal sealed partial class CommandPaletteService
         if (!configuration.Configured) { notify("Add an AI key in Settings to send."); return; }
         window.CloseContentPreview();
         // The immutable submission was captured on the first Enter; only this explicit Enter sends it.
-        await window.ShowAnswerAsync(new PaletteAiProvider(configuration.Options, aiCredentials, machineContext: MachineContext), submission.Prompt);
+        await window.ShowAnswerAsync(new PaletteAiProvider(configuration.Options, aiCredentials, machineContext: MachineContext),
+            submission.Prompt, AiQuestionDisplay.Label(submission.Title, submission.Text));
     }
 
     /// <summary>The source text stays exactly as previewed; only the language chosen in the preview changes.</summary>
@@ -269,11 +283,17 @@ internal sealed partial class CommandPaletteService
             return Task.CompletedTask;
         }
         window.CloseContentPreview();
-        return window.ShowAnswerAsync(new PaletteAiProvider(configuration.Options, aiCredentials, machineContext: MachineContext), submission.Prompt);
+        return window.ShowAnswerAsync(new PaletteAiProvider(configuration.Options, aiCredentials, machineContext: MachineContext),
+            submission.Prompt, AiQuestionDisplay.Label(submission.Title, submission.Text));
     }
 
     private Task<bool> InterceptAiSafeRequestAsync(string question)
     {
+        if (AiFileFinder.PrefixRequest(question) is { } words)
+        {
+            _ = window.PreviewAiFindAsync(words);
+            return Task.FromResult(true);
+        }
         if (AiSafeActions.SafeActionRequest(question) is not { } request) return Task.FromResult(false);
         PlanSafeActions(request);
         return Task.FromResult(true);
@@ -307,6 +327,8 @@ internal sealed partial class CommandPaletteService
     {
         try
         {
+            await RefreshAiDesktopCatalogueAsync(token);
+            catalogue = BuildAiCatalogue();
             var plan = await AiActionPlan.CreateAsync(new PaletteAiProvider(options, aiCredentials, machineContext: MachineContext), request, catalogue, token);
             var changes = await Task.Run(() => settingsTransaction!.Prepare(plan.Decisions.Where(d => d.Allowed).Select(d => d.Action!)), token);
             token.ThrowIfCancellationRequested();
@@ -381,8 +403,11 @@ internal sealed partial class CommandPaletteService
         settingsBatchApplied = false;
         var changes = preparedSettings;
         bool hasGuides = plan.Decisions.Any(d => d.Allowed && d.Action?.Kind == AiSafeActionKind.Guide);
+        bool hasWindows = plan.Decisions.Any(d => d.Allowed && d.Action is { } a && AiDesktopActions.Handles(a.Kind));
         try
         {
+            if (hasWindows)
+                window.UpdateContentPreview(version, new("Safe action plan", "Applying…", safePlanBody, "Esc · Cancel", null, KeepVisibleOnDeactivation: true));
             if (hasGuides)
                 window.UpdateContentPreview(version, new("Safe action plan", "Opening the settings page. The steps will stay here.",
                     safePlanBody, "Esc · Close", null, KeepVisibleOnDeactivation: true));
@@ -401,13 +426,20 @@ internal sealed partial class CommandPaletteService
             }
             else
             {
-                try { outcomes = await plan.ConfirmAsync(safeExecutor!, BuildAiCatalogue, run.Token); }
+                try { outcomes = await plan.ConfirmAsync(safeExecutor!, async token =>
+                {
+                    await RefreshAiDesktopCatalogueAsync(token);
+                    return BuildAiCatalogue();
+                }, run.Token); }
                 catch (OperationCanceledException) when (changes.Count > 0)
                 {
                     outcomes = AppliedSettingsOutcomes(plan, changes);
                 }
             }
             if (disposed) return;
+            foreach (var outcome in outcomes.Where(o => o.Error == "Failed: needs administrator" ||
+                (o.Status == AiActionStatus.Failed && o.Decision.Action is { } a && AiTimerActions.Handles(a.Kind))))
+                ReportSafeAction(outcome.Decision.Display + " — " + outcome.Error);
             string guidance = AiGuidance.Display(outcomes);
             if (changes.Count > 0)
             {
@@ -510,8 +542,8 @@ internal sealed partial class CommandPaletteService
     private AiActionCatalog BuildAiCatalogue() => new(
         Unique(index.Apps.Snapshot.Select(item => item.Title)),
         Unique(SettingsPageCatalog.Targets.Select(page => page.Title)),
-        Unique(vm.WorkspacesCollection.Select(workspace => workspace.Name)),
-        Unique(vm.Layouts.Presets.Select(preset => preset.Name)), CurrentWindowsSettings());
+        vm.WorkspacesCollection.Select(workspace => workspace.Name).ToArray(),
+        Unique(vm.Layouts.Presets.Select(preset => preset.Name)), CurrentWindowsSettings(), aiRunningApps, aiMonitors, DateTimeOffset.Now);
 
     private static IReadOnlyList<string> Unique(IEnumerable<string> names) => names
         .Where(name => !string.IsNullOrWhiteSpace(name) && name.Length <= 200 && !name.Any(char.IsControl))

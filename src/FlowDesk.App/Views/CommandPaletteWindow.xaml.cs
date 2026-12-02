@@ -129,7 +129,7 @@ internal sealed partial class CommandPaletteWindow : Window
             // Configuration updates can run after Window.Activated; capture the settled value too.
             DispatcherQueue.TryEnqueue(() => TraceSurface("activation-settled"));
 #endif
-            if (e.WindowActivationState == WindowActivationState.Deactivated &&
+            if (e.WindowActivationState == WindowActivationState.Deactivated && !attachmentPickerOpen && !SelectionTransferInProgress &&
                 PaletteFocusRules.ShouldHideOnDeactivation(IsOpen, opening, activationPending, foregroundAcquired,
                     contentPreview?.KeepVisibleOnDeactivation == true)) HidePalette();
         };
@@ -184,11 +184,14 @@ internal sealed partial class CommandPaletteWindow : Window
     }
     public void HidePalette()
     {
+        ClearAiFind();
         ClosePreview?.Invoke();
         IsOpen = false; activationPending = false; foregroundAcquired = false; generation++; openEpoch++; query?.Cancel();
         CloseOutput();
         CloseAliasEditor(focusSearch: false);
         answer.Close();
+        ClearAttachments();
+        ResetConversationIdentity();
         threadProvider = null;
         ClearAnswerThread();
         CancelConfirmation(); CloseActions(restore: false);
@@ -251,6 +254,7 @@ internal sealed partial class CommandPaletteWindow : Window
     {
         if (!IsOpen || opening || changingMode || aliasEditorOpen) return;
         if (answer.Visible && !localContentPreview && contentPreview is null) return; // draft only; Enter sends
+        ClearAiFind();
         ClosePreview?.Invoke();
         CancelConfirmation();
         CloseOutput();
@@ -262,12 +266,14 @@ internal sealed partial class CommandPaletteWindow : Window
             SetMode(prefix.Mode, text[prefix.Prefix.Length..].TrimStart());
         else if (Mode == PaletteMode.Commands && text.Equals("help", StringComparison.OrdinalIgnoreCase)) SetMode(PaletteMode.Help);
         else if (Mode == PaletteMode.Commands && text.Equals("keys", StringComparison.OrdinalIgnoreCase) && KeysQuery is not null) SetMode(PaletteMode.Keys);
+        else if (Mode == PaletteMode.Commands && (text.Equals("chats", StringComparison.OrdinalIgnoreCase) || text.StartsWith("chats ", StringComparison.OrdinalIgnoreCase))) SetMode(PaletteMode.Ai, text);
         else QueueQuery();
     }
     public void SetMode(PaletteMode requested)
         => SetMode(requested, "");
     private void SetMode(PaletteMode requested, string text)
     {
+        ClearAiFind();
         ClosePreview?.Invoke();
         CancelConfirmation(); CloseActions(restore: false);
         CloseOutput();
@@ -287,6 +293,7 @@ internal sealed partial class CommandPaletteWindow : Window
         finally { changingMode = false; }
         UpdateHint();
         if (IsOpen && !opening) QueueQuery();
+        RenderAttachments();
     }
     private void ClearClipboard_Click(object sender, RoutedEventArgs e) { ClearClipboard?.Invoke(); SearchBox.Focus(FocusState.Programmatic); }
     public void RefreshResults()
@@ -336,7 +343,8 @@ internal sealed partial class CommandPaletteWindow : Window
                         PaletteMode.Windows when text.Length == 0 => "No open windows found",
                         PaletteMode.Files when text.Length == 0 => "Type a file or folder name",
                         PaletteMode.Help => "Search modes are off in Settings",
-                        PaletteMode.Keys => "No matching shortcuts", _ => "No results"
+                        PaletteMode.Keys => "No matching shortcuts",
+                        PaletteMode.Ai => "Recent chats · Type a question or attach a file", _ => "No results"
                     }) : (queryMode == PaletteMode.Commands && string.IsNullOrWhiteSpace(text) ? "Recent · " : "") +
                     CountText.Format(rows.Length, "result"));
                 // A pin/alias change reports its own result once the refreshed rows are on screen.
@@ -349,6 +357,15 @@ internal sealed partial class CommandPaletteWindow : Window
     private async IAsyncEnumerable<IReadOnlyList<CommandMatch>> QueryMatchesAsync(string text, PaletteMode mode,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken token)
     {
+        if (HasAiFindResults(text, mode)) { yield return aiFindResults!; yield break; }
+        if (mode == PaletteMode.Ai)
+        {
+            bool onlyHistory = HistoryQuery(text, out string filter) || string.IsNullOrWhiteSpace(text);
+            var recent = !onlyHistory || attachments.Count > 0 ? [] : await QueryConversationsAsync(filter, token);
+            if (onlyHistory) { yield return recent; yield break; }
+            await foreach (var batch in search.QueryAsync(text, mode, token)) yield return recent.Concat(batch).ToArray();
+            yield break;
+        }
         if (mode == PaletteMode.Clipboard) yield return ClipboardQuery is null ? [] : await ClipboardQuery(text, token);
         else if (mode == PaletteMode.Help) yield return PalettePrefixes.Help(ModeEnabled, requested => { SetMode(requested); return Task.CompletedTask; });
         else if (mode == PaletteMode.Keys) yield return KeysQuery?.Invoke(text) ?? [];
@@ -373,7 +390,7 @@ internal sealed partial class CommandPaletteWindow : Window
     private PaletteRect? lastPlacement;
     private void ResizeForHeight(double height)
     {
-        var rect = PalettePlacement.Place(workArea, monitorScale, height);
+        var rect = PalettePlacement.Place(workArea, monitorScale, height + (attachments.Count > 0 ? attachments.Count * 36 + 8 : 0));
         if (rect == lastPlacement) return;
         lastPlacement = rect;
         AppWindow.MoveAndResize(new RectInt32(rect.X, rect.Y, rect.Width, rect.Height));
@@ -389,6 +406,8 @@ internal sealed partial class CommandPaletteWindow : Window
         // While the inline alias editor owns focus, Enter saves and Escape returns; every other
         // key stays native so typing never reaches the palette query.
         if (aliasEditorOpen) { HandleAliasEditorKey(e); return; }
+        if (HandleAttachmentKey(e, ctrl)) return;
+        if (HandleNewConversationKey(e, ctrl)) return;
         if (HandleAnswerKey(e, ctrl)) return;
         if (HandleOutputKey(e)) return;
         // Ctrl+Shift+P pins the selected RESULT only, never an action-panel row or an AI answer.
@@ -482,6 +501,13 @@ internal sealed partial class CommandPaletteWindow : Window
     }
     private void UpdatePrefixHint()
     {
+        if (HasAiFindResults(SearchBox.Text, Mode) && panel is null && !answer.Visible && !outputVisible && !aliasEditorOpen)
+        {
+            PrefixHint.Text = aiFindDescription;
+            SetAccessibleName(PrefixHint, aiFindDescription);
+            PrefixHint.Visibility = Visibility.Visible;
+            return;
+        }
         bool visible = !answer.Visible && !outputVisible && !aliasEditorOpen && panel is null && Mode == PaletteMode.Commands &&
             string.IsNullOrWhiteSpace(SearchBox.Text);
         PrefixHint.Text = visible ? PalettePrefixes.Hint(ModeEnabled) : "";

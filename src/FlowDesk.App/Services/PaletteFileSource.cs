@@ -16,7 +16,7 @@ internal sealed class InstalledFileBackend(Func<Task> start) : IPaletteFileBacke
 
 internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Task> copyPath,
     Action<string> copyFile, Func<Task> advanced, Func<nint> owner, Func<string, Task> preview,
-    Func<Task<IPaletteFileBackend?>>? detect = null, Action<string>? notify = null) : IAsyncCommandSource
+    Func<Task<IPaletteFileBackend?>>? detect = null, Action<string>? notify = null, Func<string, Task>? askFile = null) : IAsyncCommandSource
 {
     private Task<IPaletteFileBackend?> backend = Task.FromResult<IPaletteFileBackend?>(null);
     private volatile bool enabled;
@@ -28,6 +28,15 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
         var next = value ? Task.Run(detect ?? PaletteFileBackends.DetectAsync) : Task.FromResult<IPaletteFileBackend?>(null);
         Volatile.Write(ref backend, next);
         return next;
+    }
+    internal async Task<IReadOnlyList<CommandMatch>> FindAsync(AiFileFilter filter, CancellationToken token)
+    {
+        if (!enabled) throw new InvalidOperationException("File search is disabled.");
+        var detected = await Volatile.Read(ref backend).WaitAsync(token).ConfigureAwait(false);
+        if (detected is not IAiFileSearchBackend search) throw new InvalidOperationException("File search is unavailable.");
+        var files = await search.SearchAsync(filter, 80, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        return files.Where(f => !f.IsFolder).Select(f => new CommandMatch(Item(f) with { IsFileSearch = true }, 1, [])).ToArray();
     }
     public async Task<IReadOnlyList<CommandMatch>> QueryAsync(string query, PaletteMode mode, CancellationToken token)
     {
@@ -61,6 +70,7 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
             actions.Add(new("Open with…", () => OpenWithAsync(path), "\uE8A7"));
             actions.Add(new("Copy file", () => { copyFile(path); return Task.CompletedTask; }, "\uE8C8"));
             actions.Add(new("Quick Look", () => preview(path), "\uE890", "Ctrl+Y", KeepsPaletteOpen: true));
+            if (askFile is not null) actions.Add(new("Ask AI about this file", () => askFile(path), "\uE945", KeepsPaletteOpen: true));
             if (FileSearchQuery.CanElevate(path)) actions.Add(new("Run as administrator", () => ElevateAsync(path), "\uEA18"));
         }
         actions.Add(new("Copy path", () => copyPath(path), "\uE8C8"));

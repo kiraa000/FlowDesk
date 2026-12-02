@@ -7,7 +7,8 @@ public sealed record PaletteAction(string Title, Func<Task> Run, string Glyph = 
 public sealed record MatchRange(int Start, int Length);
 public sealed record CommandItem(string Id, string Title, string Subtitle, CommandKind Kind,
     string Icon, Func<Task> Primary, Func<Task>? Secondary = null, string Synonyms = "", string ActionHint = "Open",
-    bool KeepsPaletteOpen = false, bool RecordUsage = true, IReadOnlyList<PaletteAction>? NamedActions = null, bool IsFileSearch = false)
+    bool KeepsPaletteOpen = false, bool RecordUsage = true, IReadOnlyList<PaletteAction>? NamedActions = null, bool IsFileSearch = false,
+    FlowDesk.Core.Model.FocusAppRule? FocusApp = null, bool LeadsResults = false)
 {
     public IReadOnlyList<PaletteAction> Actions => NamedActions ?? (Secondary is null
         ? [new(ActionHint, Primary, Shortcut: "Enter", KeepsPaletteOpen: KeepsPaletteOpen, RequiresEnter: Kind == CommandKind.Ai)]
@@ -105,8 +106,7 @@ public sealed class CommandSearch(IEnumerable<ICommandSource> sources, PaletteUs
             .Select(r => r.Match).ToArray();
         if (OfflineContentSource.TryEmojiQuery(trimmed, out _))
             ranked = ranked.Where(match => match.Item.Id.StartsWith("emoji:", StringComparison.Ordinal)).ToArray();
-        return ranked.Length > 80 && (ranked[^1].Score == WebSearch.FallbackScore || ranked[^1].Item.Kind == CommandKind.Ai)
-            ? [.. ranked.Take(79), ranked[^1]] : ranked.Take(80).ToArray();
+        return PaletteResultMerge.Cap(ranked);
     }
     private static int Priority(CommandKind kind) => kind switch { CommandKind.Workspace or CommandKind.Action => 0, CommandKind.App => 1, CommandKind.Settings => 2, _ => 3 };
 }
