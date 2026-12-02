@@ -16,9 +16,9 @@ if ($Mode -eq 'Parse') {
     'PARSE OK: ' + $parseTokens.Count + ' tokens, 0 errors'
     exit 0
 }
-$RootRepo = 'D:\Workspace\_projects\FlowDesk\flowdesk-app'
-$RunDir = 'D:\Workspace\_projects\FlowDesk\sol-tasks\realtest-001'
-$BuildDir = 'D:\Workspace\Builds\FlowDesk Builds\FlowDesk-2026-11-13e'
+$RootRepo = Split-Path -Parent $PSScriptRoot
+$RunDir = Join-Path $env:TEMP 'flowdesk-realtest-001'
+$BuildDir = Join-Path $RootRepo 'builds\FlowDesk-publish' # Build-Installer.ps1 default publish folder
 $AppExe = Join-Path $BuildDir 'FlowDesk.App.exe'
 $ShotDir = Join-Path $RunDir 'shots'
 $LogPath = Join-Path $RunDir 'RealApp-Test.log'

@@ -5,7 +5,7 @@
 //                                like capture, but only windows whose title, exe path or arguments
 //                                contain <substring> (case-insensitive): isolate one disposable app/profile
 //                                e.g. Chrome started with
-//                                --user-data-dir="D:\Workspace\_projects\FlowDesk\sol-tasks\realtest-001\chrome-profile"
+//                                --user-data-dir="%TEMP%\realtest-001\chrome-profile"
 //                                then: capture-match ...\realtest-001\chrome.json chrome-profile
 //   restore <file.json>          open/move everything back, print the report
 //   restore-watch <file.json> <1..60 seconds>

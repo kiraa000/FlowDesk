@@ -1,7 +1,7 @@
 # Hotkey input: Win-menu suppression protocol
 
 Status 2026-11-15: round 2 physical left-Win fix live-proven; round 3 modifier-state repair implemented, **not**
-live-tested (no agent live tests). Evidence: `sol-tasks/LIVETEST-011.md`.
+live-tested (no agent live tests). Evidence: live test LIVETEST-011 (team notes, not in this repo).
 
 ## Observed and fixed
 
@@ -49,7 +49,7 @@ destroy. It reseeds on console/remote connect/disconnect, logon/logoff, lock/unl
 Set before launching the Debug build:
 
 ```powershell
-$env:FLOWDESK_HOTKEY_DIAGNOSTICS_LOG = 'D:\Workspace\_tmp\opencode\flowdesk-hotkey-input.log'
+$env:FLOWDESK_HOTKEY_DIAGNOSTICS_LOG = (Join-Path $env:TEMP 'flowdesk-hotkey-input.log')
 ```
 
 Per hold the log records accepted gesture, hold IDs, repeat count, physical Win-up, swallowed, mask injected,

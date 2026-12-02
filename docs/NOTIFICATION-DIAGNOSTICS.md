@@ -22,7 +22,7 @@ Start from the repository root. The desktop must be free; `StartDiagnostics` lau
 5 seconds (the tool refuses to start while any `FlowDesk.App` process is running).
 
 ```powershell
-Set-Location 'D:\Workspace\_projects\FlowDesk\flowdesk-app'
+Set-Location '<path to your FlowDesk clone>'
 .\tools\Verify-Task002.ps1 -Action StartDiagnostics
 .\tools\Verify-Task002.ps1 -Action ProbeTrayNotice
 .\tools\Verify-Task002.ps1 -Action Snapshot

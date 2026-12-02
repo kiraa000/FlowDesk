@@ -21,12 +21,12 @@ if ($List) {
         "TARGET $target [$states]: Alt+W/A/S/D/Left/Right/Up/Down, each 4 presses: 1/2 -> 1/3 -> 2/3 -> 1/2. Reset before each key. Compare outer rect with work area."
     }
     'Fixtures: fd-noclose.exe; Chrome --user-data-dir; code --new-window --user-data-dir; Explorer temp folder; existing FlowDesk main HWND (not palette). Never Notepad or Edge.'
-    'CSV: D:\Workspace\_tmp\lt-snap\results.csv; one PASS count per target; restore FlowDesk placement; close only opened windows.'
+    'CSV: %TEMP%\lt-snap\results.csv; one PASS count per target; restore FlowDesk placement; close only opened windows.'
     'With -Manual: prompt for lock/unlock, sleep/resume, game mode on (expect no movement), game mode off; rerun the same key set after each.'
     return
 }
 
-$out = 'D:\Workspace\_tmp\lt-snap'
+$out = Join-Path $env:TEMP 'lt-snap'
 if (-not (Test-Path -LiteralPath (Split-Path $out))) { throw 'Missing temp parent.' }
 [void](New-Item -ItemType Directory -Path $out -Force)
 Add-Type -AssemblyName System.Windows.Forms
@@ -111,7 +111,7 @@ function New-Target([string]$target) {
     $process = $null
     switch ($target) {
         Plain {
-            $fixture='D:\Workspace\_tmp\livetest-122\fd-noclose.exe'
+            $fixture=Join-Path $env:TEMP 'livetest-122\fd-noclose.exe'
             if (-not (Test-Path -LiteralPath $fixture)) { throw "Missing $fixture" }
             $process=Start-Process -FilePath $fixture -PassThru; $ownedProcesses.Add($process)
         }

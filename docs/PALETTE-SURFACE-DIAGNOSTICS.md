@@ -50,7 +50,7 @@ Status: R3 proved the mechanism; R4's frame fix and Dark Thin Acrylic passed liv
 Before launching a Debug build in an approved live-test session, set (unchanged):
 
 ```powershell
-$env:FLOWDESK_PALETTE_DIAGNOSTICS_LOG = 'D:\Workspace\_tmp\opencode\task015r5-live-surface.log'
+$env:FLOWDESK_PALETTE_DIAGNOSTICS_LOG = (Join-Path $env:TEMP 'flowdesk-palette-surface.log')
 ```
 
 The log is append-only, Debug-only and contains surface/native state only (no queries, results or document

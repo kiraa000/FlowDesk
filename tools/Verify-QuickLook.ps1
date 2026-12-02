@@ -6,7 +6,7 @@
 # is created before that check; -NoExplorer may still generate samples without touching the desktop.
 # PDF, WAV and a static GIF are generated locally; provide video/animated GIF/optional-codec samples.
 param(
-    [string]$SampleDir = 'D:\Workspace\_tmp\opencode\QuickLookSamples',
+    [string]$SampleDir = (Join-Path $env:TEMP 'QuickLookSamples'),
     [switch]$NoExplorer
 )
 $ErrorActionPreference = 'Stop'
