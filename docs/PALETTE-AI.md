@@ -93,7 +93,15 @@ with Everything or Windows Search, not an AI web search. Enable the Files source
 
 The line above the normal file results shows what was searched. Enter opens a file; Ctrl+Enter reveals it in Explorer;
 Ctrl+Y previews it. Editing the search leaves the AI results and returns to ordinary search; nothing is resent.
-Invalid or ambiguous filters are refused, not run as raw search syntax. Dates use an inclusive start and exclusive end.
+Words about what a file says or is about become content terms, e.g. `find: the essay where I mentioned Morocco`.
+A file matches when its name or its indexed text contains every content term (at most five). Text search uses the
+Windows Search index when it is available, even when Everything is running, so it finds Office files, PDFs and text
+files in indexed folders. Without Windows Search, FlowDesk reads the files itself, only while this search runs:
+.txt, .md, .csv, .rtf, .docx, .odt, .pptx and .xlsx files in Documents, Desktop, Downloads and OneDrive (or the
+folders you named). It writes no index or cache, skips hidden, system and cloud-only files (nothing is downloaded),
+code projects (folders with .git) and build or package folders, and stops after 20 seconds or 5,000 files read. PDFs are
+not read this way. The line above the results says how many files were read. For file types it cannot read, such as
+images, content terms only match file names and the line above the results says so. Invalid or ambiguous filters are refused, not run as raw search syntax. Dates use an inclusive start and exclusive end.
 The default scope is your user profile; optional Documents, Downloads, Desktop, Pictures, Music or Videos scopes use
 Windows known folders, including redirected locations. Results are limited to 80 files.
 

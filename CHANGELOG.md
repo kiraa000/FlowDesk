@@ -4,6 +4,11 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.13] - 2026-12-03
+
+### New
+- **Find files by what they say.** `find:` now also searches the text inside your files. Type `find: the essay where I mentioned Morocco` and FlowDesk looks for documents whose name or text mentions Morocco. Text search uses the Windows Search index when it is on. Without it, FlowDesk reads your Word, OpenDocument, PowerPoint, Excel and text files in Documents, Desktop, Downloads and OneDrive only while you search, and writes nothing to disk. PDFs need Windows Search.
+
 ## [1.4.12] - 2026-12-03
 
 ### New

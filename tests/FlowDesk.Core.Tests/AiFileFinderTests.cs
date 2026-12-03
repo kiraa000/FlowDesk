@@ -7,16 +7,16 @@ namespace FlowDesk.Core.Tests;
 
 public sealed class AiFileFinderTests
 {
-    private const string Empty = "{\"name_terms\":[],\"extensions\":[],\"modified_after\":null,\"modified_before\":null,\"folders\":[],\"kind\":\"any\"}";
+    private const string Empty = "{\"name_terms\":[],\"extensions\":[],\"modified_after\":null,\"modified_before\":null,\"folders\":[],\"kind\":\"any\",\"content_terms\":[]}";
     private static string Profile => Path.Combine(TestPaths.Root, "ai-find-profile");
     private static IReadOnlyDictionary<string, string> Folders => new Dictionary<string, string> { ["documents"] = Path.Combine(Profile, "Documents"), ["downloads"] = Path.Combine(Profile, "Downloads") };
-    private static AiFileFilter Filter => new(["physics"], ["pdf"], new(2026, 11, 24), new(2026, 12, 1), ["documents"], "document");
+    private static AiFileFilter Filter => new(["physics"], ["pdf"], new(2026, 11, 24), new(2026, 12, 1), ["documents"], "document", []);
     [Fact]
     public void GoodFilterAndEmptyFilterParse()
     {
         Assert.True(AiFileFinder.TryParse(Empty, out var empty));
         Assert.NotNull(empty);
-        Assert.True(AiFileFinder.TryParse("{\"name_terms\":[\"physics\"],\"extensions\":[\"pdf\"],\"modified_after\":\"2026-11-24\",\"modified_before\":\"2026-12-01\",\"folders\":[\"documents\"],\"kind\":\"document\"}", out var result));
+        Assert.True(AiFileFinder.TryParse("{\"name_terms\":[\"physics\"],\"extensions\":[\"pdf\"],\"modified_after\":\"2026-11-24\",\"modified_before\":\"2026-12-01\",\"folders\":[\"documents\"],\"kind\":\"document\",\"content_terms\":[]}", out var result));
         Assert.Equal(Filter.NameTerms, result!.NameTerms);
         Assert.Equal(Filter.ModifiedAfter, result.ModifiedAfter);
         Assert.Contains("PDF files, name has physics", AiFileFinder.Describe(result));
@@ -26,8 +26,8 @@ public sealed class AiFileFinderTests
     [InlineData("[]")]
     [InlineData("{}")]
     [InlineData("```json\n{}\n```")]
-    [InlineData("{\"name_terms\":[],\"extensions\":[],\"modified_after\":null,\"modified_before\":null,\"folders\":[],\"kind\":\"any\",\"kind\":\"code\"}")]
-    [InlineData("{\"name_terms\":[],\"extensions\":[],\"modified_after\":null,\"modified_before\":null,\"folders\":[],\"kind\":\"any\",\"path\":\"private\"}")]
+    [InlineData("{\"name_terms\":[],\"extensions\":[],\"modified_after\":null,\"modified_before\":null,\"folders\":[],\"kind\":\"any\",\"content_terms\":[],\"kind\":\"code\"}")]
+    [InlineData("{\"name_terms\":[],\"extensions\":[],\"modified_after\":null,\"modified_before\":null,\"folders\":[],\"kind\":\"any\",\"content_terms\":[],\"path\":\"private\"}")]
     public void MalformedMissingUnknownAndDuplicateKeysRefused(string json) => Assert.False(AiFileFinder.TryParse(json, out _));
     [Theory]
     [InlineData("\"modified_after\":null", "\"modified_after\":\"2026-02-30\"")]
@@ -121,6 +121,37 @@ public sealed class AiFileFinderTests
         Assert.Null(await AiFileFinder.PlanAsync(new Provider(new string('x', 16385)), "files", new(2026, 12, 1), default));
         using var cancel = new CancellationTokenSource(); cancel.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => AiFileFinder.PlanAsync(provider, "files", new(2026, 12, 1), cancel.Token));
+    }
+    [Fact]
+    public void ContentTermsParseAndSearchIndexedTextOrName()
+    {
+        string json = Empty.Replace("\"content_terms\":[]", "\"content_terms\":[\"Morocco\",\"O'Brien\"]").Replace("\"kind\":\"any\"", "\"kind\":\"document\"");
+        Assert.True(AiFileFinder.TryParse(json, out var filter));
+        Assert.Equal(["Morocco", "O'Brien"], filter!.ContentTerms);
+        Assert.Equal("document files, mentions Morocco and O'Brien", AiFileFinder.Describe(filter));
+        string sql = AiFileFinder.WindowsSearch(filter, Profile, Folders, 80);
+        Assert.Contains("(System.FileName LIKE '%Morocco%' OR CONTAINS(System.Search.Contents, '\"Morocco\"'))", sql);
+        Assert.Contains("CONTAINS(System.Search.Contents, '\"O''Brien\"')", sql);
+        Assert.Contains("System.FileExtension = '.docx'", sql);
+        string everything = AiFileFinder.Everything(filter, Profile, Folders);
+        Assert.Contains("name:\"Morocco\"", everything);
+        Assert.DoesNotContain("content:", everything);
+    }
+    [Theory]
+    [InlineData("\"content_terms\":[\"*\"]")]
+    [InlineData("\"content_terms\":[\"-\"]")]
+    [InlineData("\"content_terms\":[\"a\\\"b\"]")]
+    [InlineData("\"content_terms\":[\"x\\\" OR ext:exe\"]")]
+    [InlineData("\"content_terms\":[\"a\",\"A\"]")]
+    [InlineData("\"content_terms\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\"]")]
+    [InlineData("\"content_terms\":null")]
+    public void BadContentTermsAreRefused(string replacement) => Assert.False(AiFileFinder.TryParse(Empty.Replace("\"content_terms\":[]", replacement), out _));
+    [Fact]
+    public void MissingContentTermsKeyIsRefusedAndPromptAsksForIt()
+    {
+        Assert.False(AiFileFinder.TryParse(Empty.Replace(",\"content_terms\":[]", ""), out _));
+        Assert.Contains("content_terms", AiFileFinder.Prompt("essay where I mentioned Morocco", new(2026, 12, 1)));
+        Assert.False(AiFileFinder.IsValid(Filter with { ContentTerms = null! }));
     }
     [Theory]
     [InlineData("find: pdf files", "pdf files")]

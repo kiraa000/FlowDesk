@@ -1,3 +1,4 @@
+using FlowDesk.App.Services;
 using FlowDesk.Core.Palette;
 using Microsoft.UI.Xaml;
 
@@ -6,7 +7,7 @@ namespace FlowDesk.App.Views;
 internal sealed partial class CommandPaletteWindow
 {
     public Func<(IAiAnswerProvider? Provider, string Model)>? FileFindProvider { get; set; }
-    public Func<AiFileFilter, CancellationToken, Task<IReadOnlyList<CommandMatch>>>? FindLocalFiles { get; set; }
+    public Func<AiFileFilter, CancellationToken, Task<AiFileFindResult>>? FindLocalFiles { get; set; }
     private CancellationTokenSource? aiFindRequest;
     private IReadOnlyList<CommandMatch>? aiFindResults;
     private string aiFindText = "", aiFindDescription = "";
@@ -46,10 +47,13 @@ internal sealed partial class CommandPaletteWindow
                 return;
             }
             string description = AiFileFinder.Describe(filter);
-            UpdateContentPreview(version, new("Find files with AI", "Searching locally…", description, "Esc · Cancel", null));
+            UpdateContentPreview(version, new("Find files with AI", filter.ContentTerms.Count > 0 ? "Searching locally… Reading files can take up to 20 seconds." : "Searching locally…", description, "Esc · Cancel", null));
             if (FindLocalFiles is not { } find) throw new InvalidOperationException();
-            var matches = await find(filter, token);
+            var result = await find(filter, token);
             if (token.IsCancellationRequested || !IsContentPreview(version)) return;
+            var matches = result.Matches;
+            if (!result.TextSearched) description += " · names only: searching file text needs Windows Search";
+            if (result.Note is { Length: > 0 } note) description += " · " + note;
             ClearContentPreview(notifyClosed: true);
             answer.Close();
             SearchBox.IsReadOnly = false;

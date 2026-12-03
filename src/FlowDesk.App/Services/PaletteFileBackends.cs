@@ -16,7 +16,8 @@ internal static class PaletteFileBackends
         ["pictures"] = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
         ["music"] = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),
         ["videos"] = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),
-        ["downloads"] = DownloadsFolder()
+        ["downloads"] = DownloadsFolder(),
+        ["onedrive"] = Environment.GetEnvironmentVariable("OneDrive") ?? ""
     };
     private static string DownloadsFolder()
     {
@@ -60,6 +61,8 @@ internal sealed class WindowsSearchFileBackend : IAiFileSearchBackend, ITypoFile
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     public string Name => "Windows Search · User profile";
+    public bool SearchesText => true;
+    public static async Task<IAiFileSearchBackend?> TryCreateAsync() => await AvailableAsync().ConfigureAwait(false) ? new WindowsSearchFileBackend() : null;
     public static async Task<bool> AvailableAsync()
     {
         try

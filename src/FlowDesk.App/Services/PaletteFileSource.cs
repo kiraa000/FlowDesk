@@ -14,9 +14,14 @@ internal sealed class InstalledFileBackend(Func<Task> start) : IPaletteFileBacke
         Task.FromResult<IReadOnlyList<PaletteFile>>([]);
 }
 
+/// <summary>AI file find results. TextSearched is false when content terms could only be matched against names.
+/// Note says how a scan without an index went, for the line above the results.</summary>
+internal sealed record AiFileFindResult(IReadOnlyList<CommandMatch> Matches, bool TextSearched, string? Note = null);
+
 internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Task> copyPath,
     Action<string> copyFile, Func<Task> advanced, Func<nint> owner, Func<string, Task> preview,
-    Func<Task<IPaletteFileBackend?>>? detect = null, Action<string>? notify = null, Func<string, Task>? askFile = null) : IAsyncCommandSource
+    Func<Task<IPaletteFileBackend?>>? detect = null, Action<string>? notify = null, Func<string, Task>? askFile = null,
+    Func<Task<IAiFileSearchBackend?>>? textSearch = null, Func<AiFileFilter, CancellationToken, Task<FileTextScanResult>>? textScan = null) : IAsyncCommandSource
 {
     private Task<IPaletteFileBackend?> backend = Task.FromResult<IPaletteFileBackend?>(null);
     private volatile bool enabled;
@@ -30,15 +35,35 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
         Volatile.Write(ref backend, next);
         return next;
     }
-    internal async Task<IReadOnlyList<CommandMatch>> FindAsync(AiFileFilter filter, CancellationToken token)
+    internal async Task<AiFileFindResult> FindAsync(AiFileFilter filter, CancellationToken token)
     {
         if (!enabled) throw new InvalidOperationException("File search is disabled.");
         var detected = await Volatile.Read(ref backend).WaitAsync(token).ConfigureAwait(false);
-        if (detected is not IAiFileSearchBackend search) throw new InvalidOperationException("File search is unavailable.");
+        var search = detected as IAiFileSearchBackend;
+        // Text inside files needs the Windows Search index; Everything is detected first but only matches names.
+        if (filter.ContentTerms.Count > 0 && search?.SearchesText != true)
+        {
+            if (await (textSearch ?? WindowsSearchFileBackend.TryCreateAsync)().WaitAsync(token).ConfigureAwait(false) is { } indexed) search = indexed;
+            else if (FileTextScan.CanScan(filter))
+            {
+                // No text index: read the files now, only for this request. Nothing is cached or written.
+                var scan = await (textScan ?? DefaultTextScan)(filter, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                return new(Rows(scan.Paths.Select(p => new PaletteFile(p, false))), true, ScanNote(scan));
+            }
+        }
+        if (search is null) throw new InvalidOperationException("File search is unavailable.");
         var files = await search.SearchAsync(filter, 80, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        return files.Where(f => !f.IsFolder && !f.InRecycleBin).Select(f => new CommandMatch(Item(f) with { IsFileSearch = true }, 1, [])).ToArray();
+        return new(Rows(files), filter.ContentTerms.Count == 0 || search.SearchesText);
     }
+    private CommandMatch[] Rows(IEnumerable<PaletteFile> files) =>
+        files.Where(f => !f.IsFolder && !f.InRecycleBin).Select(f => new CommandMatch(Item(f) with { IsFileSearch = true }, 1, [])).ToArray();
+    private static Task<FileTextScanResult> DefaultTextScan(AiFileFilter filter, CancellationToken token) =>
+        Task.Run(() => FileTextScan.Scan(filter, FileTextScan.Roots(filter, PaletteFileBackends.KnownFolders()), FileTextScanLimits.Default, token), token);
+    internal static string ScanNote(FileTextScanResult scan) => scan.StoppedEarly
+        ? $"read {scan.FilesRead:N0} of {scan.Candidates:N0} files, stopped at the limit"
+        : $"read {scan.FilesRead:N0} files; PDFs are not read";
     public async Task<IReadOnlyList<CommandMatch>> QueryAsync(string query, PaletteMode mode, CancellationToken token)
     {
         if (!Supports(mode)) return [];
