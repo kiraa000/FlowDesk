@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.10.0" />
+    <PackageReference Include="PdfPig" Version="0.1.16" />
   </ItemGroup>
   <ItemGroup>
     <!-- Offline Unicode/CLDR emoji table (Unicode License V3, see third_party/Unicode/README.md). -->

@@ -1,6 +1,10 @@
 using System.IO.Compression;
 using System.Text;
 using FlowDesk.Core.Palette;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Fonts.Standard14Fonts;
+using UglyToad.PdfPig.Writer;
 
 namespace FlowDesk.Core.Tests;
 
@@ -57,6 +61,25 @@ public sealed class FileTextScanTests : IDisposable
         Assert.Equal([named], nameOnly.Paths);
         Assert.Equal(1, nameOnly.FilesRead); // only plan.md is read; the name match needs no read
     }
+    private string Pdf(string name, params string[] pages)
+    {
+        var builder = new PdfDocumentBuilder();
+        var font = builder.AddStandard14Font(Standard14Font.Helvetica);
+        foreach (var line in pages) builder.AddPage(PageSize.A4).AddText(line, 12, new PdfPoint(40, 700), font);
+        string path = Path.Combine(root, name);
+        File.WriteAllBytes(path, builder.Build());
+        return path;
+    }
+    [Fact]
+    public void FindsWordsInPdfTextOnAnyPage()
+    {
+        string pdf = Pdf("geo-assignment.pdf", "Chapter one: climate", "Trade routes through Morocco and Moroccans abroad");
+        Pdf("other.pdf", "Nothing relevant here");
+        Assert.Equal([pdf], Scan(Filter("Morocco")).Paths);
+        Assert.Equal([pdf], Scan(Filter("morocco") with { Kind = "document" }).Paths);
+        Assert.Contains("Moroccans", FileTextScan.ReadText(pdf, FileTextScanLimits.Default, default));
+        Assert.Empty(Scan(Filter("Morocco"), FileTextScanLimits.Default with { MaxPackageBytes = 100 }).Paths);
+    }
     [Fact]
     public void ParagraphsDoNotMergeIntoOneWord()
     {
@@ -71,7 +94,7 @@ public sealed class FileTextScanTests : IDisposable
         Write(Path.Combine(".git", "notes.txt"), "Morocco");
         Write(Path.Combine("node_modules", "readme.md"), "Morocco");
         Write("photo.png", "Morocco");
-        Write("report.pdf", "Morocco");
+        Write("report.pdf", "Morocco"); // not a real PDF: unreadable, so no hit
         string recent = Write("recent.txt", "Morocco", new DateTime(2026, 11, 30, 12, 0, 0));
         Write("older.txt", "Morocco", new DateTime(2026, 11, 1, 12, 0, 0));
         Assert.Equal(2, Scan(Filter("Morocco")).Paths.Count);

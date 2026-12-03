@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.IO.Enumeration;
 using System.Text;
 using System.Xml;
+using UglyToad.PdfPig;
 
 namespace FlowDesk.Core.Palette;
 
@@ -28,6 +29,8 @@ public static class FileTextScan
     // Writing and office files only: data files (json, xml, logs, html) flood the scan in code and tool folders.
     public static readonly string[] PlainExtensions = ["txt", "md", "markdown", "csv", "rtf"];
     public static readonly string[] PackageExtensions = ["docx", "odt", "pptx", "xlsx"];
+    public static readonly string[] PdfExtensions = ["pdf"];
+    public const int MaxPdfPages = 300;
     // "onedrive" is only a default root (cloud-only files are skipped); a filter cannot name it.
     public static readonly string[] DefaultFolders = ["documents", "desktop", "downloads", "onedrive"];
     private const FileAttributes Offline = (FileAttributes)0x1000, RecallOnOpen = (FileAttributes)0x40000, RecallOnDataAccess = (FileAttributes)0x400000;
@@ -46,7 +49,7 @@ public static class FileTextScan
     public static IReadOnlyList<string> ReadableExtensions(AiFileFilter filter)
     {
         var allowed = AiFileFinder.EffectiveExtensions(filter);
-        var readable = PlainExtensions.Concat(PackageExtensions);
+        var readable = PlainExtensions.Concat(PackageExtensions).Concat(PdfExtensions);
         return allowed.Count == 0 ? readable.ToArray() : allowed.Where(e => readable.Contains(e)).ToArray();
     }
     public static bool CanScan(AiFileFilter filter) => filter.ContentTerms.Count > 0 && ReadableExtensions(filter).Count > 0;
@@ -132,9 +135,10 @@ public static class FileTextScan
             string? text = ReadText(path, limits, token);
             return (text is not null, text is not null && missing.All(t => Contains(text, t)));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or XmlException or DecoderFallbackException or NotSupportedException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return (false, false); // Locked, damaged or unreadable files simply do not match.
+            // Locked, damaged, encrypted or unreadable files simply do not match; parsers of untrusted files throw many types.
+            return (false, false);
         }
     }
 
@@ -155,6 +159,7 @@ public static class FileTextScan
             while (total < buffer.Length && (n = reader.Read(buffer, total, buffer.Length - total)) > 0) total += n;
             return new string(buffer, 0, total);
         }
+        if (PdfExtensions.Contains(extension)) return stream.Length > limits.MaxPackageBytes ? null : ReadPdf(stream, limits.MaxChars, token);
         if (!PackageExtensions.Contains(extension) || stream.Length > limits.MaxPackageBytes) return null;
         using var zip = new ZipArchive(stream, ZipArchiveMode.Read);
         var entries = extension switch
@@ -172,6 +177,20 @@ public static class FileTextScan
             using var part = entry.Open();
             AppendXmlText(part, text, limits.MaxChars, token);
             if (text.Length >= limits.MaxChars) break;
+        }
+        return text.ToString();
+    }
+
+    private static string ReadPdf(Stream stream, int maxChars, CancellationToken token)
+    {
+        // Text layer only (no OCR): words are joined with spaces so glyph runs never merge across words.
+        using var pdf = PdfDocument.Open(stream, new ParsingOptions { UseLenientParsing = true, SkipMissingFonts = true });
+        var text = new StringBuilder();
+        foreach (var page in pdf.GetPages().Take(MaxPdfPages))
+        {
+            token.ThrowIfCancellationRequested();
+            foreach (var word in page.GetWords()) { text.Append(word.Text).Append(' '); if (text.Length >= maxChars) return text.ToString(); }
+            text.Append(' ');
         }
         return text.ToString();
     }

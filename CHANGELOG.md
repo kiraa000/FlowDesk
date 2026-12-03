@@ -4,6 +4,11 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.14] - 2026-12-03
+
+### New
+- **`find:` reads PDFs.** Searching by what a file says now also looks inside PDFs, for example an assignment PDF in Downloads that mentions Morocco. Scanned PDFs without a text layer are not matched.
+
 ## [1.4.13] - 2026-12-03
 
 ### New

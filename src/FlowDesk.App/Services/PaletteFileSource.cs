@@ -63,7 +63,7 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
         Task.Run(() => FileTextScan.Scan(filter, FileTextScan.Roots(filter, PaletteFileBackends.KnownFolders()), FileTextScanLimits.Default, token), token);
     internal static string ScanNote(FileTextScanResult scan) => scan.StoppedEarly
         ? $"read {scan.FilesRead:N0} of {scan.Candidates:N0} files, stopped at the limit"
-        : $"read {scan.FilesRead:N0} files; PDFs are not read";
+        : $"read {scan.FilesRead:N0} files";
     public async Task<IReadOnlyList<CommandMatch>> QueryAsync(string query, PaletteMode mode, CancellationToken token)
     {
         if (!Supports(mode)) return [];

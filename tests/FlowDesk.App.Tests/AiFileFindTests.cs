@@ -76,7 +76,7 @@ public sealed class AiFileFindTests
         Assert.True(viaScan.TextSearched);
         Assert.Same(filter, scanned);
         Assert.Null(names.Filter);
-        Assert.Equal("read 12 files; PDFs are not read", viaScan.Note);
+        Assert.Equal("read 12 files", viaScan.Note);
         Assert.Equal("read 12 of 40 files, stopped at the limit", PaletteFileSource.ScanNote(new([], 40, 12, true)));
 
         // Types the scan cannot read (images): content terms fall back to names only.
