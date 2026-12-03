@@ -65,7 +65,8 @@ internal sealed class PaletteWindowSwitcher(AppServices services, Func<string, T
                 named.Add(new($"Move to desktop {desktop + 1}", () => Apply(() => targeted.MoveDesktop(info.Handle, destination, Valid)), "\uE8A7"));
             }
             // ApplicationFrameHost owns a UWP frame, not its content. Never kill a host for a result.
-            if (!info.Unresolved && info.ClassName != "ApplicationFrameWindow" && info.ProcessId == owner)
+            // explorer.exe also runs the taskbar and desktop: a folder window never offers End process.
+            if (!info.Unresolved && info.ClassName != "ApplicationFrameWindow" && info.ProcessId == owner && info.ExeName != "explorer")
             {
                 if (!processStarts.TryGetValue(info.ProcessId, out long? created))
                     processStarts[info.ProcessId] = created = PaletteProcessTerminator.CreationTime(info.ProcessId);

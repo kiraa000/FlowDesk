@@ -208,7 +208,8 @@ public sealed class PaletteTimerService : IDisposable
     private bool FireMissed(PaletteTimerItem reminder, bool quiet = false)
     {
         DateTimeOffset local = TimeZoneInfo.ConvertTime(reminder.DueUtc, time.LocalTimeZone);
-        string body = reminder.Label + " (missed at " + PaletteTimers.ClockText(local) + ")";
+        string label = reminder.Kind == PaletteTimerKind.Timer && string.IsNullOrWhiteSpace(reminder.Label) ? "Timer finished" : reminder.Label;
+        string body = label + " (missed at " + PaletteTimers.ClockText(local) + ")";
         return Notify(reminder.Kind == PaletteTimerKind.Timer ? "Timer done" : "Reminder", body, () => SnoozeItem(reminder), quiet);
     }
     private bool Notify(string title, string body, Action? snooze, bool quiet = false)

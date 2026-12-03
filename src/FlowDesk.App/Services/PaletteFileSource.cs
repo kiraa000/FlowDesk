@@ -36,7 +36,7 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
         if (detected is not IAiFileSearchBackend search) throw new InvalidOperationException("File search is unavailable.");
         var files = await search.SearchAsync(filter, 80, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        return files.Where(f => !f.IsFolder).Select(f => new CommandMatch(Item(f) with { IsFileSearch = true }, 1, [])).ToArray();
+        return files.Where(f => !f.IsFolder && !f.InRecycleBin).Select(f => new CommandMatch(Item(f) with { IsFileSearch = true }, 1, [])).ToArray();
     }
     public async Task<IReadOnlyList<CommandMatch>> QueryAsync(string query, PaletteMode mode, CancellationToken token)
     {
@@ -51,7 +51,7 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
         {
             var files = await detected.SearchAsync(query.Trim(), mode == PaletteMode.Files ? 80 : 20, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            return files.Select(file => new CommandMatch(Item(file) with { IsFileSearch = true }, CommandMatcher.Match(file.Name, query, false).Score + usage.Boost(file.Id), [])).ToArray();
+            return files.Where(file => !file.InRecycleBin).Select(file => new CommandMatch(Item(file) with { IsFileSearch = true }, CommandMatcher.Match(file.Name, query, false).Score + usage.Boost(file.Id), [])).ToArray();
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { return mode == PaletteMode.Files ? [Hint("File search is unavailable · Open Advanced to check Everything")] : []; }

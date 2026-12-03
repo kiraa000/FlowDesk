@@ -19,6 +19,24 @@ public sealed class PaletteFileSearchTests
         Assert.StartsWith("\"hello | file:\"\0", Encoding.Unicode.GetString(bytes, 20, bytes.Length - 20));
         Assert.Equal("\"a b\"", FileSearchQuery.Everything("a\"b"));
     }
+    [Theory]
+    [InlineData(@"C:\$Recycle.Bin\S-1-5-21-1\$RABC123.txt", true)]
+    [InlineData(@"d:/$RECYCLE.BIN/S-1/$Rx.docx", true)]
+    [InlineData(@"C:\Users\Bob\Documents\Recycle.Bin notes.txt", false)]
+    [InlineData(@"C:\Users\Bob\Documents\report.txt", false)]
+    [InlineData("", false)]
+    public void RecycleBinPathsAreRecognised(string path, bool recycled)
+    {
+        Assert.Equal(recycled, PaletteFile.IsRecycled(path));
+        Assert.Equal(recycled, new PaletteFile(path, false).InRecycleBin);
+    }
+    [Fact] public void RecentFilesSkipTargetsInTheRecycleBin()
+    {
+        var items = RecentFileCommandSource.Resolve(["deleted", "kept"],
+            link => link == "deleted" ? @"C:\$Recycle.Bin\S-1\$R1.txt" : @"C:\Users\Bob\kept.txt",
+            _ => true, _ => Task.CompletedTask, _ => Task.CompletedTask, _ => { });
+        Assert.Equal(["kept.txt"], items.Select(i => i.Title));
+    }
     [Fact] public void WindowsSearchScopesProfileLimitsRowsAndEscapesSqlAndWildcardInput()
     {
         string sql = FileSearchQuery.WindowsSearch("Bob's 100%_ [notes]", @"D:\Users\Bob", 1000);

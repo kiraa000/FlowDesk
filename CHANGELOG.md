@@ -4,6 +4,15 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.10] - 2026-12-03
+
+### Fixed
+- Files in the Recycle Bin no longer show up in palette file search, AI file finding or recent files.
+- **End process** is no longer offered for File Explorer windows, and FlowDesk refuses to end Windows Explorer, because that would also close the taskbar and desktop.
+- **End process** no longer refuses a normal app by mistake around daylight-saving changes.
+- Image and PDF attachments now work with newer Claude models (Opus 5, Fable, Haiku 5) and GPT-5.x models.
+- A missed timer without a name now says "Timer finished" in its notification.
+
 ## [1.4.9] - 2026-12-02
 
 ### New

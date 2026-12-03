@@ -43,6 +43,12 @@ public sealed class AiAttachmentTests
     }
     [Theory]
     [InlineData(AiProviderKind.Anthropic, "claude-sonnet-4-6", true, true)]
+    [InlineData(AiProviderKind.Anthropic, "claude-opus-5-5", true, true)]
+    [InlineData(AiProviderKind.Anthropic, "claude-fable-5-2", true, true)]
+    [InlineData(AiProviderKind.Anthropic, "claude-haiku-5-5", true, true)]
+    [InlineData(AiProviderKind.Anthropic, "claude-fable", false, false)]
+    [InlineData(AiProviderKind.OpenAICompatible, "gpt-5.5", true, true)]
+    [InlineData(AiProviderKind.OpenAICompatible, "gpt-5.5-audio", false, false)]
     [InlineData(AiProviderKind.OpenAICompatible, "gpt-4.1-mini", true, true)]
     [InlineData(AiProviderKind.OpenRouter, "openai/gpt-4.1-mini", true, false)]
     [InlineData(AiProviderKind.OpenCodeGo, "deepseek-v4.1-flash", false, false)]

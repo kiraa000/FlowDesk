@@ -21,6 +21,7 @@ public sealed class PaletteProcessTerminatorSourceTests
         Assert.Contains("OpenProcess(0x1001, false, processId)", end);
         Assert.Contains("GetProcessTimes(process, out long created", end);
         Assert.Contains("if (!IsProcessCritical(process, out bool critical) || critical", end);
+        Assert.Contains("if (IsShellImage(process))", end); // explorer.exe also runs the taskbar and desktop
         Assert.Contains("OpenProcessToken(process, 8, out var token)", end);
         Assert.Contains("GetTokenInformation(token, 20, out int elevated", end);
         Assert.Contains("elevated != 0", end);
@@ -40,8 +41,9 @@ public sealed class PaletteProcessTerminatorSourceTests
         Assert.True(creationStart >= 0 && endStart > creationStart);
         string creation = source[creationStart..endStart];
 
-        Assert.Contains("Process.GetProcessById(processId)", creation);
-        Assert.Contains("StartTime", creation);
+        Assert.Contains("OpenProcess(0x1000, false, processId)", creation); // same FILETIME source as End()
+        Assert.Contains("GetProcessTimes(process, out long created", creation);
+        Assert.DoesNotContain("StartTime", creation); // Process.StartTime goes through local time (DST)
         Assert.DoesNotContain("TerminateProcess", creation);
     }
 
@@ -51,7 +53,7 @@ public sealed class PaletteProcessTerminatorSourceTests
         string switcher = ServiceSource("PaletteWindowSwitcher.cs");
 
         Assert.Contains("ApplicationFrameHost", switcher);
-        Assert.Contains("if (!info.Unresolved && info.ClassName != \"ApplicationFrameWindow\" && info.ProcessId == owner)", switcher);
+        Assert.Contains("if (!info.Unresolved && info.ClassName != \"ApplicationFrameWindow\" && info.ProcessId == owner && info.ExeName != \"explorer\")", switcher);
         Assert.Contains("PaletteProcessTerminator.End(info.ProcessId, created, Valid)", switcher);
         Assert.Contains("NeedsConfirm: true", switcher);
         Assert.Contains("RequiresEnter: true", switcher);

@@ -8,6 +8,10 @@ public sealed record PaletteFile(string Path, bool IsFolder)
     public string Id => "file:" + Path.ToUpperInvariant();
     public string Name => System.IO.Path.GetFileName(Path.TrimEnd('\\', '/'));
     public static PaletteFile FromWindowsSearch(string path, uint attributes) => new(path, (attributes & 0x10) != 0);
+    /// <summary>Deleted items keep a real path under X:\$Recycle.Bin; a search or recent list never shows them.</summary>
+    public bool InRecycleBin => IsRecycled(Path);
+    public static bool IsRecycled(string? path) =>
+        !string.IsNullOrEmpty(path) && path.Replace('/', '\\').Contains(@"\$Recycle.Bin", StringComparison.OrdinalIgnoreCase);
 }
 
 public interface IPaletteFileBackend

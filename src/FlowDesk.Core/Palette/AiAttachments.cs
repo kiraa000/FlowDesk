@@ -64,9 +64,9 @@ public static class AiAttachments
         // Only known vision families, not every name beginning with "claude" or "gpt" (audio/legacy
         // models are text-only here). An unavailable model is still rejected by the provider itself.
         bool claude = System.Text.RegularExpressions.Regex.IsMatch(model,
-            @"^claude-(3(-[0-9])?-(haiku|sonnet|opus)|(haiku|sonnet|opus)-[345]([-.][0-9])?)([-.][0-9]+)*(-latest)?$");
+            @"^claude-(3(-[0-9])?-(haiku|sonnet|opus)|(haiku|sonnet|opus|fable|mythos)-[3-9]([-.][0-9])?)([-.][0-9]+)*(-latest)?$");
         bool gpt = System.Text.RegularExpressions.Regex.IsMatch(model,
-            @"^(gpt-4o(-mini)?|gpt-4\.1(-mini|-nano)?|gpt-5(-mini|-nano|-pro|-codex)?|gpt-5\.[123](-codex)?)(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$");
+            @"^(gpt-4o(-mini)?|gpt-4\.1(-mini|-nano)?|gpt-5(\.[0-9])?(-mini|-nano|-pro|-codex)?)(-[0-9]{4}-[0-9]{2}-[0-9]{2})?$");
         if (options.Provider == AiProviderKind.Anthropic) return claude;
         if (options.Provider == AiProviderKind.OpenAICompatible) return AiRules.IsOpenAIApi(options.BaseUrl) && gpt;
         return kind == AiAttachmentKind.Image && options.Provider is AiProviderKind.OpenRouter or AiProviderKind.OpenCodeGo && (claude || gpt);

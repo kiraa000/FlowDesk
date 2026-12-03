@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
@@ -10,8 +9,10 @@ internal static class PaletteProcessTerminator
 {
     internal static long? CreationTime(int processId)
     {
-        try { using var process = Process.GetProcessById(processId); return process.StartTime.ToUniversalTime().ToFileTimeUtc(); }
-        catch { return null; }
+        // Same FILETIME source as End(); the managed start time goes through local time and can differ by an hour around DST.
+        using var process = OpenProcess(0x1000, false, processId); // QUERY_LIMITED_INFORMATION
+        if (process.IsInvalid) return null;
+        return GetProcessTimes(process, out long created, out _, out _, out _) ? created : null;
     }
 
     internal static string? End(int processId, long? expectedCreation, Func<bool> stillSameWindow)
@@ -22,6 +23,8 @@ internal static class PaletteProcessTerminator
         if (process.IsInvalid) return refused;
         if (!GetProcessTimes(process, out long created, out _, out _, out _) || created != expectedCreation)
             return "That process is no longer available or cannot be ended.";
+        // explorer.exe hosts the taskbar, desktop and folder windows: ending it is never what "close this window" means.
+        if (IsShellImage(process)) return "Cannot end Windows Explorer from here. Close the window instead.";
         if (!IsProcessCritical(process, out bool critical) || critical || !OpenProcessToken(process, 8, out var token)) return refused;
         using (token)
         {
@@ -38,6 +41,16 @@ internal static class PaletteProcessTerminator
         return TerminateProcess(process, 1) ? null : "The process could not be ended. It may be protected.";
     }
 
+    private static bool IsShellImage(SafeProcessHandle process)
+    {
+        var buffer = new char[1024];
+        int length = buffer.Length;
+        if (!QueryFullProcessImageNameW(process, 0, buffer, ref length)) return true; // unknown image: fail closed
+        string path = new(buffer, 0, length);
+        return Path.GetFileName(path).Equals("explorer.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, int flags, char[] name, ref int size);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern SafeProcessHandle OpenProcess(uint access, bool inherit, int id);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetProcessTimes(SafeProcessHandle process, out long creation, out long exit, out long kernel, out long user);
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool IsProcessCritical(SafeProcessHandle process, [MarshalAs(UnmanagedType.Bool)] out bool critical);

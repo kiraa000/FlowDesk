@@ -34,7 +34,7 @@ public sealed class RecentFileCommandSource(CommandIndex index) : ICommandSource
             try
             {
                 string? target = resolve(link);
-                if (string.IsNullOrWhiteSpace(target) || !exists(target)) continue;
+                if (string.IsNullOrWhiteSpace(target) || PaletteFile.IsRecycled(target) || !exists(target)) continue;
                 items.Add(new("file:" + target.ToUpperInvariant(), Path.GetFileName(target.TrimEnd('\\')), "File · " + target,
                     CommandKind.File, target, () => open(target), () => location(target), Synonyms: target, NamedActions: copy is null ? null :
                     [new("Open", () => open(target), "\uE8E5", "Enter"), new("Show in Explorer", () => location(target), "\uE838", "Ctrl+Enter"),
