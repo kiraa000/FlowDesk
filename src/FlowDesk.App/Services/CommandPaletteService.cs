@@ -117,6 +117,12 @@ internal sealed partial class CommandPaletteService : IDisposable
             try { await Task.Run(usage.SaveAsync); window.RefreshResults(); }
             catch (Exception) { this.notify("Run history could not be saved. Try again."); }
         };
+        vm.Settings.ClearSearchMemory = async () =>
+        {
+            usage.ClearPicks();
+            try { await Task.Run(usage.SaveAsync); window.RefreshResults(); }
+            catch (Exception) { this.notify("Search memory could not be saved. Try again."); }
+        };
         vm.Settings.AiSettingsChanged = RefreshAiSettings;
         RefreshAiSettings();
         index.Apps.Changed += IndexChanged; index.Recent.Changed += IndexChanged;
@@ -529,6 +535,7 @@ internal sealed partial class CommandPaletteService : IDisposable
         bookmarks.Changed -= IndexChanged;
         vm.Settings.ApplyClipboardHistory = null; vm.Settings.ClearClipboardHistory = null; vm.Settings.PaletteSourcesChanged = null;
         vm.Settings.ClearRunHistory = null;
+        vm.Settings.ClearSearchMemory = null;
         vm.Settings.AiSettingsChanged = null;
         vm.Settings.ClearAiConversations = null;
         DisposeClipboardV3(); DisposeContent(); DisposeTimers();

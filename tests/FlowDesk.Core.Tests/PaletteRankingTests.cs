@@ -148,4 +148,30 @@ public sealed class PaletteRankingTests
         Assert.Null(store.Remembered(PaletteMode.Commands, "xod"));
         Assert.Equal("app:coder", store.Remembered(PaletteMode.Commands, "cod"));
     }
+
+    [Fact]
+    public async Task ClearPicksForgetsSearchMemoryOnlyAndRefreshesFromDisk()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "fd-clearpick-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(folder, "palette-usage.json");
+        try
+        {
+            var now = new DateTimeOffset(2026, 12, 3, 12, 0, 0, TimeSpan.Zero);
+            var store = new PaletteUsageStore(path);
+            store.Record("app:chrome", now);
+            store.RecordRun("ipconfig", now);
+            store.RecordPick(PaletteMode.Commands, "chr", "app:chrome", now);
+            store.RecordPick(PaletteMode.Files, "notes", "file:N", now);
+            Assert.Equal(2, store.ClearPicks());
+            Assert.Null(store.Remembered(PaletteMode.Commands, "chr"));
+            Assert.Null(store.Remembered(PaletteMode.Files, "notes"));
+            Assert.Equal(1, store.Get("app:chrome").Count);
+            Assert.Equal(["ipconfig"], store.RunHistory());
+            await store.SaveAsync();
+            var reloaded = new PaletteUsageStore(path); reloaded.Load();
+            Assert.Null(reloaded.Remembered(PaletteMode.Commands, "chr"));
+            Assert.Equal(0, reloaded.ClearPicks());
+        }
+        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+    }
 }

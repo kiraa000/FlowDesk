@@ -73,6 +73,17 @@ public sealed class PaletteUsageStore(string path, int capacity = 256)
         }
     }
 
+    /// <summary>Forgets every remembered pick; frequency counts and run history stay.</summary>
+    public int ClearPicks()
+    {
+        lock (gate)
+        {
+            string[] keys = entries.Keys.Where(IsPick).ToArray();
+            foreach (string key in keys) entries.Remove(key);
+            return keys.Length;
+        }
+    }
+
     private static bool Near(string typed, string saved, int allowed)
     {
         if (typed.Length >= 3 && saved.StartsWith(typed, StringComparison.Ordinal)) return true;

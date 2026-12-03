@@ -4,6 +4,11 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.12] - 2026-12-03
+
+### New
+- **Clear search memory.** Settings > Command palette options has a new **Search memory** card. **Clear memory** forgets the results the palette remembered for your searches. How often you use a result still counts, and run history is kept.
+
 ## [1.4.11] - 2026-12-03
 
 ### New

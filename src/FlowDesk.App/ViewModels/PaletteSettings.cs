@@ -81,6 +81,8 @@ public partial class SettingsViewModel
     internal Action? ClearClipboardHistory { get; set; }
     internal Func<Task>? ClearRunHistory { get; set; }
     [RelayCommand] private async Task ClearPaletteRunHistoryAsync() { if (ClearRunHistory is not null) await ClearRunHistory(); }
+    internal Func<Task>? ClearSearchMemory { get; set; }
+    [RelayCommand] private async Task ClearPaletteSearchMemoryAsync() { if (ClearSearchMemory is not null) await ClearSearchMemory(); }
     [RelayCommand] private void ClearClipboard() => ClearClipboardHistory?.Invoke();
     public bool PaletteCanToggle => !PaletteBusy && !owner.Hotkeys.IsBusy;
     public bool PaletteWindowsKeyCanToggle => PaletteCanToggle && (PaletteWindowsKey || owner.Services.Hotkeys.PaletteWindowsKeyAvailable);

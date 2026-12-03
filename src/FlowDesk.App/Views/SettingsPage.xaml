@@ -203,6 +203,11 @@
                     <Button Content="Clear history" Command="{Binding ClearPaletteRunHistoryCommand}"
                             AutomationProperties.Name="Clear palette run history" />
                 </settings:SettingsCard>
+                <settings:SettingsCard Header="Search memory"
+                    Description="The result you pick for a search comes first the next time you type it. Clearing forgets these picks; results you use often still rank higher.">
+                    <Button Content="Clear memory" Command="{Binding ClearPaletteSearchMemoryCommand}"
+                            AutomationProperties.Name="Clear palette search memory" />
+                </settings:SettingsCard>
                 <settings:SettingsCard Header="Calculator"
                     Description="Math, unit conversion and time zones in the search box.">
                     <ToggleSwitch IsOn="{Binding PaletteCalculatorEnabled, Mode=TwoWay}"
