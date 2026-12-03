@@ -82,7 +82,7 @@ internal sealed partial class CommandPaletteService : IDisposable
              new WebCommandSource(() => Volatile.Read(ref web), target => PaletteShellIndex.LaunchAsync(target, this.notify))
         ], usage, (_, ex) => Log(ex), personalization);
         var slowSources = new List<IAsyncCommandSource> { registrySource };
-        window = new(new PaletteStreamingSearch(search, slowSources, (_, ex) => Log(ex)), usage, this.notify);
+        window = new(new PaletteStreamingSearch(search, slowSources, (_, ex) => Log(ex), remembered: (query, mode) => usage.Remembered(mode, query)), usage, this.notify);
         // The window's personalization hooks exist on the UI side; the service is their only owner.
         window.TogglePin = TogglePinAsync;
         window.SetAlias = SetAliasAsync;

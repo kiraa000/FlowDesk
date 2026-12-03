@@ -56,7 +56,7 @@ internal static class PaletteFileBackends
     }
 }
 
-internal sealed class WindowsSearchFileBackend : IAiFileSearchBackend
+internal sealed class WindowsSearchFileBackend : IAiFileSearchBackend, ITypoFileSearchBackend
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     public string Name => "Windows Search · User profile";
@@ -82,6 +82,9 @@ internal sealed class WindowsSearchFileBackend : IAiFileSearchBackend
     }
     public Task<IReadOnlyList<PaletteFile>> SearchAsync(string query, int limit, CancellationToken token)
         => SearchSqlAsync(() => FileSearchQuery.WindowsSearch(query, PaletteFileBackends.Profile, limit), limit, token);
+    public Task<IReadOnlyList<PaletteFile>> SearchTyposAsync(string query, int limit, CancellationToken token)
+        => FileSearchQuery.WindowsSearchTypos(query, PaletteFileBackends.Profile, limit) is { } sql
+            ? SearchSqlAsync(() => sql, limit, token) : Task.FromResult<IReadOnlyList<PaletteFile>>([]);
     public Task<IReadOnlyList<PaletteFile>> SearchAsync(AiFileFilter filter, int limit, CancellationToken token)
         => SearchSqlAsync(() => AiFileFinder.WindowsSearch(filter, PaletteFileBackends.Profile, PaletteFileBackends.KnownFolders(), limit), limit, token);
     private static Task<IReadOnlyList<PaletteFile>> SearchSqlAsync(Func<string> query, int limit, CancellationToken token)
@@ -138,7 +141,7 @@ internal sealed class WindowsSearchFileBackend : IAiFileSearchBackend
 
 /// <summary>Documented Everything IPC v1 Unicode queries, with a private message-only reply window.
 /// Wire definitions: voidtools Everything SDK ipc/everything_ipc.h, QUERYW and LISTW. Never loads a DLL.</summary>
-internal sealed class EverythingFileBackend(nint target) : IAiFileSearchBackend
+internal sealed class EverythingFileBackend(nint target) : IAiFileSearchBackend, ITypoFileSearchBackend
 {
     private static readonly SemaphoreSlim Gate = new(1, 1);
     private static readonly ConcurrentDictionary<nint, Reply> Replies = new();
@@ -164,7 +167,11 @@ internal sealed class EverythingFileBackend(nint target) : IAiFileSearchBackend
         => PaletteFileBackends.WithLeaseAsync(Gate, () => Read(query, null, limit, token), token);
     public Task<IReadOnlyList<PaletteFile>> SearchAsync(AiFileFilter filter, int limit, CancellationToken token)
         => PaletteFileBackends.WithLeaseAsync(Gate, () => Read("", filter, limit, token), token);
-    private IReadOnlyList<PaletteFile> Read(string query, AiFileFilter? filter, int limit, CancellationToken token)
+    public Task<IReadOnlyList<PaletteFile>> SearchTyposAsync(string query, int limit, CancellationToken token)
+        => FileSearchQuery.EverythingTypos(query) is { } expression
+            ? PaletteFileBackends.WithLeaseAsync(Gate, () => Read("", null, limit, token, expression), token)
+            : Task.FromResult<IReadOnlyList<PaletteFile>>([]);
+    private IReadOnlyList<PaletteFile> Read(string query, AiFileFilter? filter, int limit, CancellationToken token, string? expression = null)
     {
         _ = WindowClass.Value;
         nint hwnd = CreateWindowExW(0, "FlowDesk.FileSearchReply", "", 0, 0, 0, 0, 0, -3, 0, GetModuleHandleW(null), 0);
@@ -174,7 +181,8 @@ internal sealed class EverythingFileBackend(nint target) : IAiFileSearchBackend
         {
             uint id = unchecked((uint)Interlocked.Increment(ref nextReply));
             var reply = new Reply(id, limit); Replies[hwnd] = reply;
-            byte[] bytes = filter is null ? EverythingIpcWire.Query(unchecked((uint)(long)hwnd), id, query, limit) :
+            byte[] bytes = expression is not null ? EverythingIpcWire.Expression(unchecked((uint)(long)hwnd), id, expression, limit) :
+                filter is null ? EverythingIpcWire.Query(unchecked((uint)(long)hwnd), id, query, limit) :
                 EverythingIpcWire.Query(unchecked((uint)(long)hwnd), id, filter, PaletteFileBackends.Profile, PaletteFileBackends.KnownFolders(), limit);
             buffer = Marshal.AllocHGlobal(bytes.Length); Marshal.Copy(bytes, 0, buffer, bytes.Length);
             var data = new CopyData { Id = 2, Size = bytes.Length, Data = buffer };

@@ -47,6 +47,8 @@ public sealed class SnapshotCommandSource(string name, Func<IReadOnlyList<Comman
             if (trimmed.Length == 0) { yield return new(item, 0, []); continue; }
             bool allowFuzzy = item.Kind != CommandKind.File;
             var match = CommandMatcher.Match(item.Title, trimmed, allowFuzzy);
+            // File names skip initials and scattered letters, but a word one typo away still counts.
+            if (!allowFuzzy && match.Score == 0) match = CommandMatcher.TypoMatch(item.Title, trimmed);
             double alias = item.Synonyms.Length == 0 ? 0 : CommandMatcher.Match(item.Synonyms, trimmed, allowFuzzy).Score;
             if (match.Score > 0 || alias > 0)
                 yield return new(item, item.Kind == CommandKind.Window &&

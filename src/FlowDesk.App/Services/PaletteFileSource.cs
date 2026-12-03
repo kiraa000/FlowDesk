@@ -21,6 +21,7 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
     private Task<IPaletteFileBackend?> backend = Task.FromResult<IPaletteFileBackend?>(null);
     private volatile bool enabled;
     public string Name => "Files";
+    internal const int TypoThreshold = 5;
     public bool Supports(PaletteMode mode) => enabled && mode is PaletteMode.Commands or PaletteMode.Files;
     public Task<IPaletteFileBackend?> BeginOpen(bool value)
     {
@@ -49,9 +50,23 @@ internal sealed class PaletteFileSource(PaletteUsageStore usage, Func<string, Ta
         if (query.Trim().Length == 0) return [];
         try
         {
-            var files = await detected.SearchAsync(query.Trim(), mode == PaletteMode.Files ? 80 : 20, token).ConfigureAwait(false);
+            int limit = mode == PaletteMode.Files ? 80 : 20;
+            var files = (await detected.SearchAsync(query.Trim(), limit, token).ConfigureAwait(false)).Where(file => !file.InRecycleBin).ToList();
             token.ThrowIfCancellationRequested();
-            return files.Where(file => !file.InRecycleBin).Select(file => new CommandMatch(Item(file) with { IsFileSearch = true }, CommandMatcher.Match(file.Name, query, false).Score + usage.Boost(file.Id), [])).ToArray();
+            var rows = files.Select(file => new CommandMatch(Item(file) with { IsFileSearch = true }, CommandMatcher.Match(file.Name, query, false).Score + usage.Boost(file.Id), [])).ToList();
+            // Few exact hits: also show names one typo away ("dispaly" finds display.txt), ranked below every exact hit.
+            if (files.Count < TypoThreshold && detected is ITypoFileSearchBackend typos)
+            {
+                var seen = files.Select(file => file.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var file in await typos.SearchTyposAsync(query.Trim(), limit, token).ConfigureAwait(false))
+                {
+                    if (file.InRecycleBin || !seen.Add(file.Id)) continue;
+                    double score = CommandMatcher.TypoMatch(file.Name, query).Score;
+                    if (score > 0) rows.Add(new(Item(file) with { IsFileSearch = true }, score + usage.Boost(file.Id), []));
+                }
+                token.ThrowIfCancellationRequested();
+            }
+            return rows;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { return mode == PaletteMode.Files ? [Hint("File search is unavailable · Open Advanced to check Everything")] : []; }

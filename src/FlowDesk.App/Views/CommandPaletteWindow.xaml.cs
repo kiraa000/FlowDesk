@@ -590,6 +590,7 @@ internal sealed partial class CommandPaletteWindow : Window
         {
             PaletteAction? executedAction = null;
             var target = row.Match.Item;
+            string pickQuery = SearchBox.Text; var pickMode = Mode;
             // A bare Enter on the empty Recent list must not shut down, restart, sign out, sleep or hibernate.
             if (Mode == PaletteMode.Commands) target = SystemCommands.GuardEmptyQuery(target, SearchBox.Text);
             var outcome = await executor.InvokeAsync(target, index, input, action =>
@@ -621,6 +622,7 @@ internal sealed partial class CommandPaletteWindow : Window
             if (outcome == PaletteExecution.Executed && target.RecordUsage && executedAction?.NeedsConfirm == false)
             {
                 usage.Record(target.Id, DateTimeOffset.UtcNow);
+                usage.RecordPick(pickMode, pickQuery, target.Id, DateTimeOffset.UtcNow);
                 try { await Task.Run(usage.SaveAsync); } catch (Exception ex) { Log(ex); }
             }
         }

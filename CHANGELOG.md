@@ -4,6 +4,16 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.4.11] - 2026-12-03
+
+### New
+- **Search remembers your pick.** The result you choose for a search comes first the next time you type the same text, or a shorter or slightly mistyped version of it. Your aliases still come first.
+- **Typo-tolerant search.** The palette finds apps, settings and commands even with a wrong, missing, extra or swapped letter, for example `dispaly` finds Display. Exact matches always rank higher.
+- **Typo-tolerant file search.** When few files match exactly, file search also shows names one typo away, below the exact hits. Recent files accept small typos too.
+
+### Fixed
+- Everything file search skips the Recycle Bin itself, so deleted files no longer take places in the result list.
+
 ## [1.4.10] - 2026-12-03
 
 ### Fixed

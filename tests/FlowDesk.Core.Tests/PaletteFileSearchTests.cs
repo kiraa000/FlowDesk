@@ -16,8 +16,37 @@ public sealed class PaletteFileSearchTests
         Assert.Equal(0xABCDEF12, BinaryPrimitives.ReadUInt32LittleEndian(bytes));
         Assert.Equal(77u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4)));
         Assert.Equal(80u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(16)));
-        Assert.StartsWith("\"hello | file:\"\0", Encoding.Unicode.GetString(bytes, 20, bytes.Length - 20));
-        Assert.Equal("\"a b\"", FileSearchQuery.Everything("a\"b"));
+        Assert.StartsWith("\"hello | file:\"" + FileSearchQuery.NotRecycled + "\0", Encoding.Unicode.GetString(bytes, 20, bytes.Length - 20));
+        Assert.Equal("\"a b\" !\"\\$recycle.bin\\\"", FileSearchQuery.Everything("a\"b"));
+    }
+    [Fact] public void TypoQueriesCoverOneMistakeAndSkipSyntaxOrShortText()
+    {
+        string everything = FileSearchQuery.EverythingTypos("Dispaly")!;
+        Assert.StartsWith("<*", everything);
+        Assert.Contains("*display*", everything);              // swapped letters
+        Assert.Contains("*disp?ly*", everything);              // wrong letter
+        Assert.EndsWith(FileSearchQuery.NotRecycled, everything);
+        Assert.Null(FileSearchQuery.EverythingTypos("abc"));   // too short to guess
+        Assert.Null(FileSearchQuery.EverythingTypos("two words"));
+        Assert.Null(FileSearchQuery.EverythingTypos("a|b*c\"d"));
+        string sql = FileSearchQuery.WindowsSearchTypos("my_notes", @"D:\Users\Bob", 20)!;
+        Assert.Contains("SELECT TOP 20", sql);
+        Assert.Contains("LIKE '%my[_]no_es%'", sql);           // '_' literal escaped, '?' became the LIKE wildcard
+        Assert.DoesNotContain("?", sql);
+    }
+    [Theory]
+    [InlineData("dispaly", "display-settings.txt", true)]
+    [InlineData("dsiplay", "Display notes.pdf", true)]
+    [InlineData("reprot", "Quarterly report 2026.xlsx", true)]
+    [InlineData("display", "display.txt", true)]
+    [InlineData("dispaly", "dismal.txt", false)]
+    [InlineData("abc", "abd.txt", false)]
+    public void FileNamesMatchOneTypoAwayBelowExactHits(string query, string name, bool matches)
+    {
+        var result = CommandMatcher.TypoMatch(name, query);
+        Assert.Equal(matches, result.Score > 0);
+        if (matches && !name.Contains(query, StringComparison.OrdinalIgnoreCase))
+            Assert.True(result.Score < CommandMatcher.Match("display.txt", "display", false).Score);
     }
     [Theory]
     [InlineData(@"C:\$Recycle.Bin\S-1-5-21-1\$RABC123.txt", true)]

@@ -12,7 +12,8 @@ public interface IAsyncCommandSource
 /// <summary>Each enumeration is one query lease. Fast sources publish first; slow sources cannot
 /// publish after cancellation even if their native backend ignores it. The UI also guards its open epoch.</summary>
 public sealed class PaletteStreamingSearch(CommandSearch synchronous, IEnumerable<IAsyncCommandSource> asynchronous,
-    Action<string, Exception> log, Func<CancellationToken, Task>? debounce = null)
+    Action<string, Exception> log, Func<CancellationToken, Task>? debounce = null,
+    Func<string, PaletteMode, string?>? remembered = null)
 {
     public async IAsyncEnumerable<IReadOnlyList<CommandMatch>> QueryAsync(string query, PaletteMode mode,
         [EnumeratorCancellation] CancellationToken token = default)
@@ -21,9 +22,11 @@ public sealed class PaletteStreamingSearch(CommandSearch synchronous, IEnumerabl
         token = lease.Token;
         try
         {
+        string? pick = null;
+        try { pick = remembered?.Invoke(query, mode); } catch (Exception ex) { log("Search memory", ex); }
         var initial = await Task.Run(() => synchronous.Query(query, token, mode), token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        yield return KeepQueryResults(PaletteResultMerge.Merge(initial, mode));
+        yield return KeepQueryResults(PaletteResultMerge.Merge(initial, mode, pick));
         var batches = new List<IReadOnlyList<CommandMatch>> { initial };
         var pending = asynchronous.Where(s => s.Supports(mode)).Select(ReadAsync).ToList();
         while (pending.Count > 0)
@@ -33,7 +36,7 @@ public sealed class PaletteStreamingSearch(CommandSearch synchronous, IEnumerabl
             var batch = await completed.ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             batches.Add(batch);
-            yield return KeepQueryResults(PaletteResultMerge.Merge(batches.SelectMany(b => b), mode));
+            yield return KeepQueryResults(PaletteResultMerge.Merge(batches.SelectMany(b => b), mode, pick));
         }
 
         IReadOnlyList<CommandMatch> KeepQueryResults(IReadOnlyList<CommandMatch> rows) =>
@@ -64,9 +67,17 @@ public static class PaletteResultMerge
         match.Item.Id == "ai:ask" && match.Score == AiCommandSource.SafeActionScore || match.Item.LeadsResults ? -1 :
         match.Item.Kind == CommandKind.Ai ? 4 : match.Score == WebSearch.FallbackScore ? 5 :
         match.Item.IsFileSearch ? 2 : match.Item.Kind == CommandKind.Bookmark ? 1 : 0;
-    public static IReadOnlyList<CommandMatch> Merge(IEnumerable<CommandMatch> matches, PaletteMode mode)
+    /// <summary>Above every result except an alias: the result picked last time for exactly this text.</summary>
+    public const double RememberedScore = 800_000;
+    public static IReadOnlyList<CommandMatch> Merge(IEnumerable<CommandMatch> matches, PaletteMode mode, string? remembered = null)
     {
-        var ranked = matches.DistinctBy(m => m.Item.Id)
+        var distinct = matches.DistinctBy(m => m.Item.Id).ToList();
+        // An alias the user typed (score 1,000,000) stays first; otherwise the remembered row leads every group.
+        if (remembered is not null && !distinct.Any(m => m.Score >= 1_000_000))
+            for (int i = 0; i < distinct.Count; i++)
+                if (distinct[i].Item.Id == remembered)
+                    distinct[i] = distinct[i] with { Item = distinct[i].Item with { LeadsResults = true }, Score = RememberedScore };
+        var ranked = distinct
             .OrderBy(m => Group(m, mode))
             .ThenByDescending(m => m.Score)
             .ThenBy(m => m.Item.Kind switch { CommandKind.Workspace or CommandKind.Action => 0, CommandKind.App => 1, CommandKind.Settings => 2, _ => 3 })

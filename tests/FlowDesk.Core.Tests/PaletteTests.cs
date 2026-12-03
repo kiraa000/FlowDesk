@@ -23,6 +23,47 @@ public sealed class PaletteTests
         Assert.Equal(0, CommandMatcher.Match("Code", "zzz").Score);
     }
     [Theory]
+    [InlineData("Display", "dispaly")]   // swapped
+    [InlineData("Display", "dsiplay")]   // swapped
+    [InlineData("Display", "dispkay")]   // wrong letter
+    [InlineData("Display", "dispplay")]  // extra letter
+    [InlineData("Display", "dsipl")]     // not typed out, with a typo
+    [InlineData("Microsoft Edge", "microsfot")]
+    public void TyposStillMatchBelowRealSubstrings(string title, string query)
+    {
+        var typo = CommandMatcher.Match(title, query);
+        Assert.InRange(typo.Score, 1, 199.99);
+        Assert.Single(typo.Highlights);
+        Assert.True(CommandMatcher.Match("Provision", "vis").Score > typo.Score); // a real substring always wins
+    }
+    [Theory]
+    [InlineData("Display", "dis")]       // short text: no typo guesses
+    [InlineData("Display", "xyzplay")]   // too many mistakes for 7 letters
+    [InlineData("Calculator", "notepad")]
+    public void TyposNeedEnoughTextAndFewMistakes(string title, string query) =>
+        Assert.True(CommandMatcher.Match(title, query).Score == 0 || CommandMatcher.Match(title, query).Score >= 100);
+    [Fact]
+    public void ExactMatchesRankAboveTypoMatchesInSearch()
+    {
+        var engine = new CommandSearch([new SnapshotCommandSource("items", () => [Item("a", "Display"), Item("b", "Dispatch")])], Store(), (_, _) => { });
+        Assert.Equal(["a", "b"], engine.Query("displ").Select(m => m.Item.Id)); // Dispatch is one typo from "displ"
+        Assert.Equal(["a"], engine.Query("dispaly").Select(m => m.Item.Id).Take(1));
+    }
+    [Fact]
+    public void OneTypoBeatsLettersScatteredOverOtherWords()
+    {
+        var engine = new CommandSearch([new SnapshotCommandSource("items", () => [Item("wmp", "Windows Media Player Legacy"), Item("display", "Display")])], Store(), (_, _) => { });
+        Assert.Equal("display", engine.Query("dsiplay")[0].Item.Id);
+    }
+    [Theory]
+    [InlineData(0, "abcd", "abcd")]
+    [InlineData(1, "abcd", "abdc")]
+    [InlineData(1, "abcd", "abc")]
+    [InlineData(1, "abcd", "abxd")]
+    [InlineData(2, "display", "dsiplya")]
+    public void FuzzyDistanceCountsWrongMissingExtraAndSwappedLetters(int expected, string a, string b) =>
+        Assert.Equal(expected, FuzzyText.Distance(a, b, 3));
+    [Theory]
     [InlineData("Café", "CAFE", 4)]
     [InlineData("Cafe\u0301", "café", 5)]
     public void CaseAndDiacriticsMapToOriginalText(string title, string query, int length)

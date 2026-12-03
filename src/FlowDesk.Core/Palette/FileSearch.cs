@@ -20,11 +20,35 @@ public interface IPaletteFileBackend
     Task<IReadOnlyList<PaletteFile>> SearchAsync(string query, int limit, CancellationToken token);
 }
 
+/// <summary>A backend that can also look for names one typo away from the query (see <see cref="FuzzyText"/>).</summary>
+public interface ITypoFileSearchBackend : IPaletteFileBackend
+{
+    Task<IReadOnlyList<PaletteFile>> SearchTyposAsync(string query, int limit, CancellationToken token);
+}
+
 public static class FileSearchQuery
 {
     public static bool CanElevate(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".exe" or ".bat" or ".cmd";
     // Quoting makes Everything's operators literal; double quotes themselves cannot be file-name characters.
-    public static string Everything(string query) => "\"" + query.Replace("\"", " ").Replace('\0', ' ').Trim() + "\"";
+    public static string Everything(string query) => "\"" + query.Replace("\"", " ").Replace('\0', ' ').Trim() + "\"" + NotRecycled;
+    /// <summary>Everything filter that skips deleted items, so they never use up the result limit.</summary>
+    public const string NotRecycled = @" !""\$recycle.bin\""";
+    /// <summary>Names one typo away, e.g. "dispaly" finds display.txt. Null when the query is not a single plain word.</summary>
+    public static string? EverythingTypos(string query)
+    {
+        var patterns = FuzzyText.OneMistakePatterns(query);
+        return patterns.Count == 0 ? null : "<" + string.Join("|", patterns.Select(p => "*" + p + "*")) + ">" + NotRecycled;
+    }
+    public static string? WindowsSearchTypos(string query, string profile, int limit)
+    {
+        var patterns = FuzzyText.OneMistakePatterns(query);
+        if (patterns.Count == 0) return null;
+        string scope = new Uri(System.IO.Path.GetFullPath(profile).TrimEnd('\\') + "\\").AbsoluteUri;
+        // Patterns hold only letters, digits, '-', '.', '_' and the '?' wildcard: '_' is escaped, '?' becomes LIKE's '_'.
+        var likes = patterns.Select(p => $"System.FileName LIKE '%{p.Replace("_", "[_]").Replace('?', '_')}%'");
+        return $"SELECT TOP {Math.Clamp(limit, 1, 80)} System.ItemPathDisplay, System.FileAttributes FROM SystemIndex " +
+            $"WHERE SCOPE = '{scope.Replace("'", "''")}' AND ({string.Join(" OR ", likes)}) ORDER BY System.DateModified DESC";
+    }
     public static string WindowsSearch(string query, string profile, int limit)
     {
         string scope = new Uri(System.IO.Path.GetFullPath(profile).TrimEnd('\\') + "\\").AbsoluteUri;
@@ -41,6 +65,9 @@ public static class EverythingIpcWire
 {
     public static byte[] Query(uint replyWindow, uint replyId, string query, int limit)
         => EncodeQuery(replyWindow, replyId, FileSearchQuery.Everything(query), limit);
+    /// <summary>A prepared Everything expression, for example <see cref="FileSearchQuery.EverythingTypos"/>.</summary>
+    public static byte[] Expression(uint replyWindow, uint replyId, string expression, int limit)
+        => EncodeQuery(replyWindow, replyId, expression, limit);
     public static byte[] Query(uint replyWindow, uint replyId, AiFileFilter filter, string profile,
         IReadOnlyDictionary<string, string> folders, int limit)
         => EncodeQuery(replyWindow, replyId, AiFileFinder.Everything(filter, profile, folders), limit);
