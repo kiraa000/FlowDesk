@@ -27,6 +27,14 @@ public sealed class Task200WiringTests
     }
 
     [Fact]
+    public void Arrange_dialog_shows_its_title_once()
+    {
+        var view = Source("Views", "ArrangeWindowsView.xaml");
+        Assert.DoesNotContain("Text=\"Arrange open windows\"", view);
+        Assert.Contains("Dialog(\"Arrange open windows\"", Source("Services", "UserInteraction.cs"));
+    }
+
+    [Fact]
     public void Arrange_open_windows_uses_the_shared_dialog_guard_theme_and_reports_status()
     {
         var ui = Source("Services", "UserInteraction.cs");

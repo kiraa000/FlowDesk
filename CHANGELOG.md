@@ -4,6 +4,11 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-14
+
+### Fixed
+- The **Arrange open windows** dialog shows its title once, not twice.
+
 ## [2.0.0] - 2026-12-14
 
 One update that replaces 1.4.8 to 1.4.14.

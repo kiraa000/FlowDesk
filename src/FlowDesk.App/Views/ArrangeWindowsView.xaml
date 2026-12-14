@@ -84,21 +84,20 @@
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
         <views:PageScrollPanel>
         <StackPanel Margin="32,24" MaxWidth="1000" Spacing="16">
+            <!-- The dialog that hosts this view already shows the title. Refresh stays visible with no windows. -->
             <Grid>
-                <TextBlock Text="Arrange open windows" Style="{StaticResource SubtitleTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
                 <Button Content="Refresh" Command="{Binding RefreshCommand}" AccessKey="R"
                         HorizontalAlignment="Right" />
+                <StackPanel Orientation="Horizontal" Spacing="8"
+                            Visibility="{Binding HasWindows, Converter={StaticResource BoolVisibility}}">
+                    <Button Content="Apply layout" Command="{Binding ApplyCommand}"
+                            Style="{StaticResource AccentButtonStyle}"
+                            AccessKey="A" IsEnabled="{Binding CanApply}" ToolTipService.ToolTip="Select at least one window to arrange." />
+                    <Button Content="Save as workspace positions" Command="{Binding SaveCommand}"
+                            IsEnabled="{Binding CanSave}" Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolVisibility}}"
+                            ToolTipService.ToolTip="Apply a layout first to enable saving." />
+                </StackPanel>
             </Grid>
-            <StackPanel Orientation="Horizontal" Spacing="8"
-                        Visibility="{Binding HasWindows, Converter={StaticResource BoolVisibility}}">
-                <Button Content="Apply layout" Command="{Binding ApplyCommand}"
-                        Style="{StaticResource AccentButtonStyle}"
-                        AccessKey="A" IsEnabled="{Binding CanApply}" ToolTipService.ToolTip="Select at least one window to arrange." />
-                <Button Content="Save as workspace positions" Command="{Binding SaveCommand}"
-                        IsEnabled="{Binding CanSave}" Visibility="{Binding HasActiveWorkspace, Converter={StaticResource BoolVisibility}}"
-                        ToolTipService.ToolTip="Apply a layout first to enable saving." />
-            </StackPanel>
 
             <StackPanel Spacing="12" Margin="0,24,0,0"
                         Visibility="{Binding IsEmpty, Converter={StaticResource BoolVisibility}}">
