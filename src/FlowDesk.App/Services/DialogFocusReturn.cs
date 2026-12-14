@@ -48,6 +48,13 @@ internal sealed class DialogFocusReturn(Page page, Button invoker)
             if (current is SettingsCard) return current;
         return null;
     }
+    /// <summary>
+    /// Starts a dialog on its Close/Cancel button. Opened is too early: it is often raised before the dialog has built
+    /// its buttons. The content's Loaded comes after that; the low-priority step also follows the dialog's own initial focus.
+    /// </summary>
+    internal static void FocusCloseButtonOnLoad(ContentDialog dialog, FrameworkElement content) =>
+        content.Loaded += (_, _) => content.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low,
+            () => FindNamed<Button>(dialog, "CloseButton")?.Focus(FocusState.Keyboard));
     internal static T? FindNamed<T>(DependencyObject node, string name) where T : FrameworkElement
     {
         if (node is T element && element.Name == name) return element;

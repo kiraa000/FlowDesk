@@ -9,7 +9,7 @@ public sealed class AdvancedDialogs(FrameworkElement root)
 {
     internal Func<DialogFocusReturn?>? TakeReturnFocus { get; set; }
     private bool dialogOpen;
-    private async Task<bool> ConfirmAsync(string title, UIElement content, string primary)
+    private async Task<bool> ConfirmAsync(string title, FrameworkElement content, string primary)
     {
         if (dialogOpen) return false;
         dialogOpen = true;
@@ -25,7 +25,7 @@ public sealed class AdvancedDialogs(FrameworkElement root)
             };
             // DefaultButton controls Enter, but focusable content can still win initial focus. Explicitly
             // focus the native template's CloseButton once it exists; links stay in the normal Tab order.
-            dialog.Opened += (_, _) => DialogFocusReturn.FindNamed<Button>(dialog, "CloseButton")?.Focus(FocusState.Keyboard);
+            DialogFocusReturn.FocusCloseButtonOnLoad(dialog, content);
             return await dialog.ShowAsync() == ContentDialogResult.Primary;
         }
         catch (Exception ex)

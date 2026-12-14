@@ -37,7 +37,11 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
         if (!TryBeginDialog()) return "Close the open dialog first.";
         try
         {
-            await Dialog("Arrange open windows", new ArrangeWindowsView(), close: "Close").ShowAsync();
+            var view = new ArrangeWindowsView();
+            var dialog = Dialog("Arrange open windows", view, close: "Close");
+            // Refresh is disabled while the list loads, so a reopened dialog would start on Apply layout: Enter must not move windows.
+            DialogFocusReturn.FocusCloseButtonOnLoad(dialog, view);
+            await dialog.ShowAsync();
             return null;
         }
         catch (Exception ex)

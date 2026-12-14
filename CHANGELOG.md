@@ -4,6 +4,12 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-14
+
+### Fixed
+- The **Arrange open windows** dialog always starts on **Close**, so pressing Enter right after it opens no longer moves your windows.
+- **Advanced mode** confirmations always start on **Cancel**.
+
 ## [2.0.1] - 2026-12-14
 
 ### Fixed

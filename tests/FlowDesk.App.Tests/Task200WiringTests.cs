@@ -27,6 +27,16 @@ public sealed class Task200WiringTests
     }
 
     [Fact]
+    public void Dialogs_focus_close_after_the_content_loaded_not_from_opened()
+    {
+        var helper = Source("Services", "DialogFocusReturn.cs");
+        Assert.Contains("content.Loaded += (_, _) => content.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low", helper);
+        var advanced = Source("Services", "AdvancedDialogs.cs");
+        Assert.Contains("DialogFocusReturn.FocusCloseButtonOnLoad(dialog, content);", advanced);
+        Assert.DoesNotContain("dialog.Opened", advanced);
+    }
+
+    [Fact]
     public void Arrange_dialog_shows_its_title_once()
     {
         var view = Source("Views", "ArrangeWindowsView.xaml");
@@ -44,6 +54,7 @@ public sealed class Task200WiringTests
         Assert.Contains("if (!TryBeginDialog())", body);
         Assert.Contains("Dialog(\"Arrange open windows\"", body);
         Assert.Contains("new ArrangeWindowsView()", body);
+        Assert.Contains("DialogFocusReturn.FocusCloseButtonOnLoad(dialog, view);", body);
         Assert.Contains("finally { EndDialog(); }", body);
         Assert.Contains("new CrashLog().TryWrite(CrashSource.UiThread, ex)", body);
         Assert.Contains("Task<string?> ShowArrangeWindowsAsync();", Source("Services", "IUserInteraction.cs"));
