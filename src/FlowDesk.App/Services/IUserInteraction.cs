@@ -10,6 +10,7 @@ public interface IUserInteraction
     void Enqueue(Action action);
     bool TryEnqueue(Action action);
     bool HasOpenDialog { get; }
+    Task<string?> ShowArrangeWindowsAsync();
     Task<bool> ConfirmAsync(string title, string message, string primary);
     Task<string?> PickPathAsync(ItemKind kind);
     Task<IReadOnlyList<WorkspaceItem>> PickAppsAsync(bool multiple = false);

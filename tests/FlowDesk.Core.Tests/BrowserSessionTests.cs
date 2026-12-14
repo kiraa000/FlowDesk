@@ -1,3 +1,4 @@
+using FlowDesk.Core.Apps;
 using FlowDesk.Core.Model;
 using FlowDesk.Core.Restore;
 using Xunit;
@@ -55,6 +56,24 @@ public class BrowserSessionTests
         item.ReopenLastTabs = false;
         Assert.False(BrowserSession.Applies(item));
         Assert.False(BrowserSession.Applies(Build.App(@"C:\Windows\notepad.exe", "x")));
+    }
+
+    [Fact]
+    public void Browser_item_added_by_hand_toggled_on_reopens_last_tabs_without_about_blank()
+    {
+        var added = WorkspaceItemFactory.FromChoice(new AppChoice("chrome", new WorkspaceItem
+        {
+            Kind = ItemKind.App, Name = "Chrome", ReopenLastTabs = true,
+            App = new() { ExePath = Chrome, Arguments = @"--user-data-dir=D:\Temp\fd-profile" },
+        }));
+        Assert.False(added.ReopenLastTabs);
+        Assert.Contains("--new-window about:blank", BrowserSession.LaunchArguments(added));
+
+        added.ReopenLastTabs = true;
+
+        Assert.True(BrowserSession.Applies(added));
+        Assert.Equal(@"--user-data-dir=D:\Temp\fd-profile", BrowserSession.LaunchArguments(added));
+        Assert.DoesNotContain("about:blank", BrowserSession.LaunchArguments(added));
     }
 
     [Fact]

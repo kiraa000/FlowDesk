@@ -8,6 +8,7 @@ public partial class App : Application
 {
     public static ViewModels.AppViewModels ViewModels { get; internal set; } = null!;
     private MainWindow? window;
+    internal Window? MainWindowInstance => window;
     // Retain the lock until process exit, including while the window closes.
     private SingleInstance? instance;
     private ActivationRouter? activation;

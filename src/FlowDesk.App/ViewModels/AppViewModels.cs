@@ -12,7 +12,7 @@ using FlowDesk.Core.Hotkeys;
 
 namespace FlowDesk.App.ViewModels;
 
-public enum AppPage { Workspaces, Details, Capture, Settings, Focus, Hotkeys, Calm, Advanced, FlowPlus }
+public enum AppPage { Workspaces, Details, Capture, Settings, Focus, Hotkeys, Calm, Advanced }
 public enum StatusKind { Information, Success, Warning, Error }
 
 public partial class AppViewModels : ObservableObject
@@ -29,8 +29,6 @@ public partial class AppViewModels : ObservableObject
     public HotkeysViewModel Hotkeys { get; }
     public CalmViewModel Calm { get; }
     public AdvancedViewModel Advanced { get; }
-    /// <summary>FlowPlus monetization demo; in-memory only, never saved.</summary>
-    public FlowPlusViewModel FlowPlus { get; } = new();
     private IReadOnlyDictionary<AppPage, bool> OptionalPages => new Dictionary<AppPage, bool> { [AppPage.Hotkeys] = Services.Settings.WindowShortcutsEnabled, [AppPage.Advanced] = Services.Settings.AdvancedModeEnabled };
     public bool IsAdvancedVisible => OptionalNavigation.Visible(AppPage.Advanced, OptionalPages);
     internal bool FocusAdvancedSettingRequested { get; set; }
@@ -47,6 +45,7 @@ public partial class AppViewModels : ObservableObject
     }
     public bool IsHotkeysVisible => OptionalNavigation.Visible(AppPage.Hotkeys, OptionalPages);
     internal bool IsHotkeysPageOpen => currentPage == AppPage.Hotkeys;
+    internal bool IsWorkspacesPageOpen => currentPage == AppPage.Workspaces;
     internal AppPage ResolvePage(AppPage page) => OptionalNavigation.Resolve(page, AppPage.Workspaces, OptionalPages);
     internal void RefreshInputPages()
     {
@@ -58,6 +57,8 @@ public partial class AppViewModels : ObservableObject
     public TourStateMachine Tour { get; } = new();
     public event Action<AppPage>? NavigationRequested;
     public event Action? ThemeChanged;
+    /// <summary>Raised when a workspace Open throws, so the list drops any pending focus return.</summary>
+    internal event Action? WorkspaceOpenFailed;
     /// <summary>Raised when the tour should (re)start: first run, or "Show the tour again".</summary>
     public event Action? TourRequested;
     [ObservableProperty] public partial bool IsBusy { get; set; }
@@ -165,6 +166,7 @@ public partial class AppViewModels : ObservableObject
     internal void RequestEditorFocus() => editorFocusPending = true;
     internal bool TakeEditorFocus() { var pending = editorFocusPending; editorFocusPending = false; return pending; }
     internal void RequestWorkspaceFocus(string workspaceId) => workspaceFocusPending = workspaceId;
+    internal void CancelWorkspaceFocus() => workspaceFocusPending = null;
     internal string? TakeWorkspaceFocus() { var pending = workspaceFocusPending; workspaceFocusPending = null; return pending; }
     internal void ClearStaleFocus(AppPage page)
     {
@@ -471,6 +473,8 @@ public partial class AppViewModels : ObservableObject
         }
         catch
         {
+            CancelWorkspaceFocus();
+            WorkspaceOpenFailed?.Invoke();
             await ResumeWatchingActualAsync(showWarning: true);
             throw;
         }

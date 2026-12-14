@@ -269,6 +269,18 @@ public sealed partial class WorkspaceEditor : UserControl
             };
             panel.Children.Add(links);
         }
+        if (BrowserRestoreHelp.IsBrowserItem(item))
+        {
+            var reopen = new ToggleSwitch
+            {
+                OnContent = "Reopen my last tabs", OffContent = "Reopen my last tabs",
+                IsOn = item.ReopenLastTabs, HorizontalAlignment = HorizontalAlignment.Stretch,
+            };
+            ToolTipService.SetToolTip(reopen, "Starts the browser with its profile so it restores its own last session.");
+            AutomationProperties.SetName(reopen, "Reopen my last browser tabs");
+            reopen.Toggled += (_, _) => { item.ReopenLastTabs = reopen.IsOn; Save(); };
+            panel.Children.Add(reopen);
+        }
         if (item.Kind is ItemKind.Folder or ItemKind.File)
         {
             var path = new TextBox { Header = item.Kind == ItemKind.Folder ? "Folder" : "File", Text = item.Path ?? "" };

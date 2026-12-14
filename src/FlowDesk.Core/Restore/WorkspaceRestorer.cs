@@ -728,7 +728,12 @@ public sealed class WorkspaceRestorer(IWindowSystem windows, IAppLauncher launch
         if (target < 0) return prefix + "the saved desktop number is invalid.";
         if (actualIndex == target) return null;
         if (desktops?.IsAvailable != true)
+        {
+            // Without the desktop backend the live desktop number is unknown; desktop 0 is the only one.
+            // Zone items always carry a desktop index (0 for the first desktop), which must not fail.
+            if (target == 0 && actualIndex is null) return null;
             return prefix + "desktop moves are unavailable (the desktop DLL is missing or incompatible); the window stays on its current desktop.";
+        }
         if (desktops.GetCount() is not { } count || count < 1) return prefix + "the desktop list is unavailable.";
         // Restore may recover one missing adjacent desktop, never fill a gap or create one per item.
         // Existing desktops (including the one another item just created) do not consume the budget.

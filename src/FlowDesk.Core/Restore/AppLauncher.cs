@@ -34,7 +34,7 @@ public sealed class ShellLauncher : IAppLauncher
         {
             return item.Kind switch
             {
-                ItemKind.App => LaunchApp(item.App, BrowserSession.Applies(item)),
+                ItemKind.App => LaunchApp(item),
                 ItemKind.Website => LaunchUrls(item.Urls, item.App),
                 ItemKind.File => LaunchFile(item),
                 ItemKind.Folder => LaunchFolder(item.Path),
@@ -51,9 +51,9 @@ public sealed class ShellLauncher : IAppLauncher
         }
     }
 
-    /// <param name="browserSession">Browser "reopen my last tabs": pass only the profile arguments, never links.</param>
-    private static LaunchResult LaunchApp(AppRef? app, bool browserSession = false)
+    private static LaunchResult LaunchApp(WorkspaceItem item)
     {
+        var app = item.App;
         if (app is null) return LaunchResult.Fail("No program set");
         if (!string.IsNullOrEmpty(app.Aumid))
         {
@@ -61,8 +61,7 @@ public sealed class ShellLauncher : IAppLauncher
             return new LaunchResult(true, HostExe: app.ExePath);
         }
         string? exe = File.Exists(app.ExePath) ? app.ExePath : FindUpdatedExe(app.ExePath);
-        string args = (browserSession ? BrowserSession.ProfileArgs(app.ExePath, app.Arguments)
-            : SquirrelApp.OwnArguments(app.ExePath, app.Arguments)) ?? "";
+        string args = BrowserSession.LaunchArguments(item);
         // A row saved before the Squirrel migration still points at Update.exe; keep launching it with a
         // correctly quoted wrapper. New rows store the app exe and build the wrapper below at launch time.
         if (SquirrelApp.IsUpdater(app.ExePath))

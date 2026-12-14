@@ -268,6 +268,97 @@ public sealed class AiExpandedWindowsSettingsTests : IDisposable
         Assert.Equal(0, backend.Read("windows_theme")); Assert.False(tx.HasUndo);
     }
 
+    [Fact]
+    public void Picture_wallpaper_with_the_same_stored_colour_is_a_change_and_undo_restores_the_picture()
+    {
+        var original = new AiWallpaperSnapshot(0x000000, 4, true, false,
+            [new("monitor-1", @"D:\Pictures\one.jpg"), new("monitor-2", @"D:\Pictures\two.png")]);
+        var os = new FakePlatform { Wallpaper = original };
+        var backend = new WindowsAiSettingsBackend(os);
+        var tx = Transaction(backend);
+        var decision = Parse("background_colour", "\"black\"");
+
+        var changes = tx.Prepare([decision.Action!]);
+
+        var change = Assert.Single(changes);
+        Assert.Equal(0, change.Before);
+        Assert.Equal(0, change.After);
+        var preview = AiWindowsSettings.Preview([decision], changes);
+        Assert.Equal("Solid-colour background: Picture → Black", Assert.Single(preview).Display);
+        Assert.False(tx.HasUndo);
+        tx.Apply(changes);
+        Assert.False(os.Wallpaper.Enabled);
+        Assert.Contains("wallpaper:apply", os.Calls);
+        // The same colour again is now a solid-colour no-op.
+        Assert.Empty(tx.Prepare([decision.Action!]));
+        tx.Undo();
+        Assert.False(tx.HasUndo);
+        Assert.Equal(JsonSerializer.Serialize(original), JsonSerializer.Serialize(os.Wallpaper));
+        Assert.True(os.Wallpaper.Enabled);
+    }
+
+    [Fact]
+    public void Picture_wallpaper_with_another_stored_colour_previews_from_picture()
+    {
+        var os = new FakePlatform { Wallpaper = new(0x102030, 4, true, false, [new("monitor-1", @"D:\Pictures\one.jpg")]) };
+        var backend = new WindowsAiSettingsBackend(os);
+        var tx = Transaction(backend);
+        var decision = Parse("background_colour", "\"red\"");
+
+        var changes = tx.Prepare([decision.Action!]);
+
+        Assert.Equal(0xff0000, Assert.Single(changes).After);
+        Assert.Equal("Solid-colour background: Picture → Red", Assert.Single(AiWindowsSettings.Preview([decision], changes)).Display);
+    }
+
+    [Fact]
+    public void Solid_colour_already_active_stays_a_no_op()
+    {
+        var os = new FakePlatform { Wallpaper = new(0x102030, 4, true, false, [new("monitor-1", ""), new("monitor-2", "")]) };
+        var backend = new WindowsAiSettingsBackend(os);
+        var tx = Transaction(backend);
+        var decision = Parse("background_colour", "\"#102030\"");
+
+        var changes = tx.Prepare([decision.Action!]);
+
+        Assert.Empty(changes);
+        Assert.Empty(AiWindowsSettings.Preview([decision], changes));
+        tx.Apply(changes);
+        Assert.Empty(os.Calls);
+        Assert.False(tx.HasUndo);
+    }
+
+    [Fact]
+    public void Failed_picture_to_solid_apply_restores_the_picture_and_leaves_no_journal()
+    {
+        var original = new AiWallpaperSnapshot(0x000000, 4, true, false, [new("monitor-1", @"D:\Pictures\one.jpg")]);
+        var os = new FakePlatform { Wallpaper = original, FailWallpaperApply = true };
+        var backend = new WindowsAiSettingsBackend(os);
+        var tx = Transaction(backend);
+        var changes = tx.Prepare([Parse("background_colour", "\"black\"").Action!]);
+
+        Assert.Throws<InvalidOperationException>(() => tx.Apply(changes));
+
+        Assert.Equal(JsonSerializer.Serialize(original), JsonSerializer.Serialize(os.Wallpaper));
+        Assert.Contains("wallpaper:restore", os.Calls);
+        Assert.False(tx.HasUndo);
+    }
+
+    [Fact]
+    public void Stale_picture_state_refuses_the_same_colour_plan_without_writing()
+    {
+        var os = new FakePlatform { Wallpaper = new(0x000000, 4, true, false, [new("monitor-1", @"D:\Pictures\one.jpg")]) };
+        var backend = new WindowsAiSettingsBackend(os);
+        var tx = Transaction(backend);
+        var changes = tx.Prepare([Parse("background_colour", "\"black\"").Action!]);
+        os.Wallpaper = os.Wallpaper with { Monitors = [new("monitor-1", @"D:\Pictures\other.jpg")] };
+
+        Assert.Throws<InvalidOperationException>(() => tx.Apply(changes));
+
+        Assert.DoesNotContain("wallpaper:apply", os.Calls);
+        Assert.False(tx.HasUndo);
+    }
+
     private static AiSafeAction Theme(string value) => AiSafeActions.Validate("theme", value, null, Catalogue).Action!;
     private static FakePlatform ThemedPlatform()
     {
@@ -299,6 +390,7 @@ public sealed class AiExpandedWindowsSettingsTests : IDisposable
         private int registryWrites;
         public int[] Mouse = [7, 13, 2]; public int Taskbar = 2, Blink = 530;
         public AiWallpaperSnapshot Wallpaper = new(0x102030, 4, true, false, [new("monitor-1", @"D:\Pictures\one.jpg"), new("monitor-2", @"D:\Pictures\two.png")]);
+        public bool FailWallpaperApply;
         public int ReadSpi(uint action) => Spi[action];
         public void WriteSpi(uint action, uint parameter, nint value)
         {
@@ -326,7 +418,11 @@ public sealed class AiExpandedWindowsSettingsTests : IDisposable
         public int GetBlink() => Blink;
         public void SetBlink(int milliseconds) { Blink = milliseconds; Calls.Add("blink"); }
         public AiWallpaperSnapshot GetWallpaper() => Wallpaper with { Monitors = Wallpaper.Monitors.ToArray() };
-        public void SetSolidBackground(int colour) { Wallpaper = Wallpaper with { Colour = colour, Enabled = false }; Calls.Add("wallpaper:apply"); }
+        public void SetSolidBackground(int colour)
+        {
+            if (FailWallpaperApply) throw new InvalidOperationException("Injected wallpaper failure");
+            Wallpaper = Wallpaper with { Colour = colour, Enabled = false }; Calls.Add("wallpaper:apply");
+        }
         public void RestoreWallpaper(AiWallpaperSnapshot state) { Wallpaper = state; Calls.Add("wallpaper:restore"); }
     }
     public void Dispose() { if (Directory.Exists(folder)) Directory.Delete(folder, true); }

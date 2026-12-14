@@ -55,6 +55,9 @@ public static class AiWindowsSettings
         new("cursor_blink_ms", "Cursor blink time (ms, 0 stops blinking)", 0, 1200)
     ]);
     public static AiSettingDefinition? Find(string? id) => All.FirstOrDefault(s => s.Id == id);
+    /// <summary>Background colour counts as a change while a picture is active, even if the stored colour equals the request.</summary>
+    public static bool IsPictureBackground(AiSettingChange change) =>
+        change.Id == "background_colour" && change.Snapshot?.Wallpaper is { Enabled: true, SolidColour: false };
     /// <summary>Only real setting changes become reviewable/executable rows; other decisions are preserved.</summary>
     public static IReadOnlyList<AiActionDecision> Preview(IReadOnlyList<AiActionDecision> decisions, IReadOnlyList<AiSettingChange> changes)
     {
@@ -63,17 +66,24 @@ public static class AiWindowsSettings
         {
             if (decision.Action is not { } action || action.Kind is not (AiSafeActionKind.SetSetting or AiSafeActionKind.Theme))
             { result.Add(decision); continue; }
-            var rows = changes.Where(c => c.Before != c.After && (action.Kind == AiSafeActionKind.Theme
+            var rows = changes.Where(c => (c.Before != c.After || IsPictureBackground(c)) && (action.Kind == AiSafeActionKind.Theme
                 ? c.Id is "app_theme" or "windows_theme" : c.Id == action.Setting)).ToArray();
             if (rows.Length == 0) continue;
             result.Add(decision with { Display = string.Join("\n   ", rows.Select(c =>
             {
                 var entry = Find(c.Id)!;
+                if (c.Id == "background_colour")
+                    return entry.Label + ": " + (IsPictureBackground(c) ? "Picture" : ColourName(c.Before)) + " → " + ColourName(c.After);
                 return entry.Label + ": " + entry.Display(c.Before) + " → " + entry.Display(c.After);
             })) });
         }
         return result;
     }
+    private static string ColourName(int value) => value switch
+    {
+        0x000000 => "Black", 0xFFFFFF => "White", 0xFF0000 => "Red", 0x008000 => "Green",
+        0x0078D4 => "Blue", 0xFF8C00 => "Orange", _ => "#" + value.ToString("X6"),
+    };
     public static string Prompt => "set_setting uses {\"name\":\"set_setting\",\"setting\":\"pointer_speed\",\"value\":14}. " +
         "Only these setting ids are allowed (numbers must be JSON integers, switches JSON booleans): " +
         string.Join("; ", All.Select(s => $"{s.Id}: {s.Label}, " + (s.Choices is not null ? "string " + string.Join('/', s.Choices) :
@@ -181,7 +191,8 @@ public sealed class AiSettingsTransaction(IAiWindowsSettingsBackend backend, str
                 int after = entry.Decode(value.RootElement);
                 // Windows reports mouse trails as 0 (off) or 2..7; 1 is accepted by SET but reads back as 0.
                 if (entry.Id == "mouse_trails" && after == 1) after = 0;
-                if (before.Value != after) changes.Add(new(entry.Id, before.Value, after, before));
+                var change = new AiSettingChange(entry.Id, before.Value, after, before);
+                if (before.Value != after || AiWindowsSettings.IsPictureBackground(change)) changes.Add(change);
             }
             if (changes.Count > AiSafeActions.MaxActions * 2) throw new InvalidOperationException("Too many settings.");
             return changes.AsReadOnly();
@@ -212,7 +223,8 @@ public sealed class AiSettingsTransaction(IAiWindowsSettingsBackend backend, str
                 foreach (var c in changes)
                 {
                     backend.Apply(c.Id, c.After);
-                    if (backend.Read(c.Id) != c.After) throw new InvalidOperationException("Windows did not accept the setting.");
+                    if (backend.Read(c.Id) != c.After || (c.Id == "background_colour" && backend.Capture(c.Id).Wallpaper is { Enabled: true }))
+                        throw new InvalidOperationException("Windows did not accept the setting.");
                 }
             }
             catch

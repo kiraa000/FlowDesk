@@ -188,6 +188,53 @@ public class WorkspaceZoneTests
         Assert.Equal(ItemOutcome.Reused, report.Items[0].Outcome);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Zone_on_desktop_0_succeeds_when_desktop_backend_is_unavailable(bool provideUnavailableBackend)
+    {
+        var sys = new FakeWindowSystem();
+        var launcher = new FakeLauncher(sys);
+        var w = sys.Add("code.exe", "Project");
+        var item = Build.App("code.exe", "Project");
+        item.Window!.Zone = new(0, sys.Monitors[0].Device, ZonePreset.Halves, 1);
+        FakeVirtualDesktops? fake = provideUnavailableBackend ? new FakeVirtualDesktops { Available = false } : null;
+        var report = await new WorkspaceRestorer(sys, launcher, new(), launcher.Delay, desktops: fake)
+            .RestoreAsync(new() { Items = [item] }, Build.Fast());
+        Assert.Equal(ItemOutcome.Reused, report.Items[0].Outcome);
+        Assert.Equal(1, report.Placed);
+        Assert.Empty(report.PlacementNotes);
+        Assert.Contains(sys.Placed, p => p.Handle == w.Handle);
+    }
+
+    [Fact]
+    public async Task Zone_on_a_later_desktop_still_reports_the_missing_desktop_backend()
+    {
+        var sys = new FakeWindowSystem();
+        var launcher = new FakeLauncher(sys);
+        sys.Add("code.exe", "Project");
+        var item = Build.App("code.exe", "Project");
+        item.Window!.Zone = new(1, sys.Monitors[0].Device, ZonePreset.Halves, 1);
+        var report = await new WorkspaceRestorer(sys, launcher, new(), launcher.Delay)
+            .RestoreAsync(new() { Items = [item] }, Build.Fast());
+        Assert.Equal(ItemOutcome.PlaceDenied, report.Items[0].Outcome);
+        Assert.Contains("desktop moves are unavailable", report.Items[0].Detail);
+    }
+
+    [Fact]
+    public async Task Zone_on_desktop_0_denies_a_window_known_to_be_on_another_desktop_without_backend()
+    {
+        var sys = new FakeWindowSystem();
+        var launcher = new FakeLauncher(sys);
+        sys.Add("code.exe", "Project", desktopIndex: 2);
+        var item = Build.App("code.exe", "Project");
+        item.Window!.Zone = new(0, sys.Monitors[0].Device, ZonePreset.Halves, 1);
+        var report = await new WorkspaceRestorer(sys, launcher, new(), launcher.Delay)
+            .RestoreAsync(new() { Items = [item] }, Build.Fast());
+        Assert.Equal(ItemOutcome.PlaceDenied, report.Items[0].Outcome);
+        Assert.Contains("desktop moves are unavailable", report.Items[0].Detail);
+    }
+
     [Fact]
     public async Task Failed_zone_open_removes_desktops_created_by_this_open()
     {

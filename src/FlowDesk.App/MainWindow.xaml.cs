@@ -124,9 +124,8 @@ public sealed partial class MainWindow : Window
         TrayPalette.Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => palette?.Open());
         App.ViewModels.Workspaces.ArrangeWindows = async () =>
         {
-            var dialog = new ContentDialog { Title = "Arrange open windows", CloseButtonText = "Close",
-                Content = new ArrangeWindowsView(), XamlRoot = Root.XamlRoot };
-            await dialog.ShowAsync();
+            if (await App.ViewModels.Ui.ShowArrangeWindowsAsync() is { } problem)
+                App.ViewModels.ShowStatus(problem, StatusKind.Warning);
         };
         TrayGameMode.Command = new CommunityToolkit.Mvvm.Input.AsyncRelayCommand(ToggleGameModeAsync);
         services.Hotkeys.ToggleGameModeRequested = () => DispatcherQueue.TryEnqueue(async () => await ToggleGameModeAsync());
@@ -368,7 +367,7 @@ public sealed partial class MainWindow : Window
             {
                 AppPage.Details => typeof(WorkspaceDetailsPage), AppPage.Capture => typeof(SaveOpenWindowsPage),
                 AppPage.Settings => typeof(SettingsPage),
-                AppPage.Advanced => typeof(AdvancedPage), AppPage.FlowPlus => typeof(FlowPlusPage),
+                AppPage.Advanced => typeof(AdvancedPage),
                 AppPage.Focus => typeof(FocusPage), AppPage.Calm => typeof(CalmPage), AppPage.Hotkeys => typeof(HotkeysPage), _ => typeof(WorkspacesPage)
             };
             if (PageFrame.CurrentSourcePageType != type) PageFrame.Navigate(type);
@@ -382,10 +381,12 @@ public sealed partial class MainWindow : Window
         }
         finally { navigating = false; }
         App.ViewModels.ClearStaleFocus(page);
-        if (page == AppPage.Workspaces && App.ViewModels.TakeWorkspaceFocus() is { } workspaceId)
+        if (page == AppPage.Workspaces)
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
             {
-                if (PageFrame.Content is WorkspacesPage list) list.FocusWorkspace(workspaceId);
+                // Taken here, not before, so a failed open that cancels the request is never revived.
+                if (PageFrame.Content is WorkspacesPage list && App.ViewModels.TakeWorkspaceFocus() is { } workspaceId)
+                    list.FocusWorkspace(workspaceId);
             });
         ScheduleLayoutDump("navigate");
     }

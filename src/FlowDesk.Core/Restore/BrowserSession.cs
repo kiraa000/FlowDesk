@@ -26,6 +26,14 @@ public static class BrowserSession
         && string.IsNullOrEmpty(app.Aumid) && ShellLauncher.IsBrowser(app.ExePath);
 
     /// <summary>
+    /// The arguments FlowDesk passes for this item: profile-only when its own session restore applies
+    /// (never links or about:blank), its own arguments otherwise.
+    /// </summary>
+    public static string LaunchArguments(WorkspaceItem item) =>
+        (Applies(item) && item.App is { } app ? ProfileArgs(app.ExePath, app.Arguments)
+            : SquirrelApp.OwnArguments(item.App?.ExePath, item.App?.Arguments)) ?? "";
+
+    /// <summary>
     /// Keeps only the arguments that pick the profile; drops links, window flags and everything else.
     /// Chromium: --user-data-dir, --profile-directory. Gecko: -P/-p name, -profile/--profile path, -no-remote.
     /// Returns null when nothing is left.

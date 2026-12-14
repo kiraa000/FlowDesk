@@ -4,41 +4,9 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
-## [1.4.14] - 2026-12-03
+## [2.0.0] - 2026-12-14
 
-### New
-- **`find:` reads PDFs.** Searching by what a file says now also looks inside PDFs, for example an assignment PDF in Downloads that mentions Morocco. Scanned PDFs without a text layer are not matched.
-
-## [1.4.13] - 2026-12-03
-
-### New
-- **Find files by what they say.** `find:` now also searches the text inside your files. Type `find: the essay where I mentioned Morocco` and FlowDesk looks for documents whose name or text mentions Morocco. Text search uses the Windows Search index when it is on. Without it, FlowDesk reads your Word, OpenDocument, PowerPoint, Excel and text files in Documents, Desktop, Downloads and OneDrive only while you search, and writes nothing to disk. PDFs need Windows Search.
-
-## [1.4.12] - 2026-12-03
-
-### New
-- **Clear search memory.** Settings > Command palette options has a new **Search memory** card. **Clear memory** forgets the results the palette remembered for your searches. How often you use a result still counts, and run history is kept.
-
-## [1.4.11] - 2026-12-03
-
-### New
-- **Search remembers your pick.** The result you choose for a search comes first the next time you type the same text, or a shorter or slightly mistyped version of it. Your aliases still come first.
-- **Typo-tolerant search.** The palette finds apps, settings and commands even with a wrong, missing, extra or swapped letter, for example `dispaly` finds Display. Exact matches always rank higher.
-- **Typo-tolerant file search.** When few files match exactly, file search also shows names one typo away, below the exact hits. Recent files accept small typos too.
-
-### Fixed
-- Everything file search skips the Recycle Bin itself, so deleted files no longer take places in the result list.
-
-## [1.4.10] - 2026-12-03
-
-### Fixed
-- Files in the Recycle Bin no longer show up in palette file search, AI file finding or recent files.
-- **End process** is no longer offered for File Explorer windows, and FlowDesk refuses to end Windows Explorer, because that would also close the taskbar and desktop.
-- **End process** no longer refuses a normal app by mistake around daylight-saving changes.
-- Image and PDF attachments now work with newer Claude models (Opus 5, Fable, Haiku 5) and GPT-5.x models.
-- A missed timer without a name now says "Timer finished" in its notification.
-
-## [1.4.9] - 2026-12-02
+One update that replaces 1.4.8 to 1.4.14.
 
 ### New
 - **AI on selected text.** Select text in any app, open the palette and choose **Rewrite selection**, **Fix spelling and grammar**, **Make shorter**, **Make more formal**, **Translate selection to…**, **Explain selection** or **Summarise selection**. You see what will be sent first; a second Enter sends. **Replace selection** puts the result back in place, and your clipboard is restored.
@@ -49,18 +17,32 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 - **Find files with AI.** Type `find: pdf files from last week`. Only your words go to the AI; the search runs on your PC and shows what it searched for.
 - **Attachments.** Attach text files, images and (where the provider supports it) PDFs to an AI question with **Attach file**, Ctrl+O, drag and drop or Ctrl+V.
 - **Recent chats.** AI conversations are saved on this PC, encrypted, and listed as **Recent chats**. Open one to read it again or continue it. Turn saving off or clear everything in AI settings.
+- **Find files by what they say.** `find:` also searches the text inside your files. Type `find: the essay where I mentioned Morocco` and FlowDesk looks for documents whose name or text mentions Morocco. It uses the Windows Search index when it is on. Without it, FlowDesk reads your Word, OpenDocument, PowerPoint, Excel, text and PDF files in Documents, Desktop, Downloads and OneDrive only while you search, and writes nothing to disk. Scanned PDFs without a text layer are not matched.
+- **Search remembers your pick.** The result you choose for a search comes first the next time you type the same text, or a shorter or slightly mistyped version of it. Your aliases still come first.
+- **Typo-tolerant search.** The palette finds apps, settings and commands even with a wrong, missing, extra or swapped letter, for example `dispaly` finds Display. Exact matches always rank higher.
+- **Typo-tolerant file search.** When few files match exactly, file search also shows names one typo away, below the exact hits. Recent files accept small typos too.
+- **Clear search memory.** Settings > Command palette options has a new **Search memory** card. **Clear memory** forgets the results the palette remembered for your searches. How often you use a result still counts, and run history is kept.
 
 ### Fixed
+- **Reopen my last tabs is back.** Choose it for each browser in a workspace. Browsers you add by hand still start with a blank window unless you turn it on.
+- **Arrange open windows** tells you to close the open dialog first instead of failing, and follows the FlowDesk theme.
+- Asking the AI for a solid background colour works when a picture is showing, even if the colour was already stored. Undo brings the picture back.
+- Workspaces with zones no longer report a failed placement on the first desktop when desktop switching is unavailable.
+- Keyboard focus returns to the workspace you opened.
+- Everything file search skips the Recycle Bin itself, so deleted files no longer take places in the result list.
+- Files in the Recycle Bin no longer show up in palette file search, AI file finding or recent files.
+- **End process** is no longer offered for File Explorer windows, and FlowDesk refuses to end Windows Explorer, because that would also close the taskbar and desktop.
+- **End process** no longer refuses a normal app by mistake around daylight-saving changes.
+- Image and PDF attachments now work with newer Claude models (Opus 5, Fable, Haiku 5) and GPT-5.x models.
+- A missed timer without a name now says "Timer finished" in its notification.
 - **Replace selection** and **Paste into app** fall back to Copy when the app did not take the text, and never overwrite something you copied in the meantime.
 - Reminders keep the right time across daylight-saving changes. A timer or reminder whose notification cannot be shown is kept as missed instead of lost.
 - Long selected-text questions are saved to Recent chats, and one damaged record no longer clears the whole history.
 - Importing settings no longer turns **Save AI conversations** back on.
 - AI actions never control administrator windows, even when FlowDesk runs as administrator.
 
-## [1.4.8] - 2026-12-01
-
-### New
-- **FlowPlus preview.** A new **FlowPlus** page shows a planned paid plan: cloud sync of workspaces and settings, palette AI without your own key, 30 days of workspace history, team sharing and early updates. It is a preview only: nothing is for sale, and the page has no accounts, payments or sign-in. **Preview FlowPlus** shows the member view with sample numbers until FlowDesk restarts. Everything FlowDesk does today stays free.
+### Removed
+- The **FlowPlus** preview page. It was a demo: nothing was for sale and no feature depended on it.
 
 ## [1.4.7] - 2026-12-01
 

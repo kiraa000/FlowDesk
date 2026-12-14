@@ -32,6 +32,21 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
         Title = title, Content = content, PrimaryButtonText = primary, CloseButtonText = close,
         DefaultButton = primary.Length == 0 ? ContentDialogButton.Close : ContentDialogButton.Primary
     };
+    public async Task<string?> ShowArrangeWindowsAsync()
+    {
+        if (!TryBeginDialog()) return "Close the open dialog first.";
+        try
+        {
+            await Dialog("Arrange open windows", new ArrangeWindowsView(), close: "Close").ShowAsync();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            new CrashLog().TryWrite(CrashSource.UiThread, ex);
+            return "Arrange open windows could not be opened.";
+        }
+        finally { EndDialog(); }
+    }
     public async Task<bool> ConfirmAsync(string title, string message, string primary)
     {
         if (!TryBeginDialog()) return false;
@@ -128,10 +143,22 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
                 AcceptsReturn = item.Kind == ItemKind.Website, TextWrapping = TextWrapping.Wrap };
             var arguments = new TextBox { Header = "Arguments", Text = SquirrelApp.OwnArguments(item.App?.ExePath, item.App?.Arguments) ?? "" };
             content.Children.Add(name);
+            ToggleSwitch? reopen = null;
             if (item.Kind == ItemKind.App)
             {
                 content.Children.Add(Ui.Text(item.App?.ExePath is { Length: > 0 } exe ? exe : item.App?.Aumid ?? "App unavailable", secondary: true));
                 content.Children.Add(arguments);
+                if (BrowserRestoreHelp.IsBrowserItem(item))
+                {
+                    reopen = new ToggleSwitch
+                    {
+                        OnContent = "Reopen my last tabs", OffContent = "Reopen my last tabs",
+                        IsOn = item.ReopenLastTabs, HorizontalAlignment = HorizontalAlignment.Stretch,
+                    };
+                    ToolTipService.SetToolTip(reopen, "Starts the browser with its profile so it restores its own last session.");
+                    AutomationProperties.SetName(reopen, "Reopen my last browser tabs");
+                    content.Children.Add(reopen);
+                }
             }
             else content.Children.Add(target);
             // Use the same system picker as Add. The dialog stays open and prefilled while browsing.
@@ -153,7 +180,11 @@ public sealed class UserInteraction(Window window, FrameworkElement root) : IUse
                 string? problem = WorkspaceItemEdits.Apply(item, name.Text, target.Text, arguments.Text,
                     File.Exists, Directory.Exists, out var candidate);
                 if (problem is not null) { args.Cancel = true; error.Text = problem; }
-                else edited = candidate;
+                else
+                {
+                    if (reopen is not null) candidate.ReopenLastTabs = reopen.IsOn;
+                    edited = candidate;
+                }
             };
             return await dialog.ShowAsync() == ContentDialogResult.Primary ? edited : null;
         }
