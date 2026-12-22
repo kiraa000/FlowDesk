@@ -200,10 +200,12 @@ public sealed class WindowShortcutActions(
     private void SwitchDesktop(int number, CancellationToken token)
     {
         Search.Reset();
-        if (desktops is not { IsAvailable: true }) return;
-        if (desktops.GetCurrent() == number - 1) return;
-        if (!TryEnsureDesktops(number, token) || token.IsCancellationRequested) return;
-        if (!desktops.GoTo(number - 1)) return;
+        if (desktops is not { IsAvailable: true }) { Diagnostic?.Invoke(ShortcutOutcome.DesktopUnavailable); return; }
+        if (desktops.GetCurrent() == number - 1) { Diagnostic?.Invoke(ShortcutOutcome.DesktopUnchanged); return; }
+        if (!TryEnsureDesktops(number, token) || token.IsCancellationRequested)
+        { Diagnostic?.Invoke(token.IsCancellationRequested ? ShortcutOutcome.Cancelled : ShortcutOutcome.DesktopEnsureFailed); return; }
+        if (!desktops.GoTo(number - 1)) { Diagnostic?.Invoke(ShortcutOutcome.DesktopSwitchFailed); return; }
+        Diagnostic?.Invoke(ShortcutOutcome.DesktopSwitched);
         if (!delay.Wait(TimeSpan.FromMilliseconds(100), token)) return;
         var candidates = windows.GetWindowsInZOrder().Where(w => w.IsVisible && !w.IsToolWindow &&
             !string.IsNullOrWhiteSpace(w.Title) && !windows.IsShellWindow(w.Handle) &&
@@ -223,10 +225,12 @@ public sealed class WindowShortcutActions(
         long active = ActiveWindow();
         if (active == 0) return;
         _snap.Clear(active);
-        if (!TryEnsureDesktops(number, token) || token.IsCancellationRequested) return;
-        if (!desktops!.MoveWindow(active, number - 1)) return;
-        if (token.IsCancellationRequested) return;
-        if (!desktops.GoTo(number - 1)) return;
+        if (!TryEnsureDesktops(number, token) || token.IsCancellationRequested)
+        { Diagnostic?.Invoke(token.IsCancellationRequested ? ShortcutOutcome.Cancelled : ShortcutOutcome.DesktopEnsureFailed); return; }
+        if (!desktops!.MoveWindow(active, number - 1)) { Diagnostic?.Invoke(ShortcutOutcome.DesktopMoveFailed); return; }
+        if (token.IsCancellationRequested) { Diagnostic?.Invoke(ShortcutOutcome.Cancelled); return; }
+        if (!desktops.GoTo(number - 1)) { Diagnostic?.Invoke(ShortcutOutcome.DesktopSwitchFailed); return; }
+        Diagnostic?.Invoke(ShortcutOutcome.DesktopMoved);
         if (!delay.Wait(TimeSpan.FromMilliseconds(100), token)) return;
         var metrics = windows.GetMetrics(active);
         if (!metrics.Exists) return;

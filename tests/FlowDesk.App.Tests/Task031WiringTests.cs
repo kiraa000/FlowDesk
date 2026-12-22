@@ -35,6 +35,19 @@ public sealed class Task031WiringTests
     }
 
     [Fact]
+    public void IdleTickDoesNotRewriteUnchangedTrayValues()
+    {
+        var window = Source("MainWindow.xaml.cs");
+        // One guarded writer: an unconditional per-second write leaks a ComWrappers holder entry each time.
+        Assert.Equal(2, window.Split("TrayIcon.ToolTipText =").Length);
+        var guard = window.IndexOf("if (text == trayToolTip) return;", StringComparison.Ordinal);
+        Assert.True(guard >= 0 && guard < window.IndexOf("TrayIcon.ToolTipText =", StringComparison.Ordinal));
+        var unchanged = window.IndexOf("if (trayFocus == next) return;", StringComparison.Ordinal);
+        Assert.True(unchanged >= 0 && unchanged < window.IndexOf("TrayPause.Text =", StringComparison.Ordinal));
+        Assert.True(unchanged < window.IndexOf("TrayMenu.Items.Remove(TrayPause);", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void TrayFocusItemsAreSyncedFromTheViewModelInsteadOfVisibility()
     {
         var window = Source("MainWindow.xaml.cs");

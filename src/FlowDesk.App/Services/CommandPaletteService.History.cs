@@ -10,7 +10,11 @@ internal sealed partial class CommandPaletteService
         conversationStore = new(services.Store.Folder);
         conversationStore.Configure(services.Settings.Ai.SaveConversations);
         window.ConversationQuery = QueryConversationsAsync;
-        window.ConversationProvider = () => new PaletteAiProvider(Volatile.Read(ref ai).Options, aiCredentials, machineContext: MachineContext, webSearch: true);
+        window.ConversationProvider = () =>
+        {
+            var options = Volatile.Read(ref ai).Options;
+            return new PaletteAiProvider(options, aiCredentials, machineContext: MachineContext, webSearch: true, agentInstructions: AgentInstructions());
+        };
         window.SaveConversation = conversation => conversationStore.SaveAsync(conversation);
         vm.Settings.ClearAiConversations = async () =>
         {

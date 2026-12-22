@@ -67,7 +67,7 @@ public static class AiRequestBuilder
     /// <summary>Web search answers allow up to five searches; Claude decides how many it needs.</summary>
     internal const int MaxSearches = 5;
     public static MessageCreateParams Anthropic(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null,
-        bool webSearch = false, DateTimeOffset? today = null)
+        bool webSearch = false, DateTimeOffset? today = null, string agent = "")
     {
         var messages = History(question, history).SelectMany(t => new MessageParam[]
             { new UserMessageParam { Content = t.Question }, new AssistantMessageParam { Content = t.Answer } })
@@ -75,7 +75,7 @@ public static class AiRequestBuilder
         if (!webSearch)
             return new()
             {
-                Model = options.Model, MaxTokens = 2048, System = AiRules.SystemPrompt,
+                Model = options.Model, MaxTokens = 2048, System = AiAgentInstructions.Compose(agent, AiRules.SystemPrompt),
                 OutputConfig = new OutputConfig { Effort = Effort.Low }, Messages = messages
             };
         // Searching answers get more room: result pages and citations are part of the output budget.
@@ -84,7 +84,7 @@ public static class AiRequestBuilder
             : new ToolUnion(new WebSearchTool20250305 { MaxUses = MaxSearches });
         return new()
         {
-            Model = options.Model, MaxTokens = 4096, System = DatedSystemPrompt(today),
+            Model = options.Model, MaxTokens = 4096, System = AiAgentInstructions.Compose(agent, DatedSystemPrompt(today)),
             OutputConfig = new OutputConfig { Effort = Effort.Low }, Messages = messages, Tools = [tool]
         };
     }
@@ -102,18 +102,18 @@ public static class AiRequestBuilder
         AiRules.SystemPrompt + " Today is " + (today ?? DateTimeOffset.Now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + ".";
     /// <summary>OpenAI Responses API request with the hosted web_search tool (streamed, never stored).</summary>
     public static string OpenAIResponses(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null,
-        DateTimeOffset? today = null) => JsonSerializer.Serialize(new
+        DateTimeOffset? today = null, string agent = "") => JsonSerializer.Serialize(new
     {
         model = options.Model, stream = true, store = false, max_output_tokens = 4096,
-        instructions = DatedSystemPrompt(today),
+        instructions = AiAgentInstructions.Compose(agent, DatedSystemPrompt(today)),
         input = History(question, history).SelectMany(t => new[] { new { role = "user", content = t.Question }, new { role = "assistant", content = t.Answer } })
             .Append(new { role = "user", content = question }),
         tools = new[] { new { type = "web_search" } }
     });
     public static string OpenAI(AiOptions options, string question, IReadOnlyList<AiTurn>? history = null,
-        bool webSearch = false, DateTimeOffset? today = null)
+        bool webSearch = false, DateTimeOffset? today = null, string agent = "")
     {
-        string system = webSearch ? DatedSystemPrompt(today) : AiRules.SystemPrompt;
+        string system = AiAgentInstructions.Compose(agent, webSearch ? DatedSystemPrompt(today) : AiRules.SystemPrompt);
         string json = JsonSerializer.Serialize(new
         {
             model = options.Model, stream = true, max_tokens = 2048,
@@ -412,10 +412,12 @@ public static class AiRequestBuilder
     });
 }
 
-public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null, string? apiKeyOverride = null, Func<string>? machineContext = null, bool webSearch = false, Func<DateTimeOffset>? clock = null, IReadOnlyList<AiAttachment>? attachments = null) : IAiAnswerProvider
+public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore credentials, HttpClient? http = null, string? apiKeyOverride = null, Func<string>? machineContext = null, bool webSearch = false, Func<DateTimeOffset>? clock = null, IReadOnlyList<AiAttachment>? attachments = null, AiAgentInstructionSnapshot? agentInstructions = null) : IAiAnswerProvider
 {
     public AiOptions Options => options;
-    public PaletteAiProvider WithAttachments(IReadOnlyList<AiAttachment> items) => new(options, credentials, http, apiKeyOverride, machineContext, webSearch, clock, items);
+    public PaletteAiProvider WithAttachments(IReadOnlyList<AiAttachment> items) => new(options, credentials, http, apiKeyOverride, machineContext, webSearch, clock, items, agentInstructions);
+    /// <summary>Agent instructions apply only to ordinary answers and chats, never to safe actions, text actions or file finding.</summary>
+    private string Agent => webSearch ? agentInstructions?.Value ?? "" : "";
     private static readonly HttpClient SharedHttp = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(60) };
     // A web search can legitimately outlast the normal answer budget.
     private static readonly HttpClient SharedHttpSearch = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(120) };
@@ -471,7 +473,7 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
         // Cited pages first (in answer order), then the search results as a fallback when nothing was cited.
         var cited = new List<(string? Url, string? Title)>();
         var results = new List<(string? Url, string? Title)>();
-        await foreach (var item in client.Messages.CreateStreaming(AiRequestBuilder.Anthropic(options, question, history, search, today), cancellationToken: token))
+        await foreach (var item in client.Messages.CreateStreaming(AiRequestBuilder.Anthropic(options, question, history, search, today, Agent), cancellationToken: token))
         {
             if (item.TryPickContentBlockStart(out var start))
             {
@@ -503,7 +505,7 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
         [EnumeratorCancellation] CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AiRules.BaseUrl(options).TrimEnd('/') + "/responses");
-        var payload = JsonNode.Parse(AiRequestBuilder.OpenAIResponses(options, question, history, clock?.Invoke()))!.AsObject();
+        var payload = JsonNode.Parse(AiRequestBuilder.OpenAIResponses(options, question, history, clock?.Invoke(), Agent))!.AsObject();
         if (!UsesWebSearch) payload.Remove("tools");
         request.Content = new StringContent(AiAttachments.AddToPayload(payload.ToJsonString(), content, false, true), Encoding.UTF8, "application/json");
         if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
@@ -524,7 +526,7 @@ public sealed class PaletteAiProvider(AiOptions options, IAiCredentialStore cred
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, AiRules.BaseUrl(options).TrimEnd('/') + "/chat/completions");
         DateTimeOffset? today = UsesWebSearch ? clock?.Invoke() : null;
-        request.Content = new StringContent(AiAttachments.AddToPayload(AiRequestBuilder.OpenAI(options, question, history, UsesWebSearch, today), content, false, false), Encoding.UTF8, "application/json");
+        request.Content = new StringContent(AiAttachments.AddToPayload(AiRequestBuilder.OpenAI(options, question, history, UsesWebSearch, today, Agent), content, false, false), Encoding.UTF8, "application/json");
         if (key.Length > 0) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
         if (AiKeyRules.UsesOpenCodeSession(AiRules.BaseUrl(options))) request.Headers.TryAddWithoutValidation(AiKeyRules.OpenCodeSessionHeader, OpenCodeSession);
         using var response = await (http ?? (UsesWebSearch ? SharedHttpSearch : SharedHttp)).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);

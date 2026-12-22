@@ -9,6 +9,8 @@ public enum ShortcutOutcome
     None, NoForeground, ShellWindow, OwnWindow, WindowGone, GameMode, SessionLocked, Paused,
     Disabled, RepeatSuppressed, Cancelled, Dispatched, MoveAccepted, MoveFailed, Failed, NoUsableWindow,
     ElevatedForeground, HookInstalled, HookUnavailable, HookLossSuspected, HookReinstalled, HookStopped,
+    DesktopUnavailable, DesktopUnchanged, DesktopEnsureFailed, DesktopSwitchFailed, DesktopSwitched,
+    DesktopMoveFailed, DesktopMoved,
 }
 
 public static class ShortcutSkip

@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Diagnostics;
 using FlowDesk.Core.Desktops;
 using FlowDesk.Core.Hotkeys;
@@ -48,7 +50,12 @@ public sealed class HotkeyHost : IDisposable
     private readonly WindowShortcutActions _actions;
     private readonly IWindowOps _windows;
     private readonly ShortcutDiagnosticLog? _diagnostics;
+    private readonly string? _desktopHotkeyLog;
+    private static readonly object DesktopHotkeyLogGate = new();
     private string? _diagnosticBinding; // worker only
+    private string? _diagnosticForeground; // worker only
+    private string? _hookSeenDesktopId; // message thread
+    private long _hookSeenDesktopTick;
     private bool _resizeTogether = true;
     private EdgeResizeDragHook? _resizeDragHook;
     private WindowShortcutActions.DragSnapshot? _resizeDrag; // serialized worker only
@@ -160,14 +167,21 @@ public sealed class HotkeyHost : IDisposable
         Action? openTerminal = null, Action? reload = null, bool windowShortcuts = true, IQuickLookInput? quickLook = null,
         IHotCornerInput? hotCorners = null, IEnumerable<string>? disabledShortcutIds = null, Action? palette = null, Action? clipboard = null,
         IReadOnlyDictionary<string, string>? shortcutOverrides = null, Action? toggleGameMode = null, bool gameMode = false,
-        ShortcutDiagnosticLog? diagnostics = null)
+        ShortcutDiagnosticLog? diagnostics = null, string? desktopHotkeyLogDirectory = null)
     {
         _desktops = desktops;
         _windows = windows;
         _notify = notify;
         _actions = new WindowShortcutActions(windows, desktops, new CancellableDelay());
         _diagnostics = diagnostics;
-        _actions.Diagnostic = result => _diagnostics?.Record(result, binding: _diagnosticBinding);
+        _desktopHotkeyLog = string.IsNullOrWhiteSpace(desktopHotkeyLogDirectory)
+            ? null : Path.Combine(desktopHotkeyLogDirectory, "desktop-hotkeys.log");
+        _actions.Diagnostic = result =>
+        {
+            _diagnostics?.Record(result, binding: _diagnosticBinding);
+            if (IsDesktopBindingId(_diagnosticBinding))
+                LogDesktopHotkey("native", _diagnosticBinding!, result.ToString(), _diagnosticForeground);
+        };
         _hookProc = MouseHookProc;
         _keyboardProc = KeyboardHookProc;
         _openTerminal = openTerminal;
@@ -630,12 +644,12 @@ public sealed class HotkeyHost : IDisposable
     {
         if (!_registered.TryGet(id, out var binding)) return;
         var skip = ShortcutSkip.Host(_sessionBlocked, _gameMode && !GameModeRules.Retained(binding.Id), Volatile.Read(ref _policy).Enabled(binding.Id));
-        if (skip != ShortcutOutcome.None) { _diagnostics?.Record(skip, binding: binding.Id); return; }
-        if (_keyboardHook != 0 && _boundaryHeld.Contains(binding.VirtualKey)) return; // no auto-repeat may cross a mode boundary
+        if (skip != ShortcutOutcome.None) { _diagnostics?.Record(skip, binding: binding.Id); LogDesktopNative(binding, skip.ToString()); return; }
+        if (_keyboardHook != 0 && _boundaryHeld.Contains(binding.VirtualKey)) { LogDesktopNative(binding, "BoundaryHeld"); return; } // no auto-repeat may cross a mode boundary
         var policy = Volatile.Read(ref _policy);
-        if (!policy.Enabled(binding.Id)) return;
-        if (_gameMode && !GameModeRules.Retained(binding.Id)) return;
-        if (SoftwareRepeat && !_repeatGate.Accept(binding)) { _diagnostics?.Record(ShortcutOutcome.RepeatSuppressed, binding: binding.Id); return; }
+        if (!policy.Enabled(binding.Id)) { LogDesktopNative(binding, "Disabled"); return; }
+        if (_gameMode && !GameModeRules.Retained(binding.Id)) { LogDesktopNative(binding, "GameMode"); return; }
+        if (SoftwareRepeat && !_repeatGate.Accept(binding)) { _diagnostics?.Record(ShortcutOutcome.RepeatSuppressed, binding: binding.Id); LogDesktopNative(binding, "RepeatSuppressed"); return; }
         // Native WM_HOTKEY grants foreground permission. Never replace it with a posted private message.
         if (_inputTraceEnabled) TraceWinInput($"native-hotkey id={binding.Id}");
         if (binding.Id == HotkeyCatalog.PaletteId) { _palette?.Invoke(); return; }
@@ -643,7 +657,8 @@ public sealed class HotkeyHost : IDisposable
         if (binding.Id == HotkeyCatalog.ClipboardId) { _clipboard?.Invoke(); return; }
         if (HotkeyCatalog.IsAppCommand(binding.Id)) { SendAltMenuMask(); AppCommand?.Invoke(binding.Id); return; }
         SendAltMenuMask();
-        Enqueue(() => HandleBinding(binding, policy));
+        string? foreground = binding.IsDesktop ? ForegroundClass() : null;
+        Enqueue(() => HandleBinding(binding, policy, foreground));
     }
 
     internal bool IsPaused => _actions.IsPaused;
@@ -657,14 +672,15 @@ public sealed class HotkeyHost : IDisposable
     public void TogglePause() => Enqueue(() => { if (!_windowShortcuts) return; _actions.SetPaused(!_actions.IsPaused); _multiPress.Reset(); });
 
     internal void HandleBinding(HotkeyBinding binding) => HandleBinding(binding, Volatile.Read(ref _policy));
-    private void HandleBinding(HotkeyBinding binding, ShortcutPolicy policy)
+    private void HandleBinding(HotkeyBinding binding, ShortcutPolicy policy, string? foregroundClass = null)
     {
         _diagnosticBinding = binding.Id;
+        _diagnosticForeground = foregroundClass;
         var skip = ShortcutSkip.Host(_sessionBlocked, Volatile.Read(ref _gameMode), _windowShortcuts);
-        if (skip != ShortcutOutcome.None) { _diagnostics?.Record(skip, binding: binding.Id); return; }
+        if (skip != ShortcutOutcome.None) { _diagnostics?.Record(skip, binding: binding.Id); LogDesktopNative(binding, skip.ToString(), foregroundClass); return; }
         lock (_policyGate)
         {
-            if (!policy.CanExecute(Volatile.Read(ref _policy), binding.Id)) { _diagnostics?.Record(ShortcutOutcome.Disabled, binding: binding.Id); return; }
+            if (!policy.CanExecute(Volatile.Read(ref _policy), binding.Id)) { _diagnostics?.Record(ShortcutOutcome.Disabled, binding: binding.Id); LogDesktopNative(binding, "Disabled", foregroundClass); return; }
             if (HotkeyCatalog.TryGetFocusDirection(binding, out var direction))
             {
                 if (!_actions.IsPaused) _multiPress.Press(direction, policy);
@@ -807,9 +823,11 @@ public sealed class HotkeyHost : IDisposable
             {
                 var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
                 bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
+                bool freshDown = down && !_repeatGate.IsDown((int)info.VirtualKey);
                 _repeatGate.Observe(info.VirtualKey, down);
                 var observed = _keyboard.Observe((int)info.VirtualKey, down, info.ExtraInfo, info.ScanCode, (info.Flags & 1) != 0);
                 var expansionModifiers = _keyboard.Modifiers;
+                if (freshDown && !observed.OwnInput) LogDesktopChordFromHook(info.VirtualKey, expansionModifiers);
                 // Record shortcut chords only, never ordinary typing, scan codes or translated text.
                 if (down && !observed.OwnInput && !KeyChord.IsModifier(info.VirtualKey) && _diagnostics?.Enabled == true)
                 {
@@ -931,6 +949,7 @@ public sealed class HotkeyHost : IDisposable
     private void QueueWheel(WheelGesture gesture, bool up, ShortcutPolicy policy) => Enqueue(() =>
     {
         if (_sessionBlocked || Volatile.Read(ref _gameMode) || !policy.IsCurrent(Volatile.Read(ref _policy)) || !policy.AllowsWheel(gesture, Volatile.Read(ref _desktopBindingsAvailable))) return;
+        _diagnosticBinding = null;
         switch (gesture)
         {
             case WheelGesture.Resize:
@@ -979,6 +998,71 @@ public sealed class HotkeyHost : IDisposable
                 Flags = (keys[i].KeyUp ? KEYEVENTF_KEYUP : 0) | (keys[i].Extended ? KEYEVENTF_EXTENDEDKEY : 0),
             } } };
         return HotkeyNativeMethods.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+    }
+
+    private static bool IsDesktopBindingId(string? id) =>
+        id is not null && (id.StartsWith("desktop-switch-", StringComparison.Ordinal) || id.StartsWith("desktop-move-", StringComparison.Ordinal));
+
+    private static string ForegroundClass()
+    {
+        nint foreground = QuickLookNative.GetForegroundWindow();
+        return foreground == 0 ? "none" : QuickLookNative.ClassName(foreground);
+    }
+
+    private static string DesktopLogToken(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "none";
+        return value.Length <= 96 && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':') ? value : "redacted";
+    }
+
+    // Always-on, fixed-schema line per Alt+digit press observed by the hook (queued off the hook thread).
+    private void LogDesktopChordFromHook(uint virtualKey, ShortcutModifiers modifiers)
+    {
+        if (!modifiers.Alt) return;
+        uint mods = (modifiers.Win ? 8u : 0) | (modifiers.Alt ? 1u : 0) | (modifiers.Control ? 2u : 0) | (modifiers.Shift ? 4u : 0);
+        HotkeyBinding? binding = null;
+        foreach (var candidate in _bindings)
+            if (candidate.IsDesktop && candidate.VirtualKey == virtualKey && candidate.Modifiers == mods) { binding = candidate; break; }
+        if (binding is null) return;
+        _hookSeenDesktopId = binding.Id;
+        _hookSeenDesktopTick = Environment.TickCount64;
+        LogDesktopHotkey("hook", binding.Id, "hook-seen");
+    }
+
+    private void LogDesktopNative(HotkeyBinding binding, string outcome, string? foregroundClass = null)
+    {
+        if (binding.IsDesktop) LogDesktopHotkey("native", binding.Id, outcome, foregroundClass);
+    }
+
+    private void LogDesktopHotkey(string path, string bindingId, string outcome, string? foregroundClass = null)
+    {
+        string? file = _desktopHotkeyLog;
+        if (string.IsNullOrWhiteSpace(file) || !Path.IsPathFullyQualified(file)) return;
+        try
+        {
+            var status = Volatile.Read(ref _bindingStatus);
+            bool enabled = Volatile.Read(ref _policy).Enabled(bindingId);
+            bool hookSeen = path == "hook" || (_hookSeenDesktopId == bindingId && Environment.TickCount64 - _hookSeenDesktopTick <= 1000);
+            string line = $"{DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture)} event=desktop-hotkey path={path} binding={DesktopLogToken(bindingId)} enabled={(enabled ? "yes" : "no")} registered={(status.Registered.Contains(bindingId) ? "yes" : "no")} conflict={(status.Conflicts.Contains(bindingId) ? "yes" : "no")} hook={(_keyboardHook != 0 ? "yes" : "no")} hookSeen={(hookSeen ? "yes" : "no")} foreground={DesktopLogToken(foregroundClass ?? ForegroundClass())} desktopsReady={(Volatile.Read(ref _desktopBindingsAvailable) ? "yes" : "no")} desktopsNow={(_desktops?.IsAvailable == true ? "yes" : "no")} sessionBlocked={(_sessionBlocked ? "yes" : "no")} gameMode={(_gameMode ? "yes" : "no")} outcome={DesktopLogToken(outcome)}{Environment.NewLine}";
+            ThreadPool.QueueUserWorkItem(_ => AppendDesktopHotkeyLog(file, line));
+        }
+        catch (Exception) { /* diagnostics must never affect input */ }
+    }
+
+    private static void AppendDesktopHotkeyLog(string file, string line)
+    {
+        try
+        {
+            lock (DesktopHotkeyLogGate)
+            {
+                string? directory = Path.GetDirectoryName(file);
+                if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+                if (File.Exists(file) && new FileInfo(file).Length > 1_048_576)
+                    File.Move(file, file + ".1", overwrite: true);
+                File.AppendAllText(file, line, new UTF8Encoding(false));
+            }
+        }
+        catch (Exception) { /* diagnostics must never affect input */ }
     }
 
     /// <summary>Release-enabled opt-in trace (FLOWDESK_HOTKEY_DIAGNOSTICS_LOG). Callers gate on

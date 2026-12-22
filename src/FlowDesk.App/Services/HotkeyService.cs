@@ -316,7 +316,7 @@ public sealed class HotkeyService(string dataDirectory, VirtualDesktopService? s
         host = new HotkeyHost(new Win32WindowOps(() => Volatile.Read(ref MainWindowDialogOpen) ? 0 : Interlocked.Read(ref MainWindowHandle)), _desktops, Notify,
             () => _terminal.Open(TerminalProgram?.Invoke(), Notify),
             () => RequestReload(host!), _shortcutsRequested, _quickLook, _hotCorners, EffectiveDisabled(), _palette, _clipboard, _overrides,
-            () => ToggleGameModeRequested?.Invoke(), GameMode, diagnostics);
+            () => ToggleGameModeRequested?.Invoke(), GameMode, diagnostics, diagnostics.Folder);
         host.SetPaletteWindowsKey(_paletteWindowsKey);
         host.AppCommand = id => AppCommand?.Invoke(id);
         host.TopmostChanged = onTop => Notify?.Invoke(onTop ? "Kept on top" : "No longer kept on top");

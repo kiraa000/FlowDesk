@@ -4,6 +4,16 @@ Notable changes to FlowDesk, written for users. This file follows [Keep a Change
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-21
+
+### Added
+- **Agent instructions:** put a short Markdown file (about 1,000 characters) at `%LOCALAPPDATA%\FlowDesk\agent.md`. FlowDesk puts it first in the system prompt of AI answers and chats with any provider, read once per chat, so the provider's prompt cache keeps working. Edit the file and the next new chat uses it; no restart needed.
+- **Desktop shortcut log:** the desktop number shortcuts and their result go to a small local log, `%LOCALAPPDATA%\FlowDesk\logs\desktop-hotkeys.log`, to explain a shortcut that sometimes does nothing. It stays on your PC.
+
+### Fixed
+- The AI settings undo reminder no longer appears in the status bar on every start. **Undo AI settings changes** in the palette still restores the previous Windows settings, including after a restart.
+- FlowDesk no longer updates its tray icon and tray menu every second when nothing changed. This stops a small, slow memory leak while it runs in the background.
+
 ## [2.0.2] - 2026-12-14
 
 ### Fixed

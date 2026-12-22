@@ -169,9 +169,6 @@ public sealed class AppServices : ObservableObject, IDisposable
         // A previous run may have crashed while windows were pinned and could not unpin them on exit.
         await Task.Run(() => Roaming.ReleasePreviousRunWindows());
         await Task.Run(() => MachineNotesService.Refresh(Store.Folder, Windows));
-        if (File.Exists(Path.Combine(Store.Folder, "ai-settings-undo.json")))
-            RecoveryMessage = (RecoveryMessage is null ? "" : RecoveryMessage + "\n") +
-                "Previous AI settings changes can be undone. Search ‘Undo AI settings changes’ in the palette.";
     }
     /// <summary>Adds a finished session to the in-memory history and writes a snapshot off the UI thread.</summary>
     internal void RecordFocusSession(FocusSessionSummary session)

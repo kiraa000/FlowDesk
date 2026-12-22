@@ -168,8 +168,10 @@ internal sealed partial class CommandPaletteService : IDisposable
         var configuration = Volatile.Read(ref ai);
         // Only ordinary answers may use the provider's web search; it can take longer than a plain reply.
         return window.ShowAnswerAsync(new PaletteAiProvider(configuration.Options, aiCredentials,
-            machineContext: MachineContext, webSearch: true), question);
+            machineContext: MachineContext, webSearch: true, agentInstructions: AgentInstructions()), question);
     }
+    /// <summary>A new chat reads the agent file once; its follow-ups reuse that copy.</summary>
+    private AiAgentInstructionSnapshot AgentInstructions() => AiAgentInstructionSnapshot.ForFile(services.Store.Folder);
     private void RefreshAiSettings()
     {
         var options = services.Settings.Ai ?? new(); bool saved;

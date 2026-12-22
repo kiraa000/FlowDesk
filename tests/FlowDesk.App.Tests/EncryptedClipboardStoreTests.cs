@@ -199,7 +199,7 @@ public sealed class EncryptedClipboardStoreSourceContractTests
         Assert.Contains("expansionModifiers.Control || expansionModifiers.Alt || expansionModifiers.Win || Volatile.Read(ref _stopping) != 0);", host);
         Assert.Contains("internal void SetTextExpansion(FlowDesk.Core.Palette.TextExpansionBuffer? buffer) => Volatile.Write(ref _textExpansion, buffer);", host);
         Assert.Contains("GameModeRules.PassHooks(_gameMode, _paletteWindowsKey)", host);
-        Assert.Contains("if (_gameMode && !GameModeRules.Retained(binding.Id)) return;", host);
+        Assert.Contains("if (_gameMode && !GameModeRules.Retained(binding.Id))", host);
         Assert.Contains("if (reason is 2 or 4 or 6 or 7) { _sessionBlocked = true;", host);
         Assert.Contains("_sessionBlocked = false;", host);
 

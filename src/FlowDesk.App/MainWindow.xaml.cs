@@ -133,7 +133,7 @@ public sealed partial class MainWindow : Window
         {
             if (allowClose || endingSession) return;
             TrayGameMode.IsChecked = enabled;
-            TrayIcon.ToolTipText = enabled ? "FlowDesk — game mode (shortcuts off)" : "FlowDesk";
+            SetTrayToolTip(enabled ? "FlowDesk — game mode (shortcuts off)" : "FlowDesk");
             App.ViewModels.Hotkeys.RefreshStatus();
             try { gameFlyout ??= new(); await gameFlyout.ShowStateAsync(enabled, services.Settings.Theme); }
             catch (Exception ex) { services.LogContextFailure(ex); }
@@ -574,20 +574,33 @@ public sealed partial class MainWindow : Window
             await App.ViewModels.Focus.RefreshAsync();
             if (App.ViewModels.IsHotkeysPageOpen) App.ViewModels.Hotkeys.RefreshStatusIfChanged();
             var vm = App.ViewModels.Focus;
-            TrayIcon.ToolTipText = services.Hotkeys.GameMode ? "FlowDesk — game mode (shortcuts off)" : vm.IsRunning ? $"FlowDesk · {vm.RemainingText} remaining" : "FlowDesk";
+            SetTrayToolTip(services.Hotkeys.GameMode ? "FlowDesk — game mode (shortcuts off)" : vm.IsRunning ? $"FlowDesk · {vm.RemainingText} remaining" : "FlowDesk");
             UpdateTrayFocus();
         }
         catch (Exception ex) { services.LogContextFailure(ex); }
         finally { sampling = false; }
     }
+    private string? trayToolTip;
+    private (string Pause, string Start, bool StartEnabled, bool PauseEnabled, bool CanPause, bool Running)? trayFocus;
+    /// <summary>The focus timer calls this every second. Each WinRT write of an unchanged value adds an entry to a
+    /// ComWrappers holder list that the runtime never trims, so only a changed text may reach the tray icon.</summary>
+    private void SetTrayToolTip(string text)
+    {
+        if (text == trayToolTip) return;
+        TrayIcon.ToolTipText = text;
+        trayToolTip = text;
+    }
     private void UpdateTrayFocus()
     {
         if (!DispatcherQueue.HasThreadAccess) { DispatcherQueue.TryEnqueue(UpdateTrayFocus); return; }
         var vm = App.ViewModels.Focus;
-        TrayPause.Text = vm.PauseLabel == "Resume" ? "Resume focus" : "Pause focus";
-        TrayStart.Text = UxDecisions.TrayFocusStartText(vm.CanStart, vm.Duration, vm.StrictnessIndex);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TrayStart, TrayStart.Text);
         bool ready = !initializing && !closing && !endingSession && !exitRequested && !App.ViewModels.IsBusy;
+        var next = (vm.PauseLabel, UxDecisions.TrayFocusStartText(vm.CanStart, vm.Duration, vm.StrictnessIndex),
+            ready && vm.CanStart, ready && vm.CanPause, vm.CanPause, vm.IsRunning);
+        if (trayFocus == next) return;
+        TrayPause.Text = vm.PauseLabel == "Resume" ? "Resume focus" : "Pause focus";
+        TrayStart.Text = next.Item2;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(TrayStart, TrayStart.Text);
         TrayStart.IsEnabled = ready && vm.CanStart;
         TrayPause.IsEnabled = ready && vm.CanPause;
         // Native PopulateMenu ignores Visibility. Remove hidden entries from Items so Strict/idle
@@ -597,6 +610,7 @@ public sealed partial class MainWindow : Window
         int index = TrayMenu.Items.IndexOf(TrayWorkspaces) + 1;
         if (vm.CanPause) TrayMenu.Items.Insert(index++, TrayPause);
         if (!vm.IsRunning) TrayMenu.Items.Insert(index, TrayStart);
+        trayFocus = next;
     }
     private async Task ExitFromTrayAsync()
     {
