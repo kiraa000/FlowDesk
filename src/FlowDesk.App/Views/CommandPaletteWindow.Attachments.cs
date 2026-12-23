@@ -102,7 +102,7 @@ internal sealed partial class CommandPaletteWindow
     private bool HandleAttachmentKey(KeyRoutedEventArgs e, bool ctrl)
     {
         if (Mode != PaletteMode.Ai && (!answer.Visible || localContentPreview) || contentPreview is not null || panel is not null) return false;
-        if (ctrl && e.Key == VirtualKey.O) { e.Handled = true; if (!e.KeyStatus.WasKeyDown) AttachFile_Click(this, new()); return true; }
+        if (ctrl && e.Key == VirtualKey.O) { e.Handled = true; if (!e.KeyStatus.WasKeyDown) AfterKey(() => { AttachFile_Click(this, new()); return Task.CompletedTask; }); return true; }
         return false;
     }
     private async void AiInput_Paste(object sender, TextControlPasteEventArgs e)

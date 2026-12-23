@@ -230,7 +230,7 @@ internal sealed partial class CommandPaletteWindow
         if (e.Key == VirtualKey.Enter && plainEnter && FocusManager.GetFocusedElement(Root.XamlRoot) is not Button)
         {
             e.Handled = true;
-            if (!e.KeyStatus.WasKeyDown) _ = RunContentPreviewAsync();
+            if (!e.KeyStatus.WasKeyDown) AfterKey(RunContentPreviewAsync);
             return true;
         }
         return true;

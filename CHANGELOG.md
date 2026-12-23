@@ -2,6 +2,11 @@
 
 Notable changes to FlowDesk, written for users. This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.2.1] - 2026-12-23
+
+### Fixed
+- A rare crash in the command palette when another key was pressed while **Enter** was still starting a program.
+
 ## [2.2.0] - 2026-12-22
 
 ### Added

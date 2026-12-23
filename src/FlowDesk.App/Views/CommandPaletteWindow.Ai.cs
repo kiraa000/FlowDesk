@@ -90,9 +90,12 @@ internal sealed partial class CommandPaletteWindow
             e.Handled = true;
             if (!e.KeyStatus.WasKeyDown && !answer.Streaming && !ctrl && (GetKeyState(0x10) & 0x8000) == 0 && (GetKeyState(0x12) & 0x8000) == 0)
             {
-                if (localContentPreview && answer.Answer.Length > 0) _ = CopyAnswerAsync();
+                if (localContentPreview && answer.Answer.Length > 0) AfterKey(CopyAnswerAsync);
                 else if (string.IsNullOrWhiteSpace(SearchBox.Text) && ReplaceSelectionAnswer is { } replace && answer.Answer.Length > 0 && answer.Status.Length == 0)
-                    _ = replace(answer.Answer);
+                {
+                    string text = answer.Answer;
+                    AfterKey(() => replace(text));
+                }
                 else if (threadProvider is { } provider && !string.IsNullOrWhiteSpace(SearchBox.Text))
                     _ = ShowAnswerAsync(provider, SearchBox.Text.Trim());
             }

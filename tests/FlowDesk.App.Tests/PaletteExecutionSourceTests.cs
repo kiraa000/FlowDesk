@@ -36,9 +36,26 @@ public sealed class PaletteExecutionSourceTests
         Assert.Contains("if (Mode == PaletteMode.Commands) target = SystemCommands.GuardEmptyQuery(target, SearchBox.Text);", source);
         Assert.Contains("executor.InvokeAsync(target, index, input", source);
         Assert.DoesNotContain("await action.Run()", source);
-        Assert.Contains("if (panel is { } p) _ = RunAsync(p.Target, Results.SelectedIndex, input)", source);
+        Assert.Contains("if (panel is { } p) AfterKey(() => RunAsync(p.Target, index, input))", source);
         Assert.Contains("if (panel is { } p) _ = RunAsync(p.Target, Results.Items.IndexOf(row), PaletteInvocation.Pointer)", source);
         Assert.Contains("() => Task.CompletedTask, NamedActions: []", source);
         Assert.Contains("if (executor.IsPending) { refreshAfterConfirmation = true; return; }", source);
+    }
+    // Work started inside PreviewKeyDown can let a second key message in, which frees XAML's shared event route.
+    [Fact]
+    public void KeyHandlersNeverStartWorkInsideTheKeyEvent()
+    {
+        string views = Path.Combine(AppContext.BaseDirectory, "AppSources", "Views");
+        string window = File.ReadAllText(Path.Combine(views, "CommandPaletteWindow.xaml.cs"));
+        int start = window.IndexOf("private void Root_KeyDown(", StringComparison.Ordinal);
+        string handler = window[start..window.IndexOf("private void Results_ItemClick(", start, StringComparison.Ordinal)];
+        Assert.DoesNotContain("_ = RunAsync(", handler);
+        Assert.Equal(3, handler.Split("AfterKey(() => RunAsync(").Length - 1);
+        Assert.Contains("DispatcherQueuePriority.High, () => _ = work()", window);
+        Assert.Contains("AfterKey(RunContentPreviewAsync)", File.ReadAllText(Path.Combine(views, "CommandPaletteWindow.ContentAi.cs")));
+        string ai = File.ReadAllText(Path.Combine(views, "CommandPaletteWindow.Ai.cs"));
+        Assert.Contains("AfterKey(CopyAnswerAsync)", ai);
+        Assert.Contains("AfterKey(() => replace(text))", ai);
+        Assert.Contains("AfterKey(() => { AttachFile_Click(", File.ReadAllText(Path.Combine(views, "CommandPaletteWindow.Attachments.cs")));
     }
 }

@@ -402,6 +402,13 @@ internal sealed partial class CommandPaletteWindow : Window
         EnsureBorderlessFrame();
         TraceSurface("resized");
     }
+    /// <summary>
+    /// Runs work a key asked for once that key event is finished. XAML keeps the PreviewKeyDown route in one
+    /// shared list. Starting a program can let the next key message in; handled inside this event, it frees the
+    /// list and XAML crashes (0xc0000005 in CEventManager::Raise).
+    /// </summary>
+    private void AfterKey(Func<Task> work) =>
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => _ = work());
     private void Root_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Handled || !IsOpen) return;
@@ -432,7 +439,7 @@ internal sealed partial class CommandPaletteWindow : Window
             if (!PaletteFilePreviewRules.ShouldPreview(ctrl, e.KeyStatus.WasKeyDown, previewItem.Kind, previewItem.Icon,
                 File.Exists, Directory.Exists)) return;
             int previewIndex = previewItem.Actions.ToList().FindIndex(a => a.Title == "Quick Look");
-            if (previewIndex >= 0) _ = RunAsync(previewRow, previewIndex, PaletteInvocation.ModifiedEnter);
+            if (previewIndex >= 0) AfterKey(() => RunAsync(previewRow, previewIndex, PaletteInvocation.ModifiedEnter));
             return;
         }
         if (e.Key == VirtualKey.Escape && ClosePreview?.Invoke() == true) { e.Handled = true; return; }
@@ -453,8 +460,9 @@ internal sealed partial class CommandPaletteWindow : Window
             if (e.KeyStatus.WasKeyDown) return;
             bool plainEnter = !ctrl && (GetKeyState(0x10) & 0x8000) == 0 && (GetKeyState(0x12) & 0x8000) == 0;
             var input = plainEnter ? PaletteInvocation.Enter : PaletteInvocation.ModifiedEnter;
-            if (panel is { } p) _ = RunAsync(p.Target, Results.SelectedIndex, input);
-            else if (Results.SelectedItem is PaletteResultRow row) _ = RunAsync(row, ctrl ? 1 : 0, input);
+            int index = Results.SelectedIndex;
+            if (panel is { } p) AfterKey(() => RunAsync(p.Target, index, input));
+            else if (Results.SelectedItem is PaletteResultRow row) AfterKey(() => RunAsync(row, ctrl ? 1 : 0, input));
         }
         else if (panel is not null && e.Key != VirtualKey.Tab) e.Handled = true;
     }
