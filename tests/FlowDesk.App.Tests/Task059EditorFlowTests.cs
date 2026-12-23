@@ -26,6 +26,16 @@ public sealed class Task059EditorFlowTests
     }
 
     [Fact]
+    public void New_workspace_gets_its_normal_look_back_when_it_is_enabled_again()
+    {
+        Assert.Contains("IsEnabledChanged=\"NewWorkspace_IsEnabledChanged\"", Source("Views", "WorkspacesPage.xaml"));
+        var code = Source("Views", "WorkspacesPage.xaml.cs");
+        Assert.Contains("VisualStateManager.GoToState(NewWorkspace, \"Normal\", false);", code);
+        Assert.Contains("NewWorkspace.ClearValue(Control.BackgroundProperty);", code);
+        Assert.Contains("else NewWorkspace.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);", code);
+    }
+
+    [Fact]
     public void Empty_state_offers_the_editor_first_and_capture_second()
     {
         var page = XDocument.Parse(Source("Views", "WorkspacesPage.xaml"));

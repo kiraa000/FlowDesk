@@ -75,7 +75,7 @@ public partial class SettingsViewModel
 
     partial void OnSnippetsErrorChanged(string value) => OnPropertyChanged(nameof(HasSnippetsError));
     partial void OnTextExpansionEnabledChanged(bool value) => SaveContentSettings();
-    partial void OnClipboardPersistenceEnabledChanged(bool value) => SaveContentSettings();
+    partial void OnClipboardPersistenceEnabledChanged(bool value) { SaveContentSettings(); RefreshClipboardStatus(); }
 
     private void SaveContentSettings()
     {

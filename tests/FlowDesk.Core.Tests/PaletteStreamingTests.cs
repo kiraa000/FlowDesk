@@ -72,6 +72,25 @@ public sealed class PaletteStreamingTests
         Assert.Equal(0, PaletteResultMerge.Selection(merged, "gone")); Assert.Equal(-1, PaletteResultMerge.Selection([], "gone"));
         Assert.Equal(12, PaletteResultMerge.Merge(files, PaletteMode.Files).Count);
     }
+    [Fact] public void AFallbackSelectedOnlyByDefaultGivesWayToALaterResult()
+    {
+        var web = new CommandMatch(new("web:fallback", "Search the web", "", CommandKind.Web, "", () => Task.CompletedTask), WebSearch.FallbackScore, []);
+        var merged = PaletteResultMerge.Merge([web, Match("file", CommandKind.File)], PaletteMode.Commands);
+        Assert.Equal("web:fallback", merged[1].Item.Id);
+        Assert.Equal(0, PaletteResultMerge.Selection(merged, "web:fallback", keepFallback: false));
+        Assert.Equal(1, PaletteResultMerge.Selection(merged, "web:fallback", keepFallback: true));
+        var better = PaletteResultMerge.Merge([Match("app"), Match("file", CommandKind.File)], PaletteMode.Commands);
+        Assert.Equal(1, PaletteResultMerge.Selection(better, "file", keepFallback: false));
+    }
+    [Theory]
+    [InlineData("sound settings", "settings:sound"), InlineData("settings display", "settings:display"), InlineData("Bluetooth Settings", "settings:bluetooth")]
+    [InlineData("advanced network settings", "settings:network-advanced")]
+    public void TheWordSettingsStillFindsTheSettingsPage(string query, string expected)
+    {
+        var matches = new SettingsCommandSource(_ => Task.CompletedTask).Query(query).OrderByDescending(m => m.Score).ToArray();
+        Assert.Equal(expected, matches[0].Item.Id);
+        Assert.Equal(matches.Length, matches.DistinctBy(m => m.Item.Id).Count());
+    }
     [Fact] public async Task FileSourceDoesNotRunInOtherModes()
     {
         var slow = new SlowSource(_ => throw new Exception());

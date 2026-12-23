@@ -96,6 +96,17 @@ public sealed class DirectionalFocusTests
         new(handle, rect, z, visible, cloaked, minimized, title, cls, tool);
 
     [Fact]
+    public void AWindowInLineBeatsATallWindowOnTheMonitorBeside()
+    {
+        var active = new PixelRect(1758, 760, 684, 492);
+        var beside = Window(2, new(-676, 25, 653, 901)); // left monitor: no shared column, but no vertical gap either
+        var above = Window(3, new(1758, 80, 684, 492), z: 1);
+        Assert.Equal(3, DirectionalFocus.Pick(active, [beside, above], WindowDirection.Up, 1));
+        Assert.Equal(2, DirectionalFocus.Pick(active, [beside, above], WindowDirection.Up, 2));
+        Assert.Equal(2, DirectionalFocus.Pick(active, [beside], WindowDirection.Up, 1)); // still reachable on its own
+    }
+
+    [Fact]
     public void UsableAppliesEveryExclusion()
     {
         var active = Window(1, new(500, 500, 100, 100));
@@ -149,7 +160,7 @@ public sealed class DirectionalFocusTests
         {
             Window(10, new PixelRect(110, 0, 100, 100)),   // gap 10, centre 160
             Window(11, new PixelRect(400, 0, 50, 100)),    // gap 300
-            Window(12, new PixelRect(300, 200, 600, 100)), // gap 200, far centre
+            Window(12, new PixelRect(300, 0, 600, 100)),   // gap 200, far centre
         };
 
         Assert.Equal(new long[] { 10, 12, 11 },

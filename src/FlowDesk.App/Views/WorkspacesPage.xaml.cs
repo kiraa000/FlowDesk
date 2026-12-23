@@ -185,6 +185,19 @@ public sealed partial class WorkspacesPage : Page
     }
     [DllImport("user32.dll")] private static extern nint GetForegroundWindow();
 
+    // SplitButton keeps its disabled look when the page was created while FlowDesk was busy and is enabled
+    // afterwards (a workspace opened from the tray with another page showing), so apply the state again.
+    private void NewWorkspace_IsEnabledChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (NewWorkspace.IsEnabled)
+        {
+            NewWorkspace.ClearValue(Control.BackgroundProperty);
+            VisualStateManager.GoToState(NewWorkspace, "Normal", false);
+        }
+        // The template paints the see-through disabled colour over Background, so a disabled button still looked like an accent button.
+        else NewWorkspace.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+    }
+
     private void NewWorkspace_Click(SplitButton sender, SplitButtonClickEventArgs e)
     {
         if (DataContext is FlowDesk.App.ViewModels.WorkspacesViewModel vm &&

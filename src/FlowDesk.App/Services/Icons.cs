@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using FlowDesk.Core.Icons;
@@ -104,7 +103,7 @@ public static class Icons
 
     private sealed class ShellWorker
     {
-        private readonly BlockingCollection<(AppIconRequest Request, TaskCompletionSource<byte[]?> Completion)> queue = new(512);
+        private readonly StaWorkQueue<(AppIconRequest Request, TaskCompletionSource<byte[]?> Completion)> queue = new(512);
         public ShellWorker()
         {
             var thread = new Thread(Run) { IsBackground = true, Name = "FlowDesk app icons" };
@@ -128,9 +127,8 @@ public static class Icons
                 var resolver = new AppIconResolver(new ShellIconCatalog());
                 var cache = new AppIconCache(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                     "FlowDesk", "cache", "app-icons"), validate: ShellIconRenderer.IsValid);
-                while (!queue.IsCompleted)
+                while (queue.WaitTake(out var work))
                 {
-                    if (!queue.TryTake(out var work, 20)) { Pump(); continue; }
                     var (request, completion) = work;
                     byte[]? result = null;
                     try
@@ -143,7 +141,6 @@ public static class Icons
                     }
                     catch (Exception) { /* Fail this row, not the shared Shell worker. */ }
                     completion.TrySetResult(result);
-                    Pump();
                 }
             }
             catch (Exception) { /* Initialization failure must complete pending callers, not strand them. */ }
@@ -154,16 +151,6 @@ public static class Icons
                 if (initialized >= 0) OleUninitialize();
             }
         }
-        private static void Pump()
-        {
-            while (PeekMessageW(out var message, 0, 0, 0, 1))
-            { TranslateMessage(ref message); DispatchMessageW(ref message); }
-        }
-        [StructLayout(LayoutKind.Sequential)] private struct Message
-        { public nint Window; public uint Id; public nuint WParam; public nint LParam; public uint Time; public int X, Y; public uint Private; }
-        [DllImport("user32.dll")] private static extern bool PeekMessageW(out Message message, nint window, uint min, uint max, uint remove);
-        [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
-        [DllImport("user32.dll")] private static extern nint DispatchMessageW(ref Message message);
         [DllImport("ole32.dll")] private static extern int OleInitialize(nint reserved);
         [DllImport("ole32.dll")] private static extern void OleUninitialize();
     }

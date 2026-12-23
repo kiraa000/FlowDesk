@@ -90,6 +90,13 @@ public sealed class PalettePersonalizationMarkupTests
     }
 
     [Fact]
+    public void TypingInHelpStartsANewSearch()
+    {
+        string code = AppSource("Views", "CommandPaletteWindow.xaml.cs");
+        Assert.Contains("Mode == PaletteMode.Help && text.Length > 0) { SetMode(PaletteMode.Commands, text);", code);
+    }
+
+    [Fact]
     public void EveryStreamingBatchPromotesBeforeRowsAndPreservesSelection()
     {
         string code = AppSource("Views", "CommandPaletteWindow.xaml.cs");
@@ -98,7 +105,7 @@ public sealed class PalettePersonalizationMarkupTests
         int rows = code.IndexOf("var rows = decorated.Select(m => new PaletteResultRow(m)).ToArray();", loop, StringComparison.Ordinal);
 
         Assert.True(loop >= 0 && promote > loop && rows > promote);
-        Assert.Contains("Results.SelectedIndex = PaletteResultMerge.Selection(decorated, selectedId);", code);
+        Assert.Contains("Results.SelectedIndex = PaletteResultMerge.Selection(decorated, selectedId, keepFallback: preserveSelection || selectionMoved || queryMode != PaletteMode.Commands);", code);
     }
 
     [Fact]

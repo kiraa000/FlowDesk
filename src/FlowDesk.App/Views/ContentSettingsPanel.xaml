@@ -4,7 +4,6 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:settings="using:CommunityToolkit.WinUI.Controls">
     <StackPanel Spacing="4">
-        <TextBlock Text="Snippets and text" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
         <settings:SettingsExpander Header="Snippets"
             Description="Saved text you can paste from the palette by name or keyword.">
             <settings:SettingsExpander.Items>
@@ -72,11 +71,6 @@
                     Description="Type a keyword followed by Space to expand it. Currently supports the US English keyboard layout and accessible text fields only. Unavailable in password fields and elevated apps; pauses in game mode.">
                     <ToggleSwitch IsOn="{Binding TextExpansionEnabled, Mode=TwoWay}"
                                   AutomationProperties.Name="Text expansion" />
-                </settings:SettingsCard>
-                <settings:SettingsCard Header="Keep clipboard history across restarts"
-                    Description="Save clipboard history encrypted for this Windows account. Off keeps history in memory only (50 items).">
-                    <ToggleSwitch IsOn="{Binding ClipboardPersistenceEnabled, Mode=TwoWay}"
-                                  AutomationProperties.Name="Keep clipboard history across restarts" />
                 </settings:SettingsCard>
             </settings:SettingsExpander.Items>
         </settings:SettingsExpander>

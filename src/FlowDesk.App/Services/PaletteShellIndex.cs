@@ -21,6 +21,10 @@ internal sealed class PaletteShellIndex : IDisposable
     private readonly BlockingCollection<Action> queue = new(2);
     private readonly List<FileSystemWatcher> watchers = [];
     private readonly Timer timer;
+    private readonly CoalescedRefresh apps, recent;
+    /// <summary>Catches what no Start-menu change announces, such as some Store app installs.</summary>
+    private static readonly TimeSpan FullRefreshInterval = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan SettleDelay = TimeSpan.FromSeconds(1);
     private static readonly CrashLog log = new();
     private static readonly SingleFlightCache<IReadOnlyList<AppChoice>> installedApps = new(ReadInstalledApps);
     internal static Task<IReadOnlyList<AppChoice>> InstalledAppsAsync() => installedApps.Get();
@@ -58,27 +62,36 @@ internal sealed class PaletteShellIndex : IDisposable
         _ = InstalledAppsAsync();
         var thread = new Thread(Run) { IsBackground = true, Name = "FlowDesk palette Shell index" };
         thread.SetApartmentState(ApartmentState.STA); thread.Start();
-        timer = new Timer(_ => Refresh(), null, TimeSpan.Zero, TimeSpan.FromMinutes(5));
-        foreach (string folder in new[] { Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), Environment.GetFolderPath(Environment.SpecialFolder.Recent) })
-        {
-            try
-            {
-                if (!Directory.Exists(folder)) continue;
-                var watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName };
-                watcher.Changed += (_, _) => Refresh(); watcher.Created += (_, _) => Refresh();
-                watcher.Deleted += (_, _) => Refresh(); watcher.Renamed += (_, _) => Refresh();
-                watcher.EnableRaisingEvents = true; watchers.Add(watcher);
-            }
-            catch (Exception ex) { Log(ex); }
-        }
+        apps = new(RefreshAppsAsync, () => Task.Delay(SettleDelay));
+        recent = new(() => RefreshSafeAsync(Recent, ReadRecent), () => Task.Delay(SettleDelay));
+        timer = new Timer(_ => { Refresh(apps); Refresh(recent); }, null, TimeSpan.Zero, FullRefreshInterval);
+        // Opening a document only changes Recent, so it must not rescan every installed app.
+        Watch(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), apps);
+        Watch(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), apps);
+        Watch(Environment.GetFolderPath(Environment.SpecialFolder.Recent), recent);
     }
-    private void Refresh()
+    private void Watch(string folder, CoalescedRefresh refresh)
     {
-        if (Volatile.Read(ref disposed) != 0) return;
+        try
+        {
+            if (!Directory.Exists(folder)) return;
+            var watcher = new FileSystemWatcher(folder) { IncludeSubdirectories = true, NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.DirectoryName };
+            watcher.Changed += (_, _) => Refresh(refresh); watcher.Created += (_, _) => Refresh(refresh);
+            watcher.Deleted += (_, _) => Refresh(refresh); watcher.Renamed += (_, _) => Refresh(refresh);
+            watcher.Error += (_, _) => Refresh(refresh); // events were lost: read once more
+            watcher.EnableRaisingEvents = true; watchers.Add(watcher);
+        }
+        catch (Exception ex) { Log(ex); }
+    }
+    private void Refresh(CoalescedRefresh refresh)
+    {
+        if (Volatile.Read(ref disposed) == 0) refresh.Request();
+    }
+    private Task RefreshAppsAsync()
+    {
         // A new or removed Start-menu shortcut also changes the installed-app list the picker builds.
         installedApps.Invalidate();
-        _ = RefreshSafeAsync(Apps, ReadApps);
-        _ = RefreshSafeAsync(Recent, ReadRecent);
+        return RefreshSafeAsync(Apps, ReadApps);
     }
     private async Task RefreshSafeAsync(CommandIndex index, Func<IReadOnlyList<CommandItem>> read)
     {
@@ -155,21 +168,9 @@ internal sealed class PaletteShellIndex : IDisposable
     private IReadOnlyList<CommandItem> ReadRecent()
     {
         string folder = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
-        object? shell = null;
-        try
-        {
-            shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell")!);
-            string? Resolve(string path)
-            {
-                object? link = null;
-                try { link = ((dynamic)shell!).CreateShortcut(path); return ((dynamic)link).TargetPath as string; }
-                finally { Release(link); }
-            }
-            return RecentFileCommandSource.Resolve(Directory.EnumerateFiles(folder, "*.lnk").Take(512), Resolve,
-                p => File.Exists(p) || Directory.Exists(p), target => LaunchAsync(target, Notify), OpenLocationAsync, Log, p => CopyPath?.Invoke(p) ?? Task.CompletedTask)
-                .Select(i => FileItem?.Invoke(new(i.Synonyms, Directory.Exists(i.Synonyms))) ?? i).ToArray();
-        }
-        finally { Release(shell); }
+        return RecentFileCommandSource.Resolve(Directory.EnumerateFiles(folder, "*.lnk").Take(512), ShellLinkTarget.Read,
+            p => File.Exists(p) || Directory.Exists(p), target => LaunchAsync(target, Notify), OpenLocationAsync, Log, p => CopyPath?.Invoke(p) ?? Task.CompletedTask)
+            .Select(i => FileItem?.Invoke(new(i.Synonyms, Directory.Exists(i.Synonyms))) ?? i).ToArray();
     }
     public static Task LaunchAsync(string target, Action<string>? notify = null)
     {

@@ -54,6 +54,8 @@ public sealed partial class WorkspaceEditor : UserControl
             var live = await Task.Run(() => (Monitors: details.Owner.Services.Windows.GetMonitors(), Desktops: details.Owner.Services.Desktops.GetCount()));
             if (version != initialization) return;
             monitors = live.Monitors; liveDesktopCount = Math.Max(1, live.Desktops ?? 1);
+            // A workspace saved on desktop 3 must not open on an empty desktop 1 that looks unsaved.
+            desktop = WorkspacePlanEditor.FirstUsedDesktop(workspace.Model);
             Render();
         }
         catch (Exception ex) { new CrashLog().TryWrite(CrashSource.Activation, ex); ShowStatus("Monitors could not be read. Reopen this workspace to try again."); }

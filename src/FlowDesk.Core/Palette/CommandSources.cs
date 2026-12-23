@@ -18,8 +18,21 @@ public sealed class AppCommandSource(CommandIndex index) : ICommandSource
 public sealed class SettingsCommandSource(Func<string, Task> open) : ICommandSource
 {
     public string Name => "Windows Settings";
-    public IEnumerable<CommandMatch> Query(string query) => new SnapshotCommandSource(Name, () => SettingsPageCatalog.All.Select(p =>
-        new CommandItem("settings:" + p.Id, p.Title, "Settings page", CommandKind.Settings, "\uE713", () => open(p.Uri), Synonyms: p.Synonyms)).ToArray()).Query(query);
+    public IEnumerable<CommandMatch> Query(string query)
+    {
+        var source = new SnapshotCommandSource(Name, () => SettingsPageCatalog.All.Select(p =>
+            new CommandItem("settings:" + p.Id, p.Title, "Settings page", CommandKind.Settings, "\uE713", () => open(p.Uri), Synonyms: p.Synonyms)).ToArray());
+        var matches = source.Query(query);
+        // "sound settings" means the Sound page: page titles do not repeat the word "settings".
+        string topic = Topic(query);
+        return topic.Length == 0 ? matches : matches.Concat(source.Query(topic)).GroupBy(m => m.Item.Id).Select(g => g.MaxBy(m => m.Score)!);
+    }
+    private static string Topic(string query)
+    {
+        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var rest = words.Where(w => !w.Equals("settings", StringComparison.OrdinalIgnoreCase) && !w.Equals("setting", StringComparison.OrdinalIgnoreCase)).ToArray();
+        return rest.Length == words.Length ? "" : string.Join(' ', rest);
+    }
 }
 public sealed class RecentFileCommandSource(CommandIndex index) : ICommandSource
 {

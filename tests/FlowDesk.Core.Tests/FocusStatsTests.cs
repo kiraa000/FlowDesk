@@ -144,7 +144,7 @@ public sealed class FocusStatsTests
 
             Assert.Empty(loaded.Days);
             Assert.NotNull(recoveredFrom);
-            Assert.True(File.Exists(store.FilePath + ".bak"));
+            Assert.True(File.Exists(recoveredFrom));
 
             var data = new FocusStatsData();
             FocusStats.Record(data, Session(Today, 25), Today);
@@ -152,6 +152,33 @@ public sealed class FocusStatsTests
             var roundTrip = new FocusStatsStore(folder).Load(out var recovery);
             Assert.Null(recovery);
             Assert.Equal(25, Assert.Single(roundTrip.Days).FocusedMinutes);
+        }
+        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+    }
+
+    [Fact]
+    public async Task Damaged_history_loads_the_good_backup_and_never_overwrites_it()
+    {
+        string folder = Path.Combine(TestPaths.Root, "tidy", "focus-stats-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var first = new FocusStatsStore(folder);
+            var data = new FocusStatsData();
+            FocusStats.Record(data, Session(Today, 25), Today);
+            await first.SaveAsync(data);
+            await first.SaveAsync(data); // the second save creates the .bak
+            string good = File.ReadAllText(first.FilePath + ".bak");
+            File.WriteAllText(first.FilePath, "{ not json");
+
+            var store = new FocusStatsStore(folder);
+            var loaded = store.Load(out var recoveredFrom);
+
+            Assert.Equal(25, Assert.Single(loaded.Days).FocusedMinutes);
+            Assert.Equal("{ not json", File.ReadAllText(recoveredFrom!));
+            Assert.Equal(good, File.ReadAllText(store.FilePath + ".bak"));
+            await store.SaveAsync(loaded);
+            Assert.Equal(good, File.ReadAllText(store.FilePath + ".bak"));
         }
         finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
     }

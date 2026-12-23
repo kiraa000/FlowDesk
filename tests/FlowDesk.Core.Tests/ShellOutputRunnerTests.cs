@@ -84,7 +84,8 @@ public sealed class ShellOutputRunnerTests
     {
         // ~120 KB per stream: the shared 64 KB budget is exceeded while both pipes keep draining.
         string chunk = new('x', 200);
-        string command = $"for /L %i in (1,1,600) do @echo {chunk} & for /L %i in (1,1,600) do @echo {chunk} 1>&2";
+        // The brackets matter: without them cmd runs the second loop inside the first and prints ~72 MB.
+        string command = $"(for /L %i in (1,1,600) do @echo {chunk}) & (for /L %i in (1,1,600) do @echo {chunk} 1>&2)";
         long started = Stopwatch.GetTimestamp();
         var result = await new ShellOutputRunner().RunAsync(command, timeout: TimeSpan.FromSeconds(20));
 

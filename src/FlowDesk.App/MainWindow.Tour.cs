@@ -77,10 +77,21 @@ public sealed partial class MainWindow
         TourTip.Target = target;
         TourTip.IsOpen = true;
         // Focus moves into the tip so keyboard users can walk it with Tab/Enter and leave with Escape.
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        await FocusTourNextAsync(token);
+    }
+
+    /// <summary>
+    /// The tip's content loads some time after IsOpen, latest for a tip without a target. One early attempt left
+    /// focus on "Show the tour again", where Enter restarted the tour instead of moving on.
+    /// </summary>
+    private async Task FocusTourNextAsync(int token)
+    {
+        for (int attempt = 0; attempt < 40; attempt++)
         {
-            if (tourActive && token == tourGeneration) TourNext.Focus(FocusState.Keyboard);
-        });
+            if (!tourActive || token != tourGeneration) return;
+            if (TourNext.IsLoaded && TourNext.Focus(FocusState.Keyboard)) return;
+            await Task.Delay(50);
+        }
     }
 
     /// <summary>Page loads and item templates are async; wait briefly for a real, visible target.</summary>

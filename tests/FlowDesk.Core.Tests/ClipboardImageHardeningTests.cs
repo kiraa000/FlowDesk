@@ -26,6 +26,30 @@ public sealed class ClipboardImageHardeningTests
     }
 
     [Fact]
+    public void WindowsBitfieldsScreenshotIsConvertedToAPlainDib()
+    {
+        // The layout Windows builds for Print Screen: 32 bits, compression 3, three masks, then pixels.
+        var plain = Dib(2, 2, 32);
+        for (int i = 40; i < plain.Length; i++) plain[i] = (byte)i;
+        var fields = new byte[plain.Length + 12];
+        plain.AsSpan(0, 40).CopyTo(fields);
+        plain.AsSpan(40).CopyTo(fields.AsSpan(52));
+        BinaryPrimitives.WriteInt32LittleEndian(fields.AsSpan(16), 3);
+        BinaryPrimitives.WriteUInt32LittleEndian(fields.AsSpan(40), 0xFF0000);
+        BinaryPrimitives.WriteUInt32LittleEndian(fields.AsSpan(44), 0xFF00);
+        BinaryPrimitives.WriteUInt32LittleEndian(fields.AsSpan(48), 0xFF);
+        Assert.False(ClipboardImageRules.IsSupportedDib(fields));
+        var result = ClipboardImageRules.Normalize(fields);
+        Assert.Equal(plain, result);
+        Assert.True(ClipboardImageRules.IsSupportedDib(result));
+
+        BinaryPrimitives.WriteUInt32LittleEndian(fields.AsSpan(40), 0xFF); // other channel order: left alone, still refused
+        Assert.Same(fields, ClipboardImageRules.Normalize(fields));
+        Assert.Same(plain, ClipboardImageRules.Normalize(plain));
+        Assert.Empty(ClipboardImageRules.Normalize([]));
+    }
+
+    [Fact]
     public void ZeroSizeImageFallsBackToTheStrideComputedPixelSize()
     {
         Assert.True(ClipboardImageRules.IsSupportedDib(Dib(2, 2, declared: 0u)));

@@ -32,6 +32,12 @@ public static class DirectionalFocus
     };
 
     /// <summary>
+    /// Tool windows and click-through overlays (WS_EX_LAYERED with WS_EX_TRANSPARENT: game, chat and
+    /// screen-capture overlays). The user cannot click or move an overlay, so it must not pin an edge or take focus.
+    /// </summary>
+    public static bool IsHelperStyle(long exStyle) => (exStyle & 0x80) != 0 || (exStyle & 0x80020) == 0x80020;
+
+    /// <summary>
     /// Usable windows: not the active one, visible, not DWM-cloaked (on the current desktop),
     /// not minimized, non-empty title, not a shell window, no WS_EX_TOOLWINDOW, non-zero size.
     /// </summary>
@@ -60,8 +66,9 @@ public static class DirectionalFocus
     /// <summary>
     /// Directional candidates: the window must extend past the active window in the pressed
     /// direction, must not start behind it on the same axis (a full-screen background window is not
-    /// "to the right"), and its centre must be on that side. Ranked by the gap between the facing
-    /// edges, then the overlap on the cross axis (more overlap wins), then z-order.
+    /// "to the right"), and its centre must be on that side. Windows in line with the active one come
+    /// first ("above" must not jump to a tall window on the monitor beside it), then the gap between the
+    /// facing edges, then the overlap on the cross axis (more overlap wins), then z-order.
     /// </summary>
     public static IReadOnlyList<FocusWindow> Rank(
         PixelRect activeRect, IEnumerable<FocusWindow> usable, WindowDirection direction)
@@ -83,7 +90,8 @@ public static class DirectionalFocus
             scored.Add((window, Gap(activeRect, window.Rect, direction), Overlap(activeRect, window.Rect, direction)));
         }
         return scored
-            .OrderBy(item => item.Gap)
+            .OrderBy(item => item.Overlap > 0 ? 0 : 1)
+            .ThenBy(item => item.Gap)
             .ThenByDescending(item => item.Overlap)
             .ThenBy(item => item.Window.ZIndex)
             .Select(item => item.Window)

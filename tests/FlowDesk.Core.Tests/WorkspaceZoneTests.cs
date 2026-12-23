@@ -19,6 +19,17 @@ public class WorkspaceZoneTests
         Assert.NotSame(previous.Zone, saved.Zone);
     }
     [Fact]
+    public void The_editor_starts_on_the_first_desktop_with_an_app()
+    {
+        var third = Build.App("code.exe", "Project"); third.Window!.DesktopIndex = 2;
+        var fourth = Build.App("chat.exe", "Chat"); fourth.Window!.DesktopIndex = 0; fourth.Window.Zone = new(3, "A", ZonePreset.Halves, 0);
+        var unplaced = Build.App("notes.exe", "Notes"); unplaced.Window = null;
+        Assert.Equal(2, WorkspacePlanEditor.FirstUsedDesktop(new Workspace { Items = [unplaced, fourth, third] }));
+        Assert.Equal(3, WorkspacePlanEditor.FirstUsedDesktop(new Workspace { Items = [fourth] }));
+        Assert.Equal(0, WorkspacePlanEditor.FirstUsedDesktop(new Workspace { Items = [unplaced] }));
+        Assert.Equal(0, WorkspacePlanEditor.FirstUsedDesktop(new Workspace()));
+    }
+    [Fact]
     public void Editing_is_layout_first_allows_duplicate_apps_and_only_explicitly_snaps_legacy_items()
     {
         var monitor = new MonitorInfo("display", new(0, 0, 1000, 800), new(0, 0, 1000, 760), true, 96, "Main", "A");
@@ -116,6 +127,49 @@ public class WorkspaceZoneTests
         var fit = PresetFit.Best(rects, area);
         Assert.Equal(preset, fit.Preset);
         Assert.Equal(Enumerable.Range(0, rects.Count - 1).Select(i => (int?)i).Append(null), fit.Zones);
+    }
+
+    [Theory]
+    [InlineData(ZonePreset.Full)]
+    [InlineData(ZonePreset.Halves)]
+    [InlineData(ZonePreset.Thirds)]
+    [InlineData(ZonePreset.MainSide)]
+    [InlineData(ZonePreset.Grid)]
+    public void Fit_recognizes_snapped_windows_with_invisible_borders(ZonePreset preset)
+    {
+        // Captured rectangles include the invisible resize borders: they reach over the neighbour and the screen edge.
+        foreach (var area in new[] { new PixelRect(0, 0, 1366, 728), new PixelRect(-2560, 0, 2560, 1380) })
+        {
+            var rects = Enumerable.Range(0, ZoneGeometry.Count(preset)).Select(i => ZoneGeometry.Rect(preset, i, area))
+                .Select(r => new PixelRect(r.X - 8, r.Y, r.Width + 16, r.Height + 8)).ToList();
+            var fit = PresetFit.Best(rects, area);
+            Assert.Equal(preset, fit.Preset);
+            Assert.Equal(Enumerable.Range(0, rects.Count).Select(i => (int?)i), fit.Zones);
+        }
+    }
+
+    [Fact]
+    public void Capture_keeps_a_quarter_beside_a_half_at_its_own_size()
+    {
+        var monitor = new MonitorInfo("display", new(0, 0, 2560, 1440), new(0, 0, 2560, 1440), true, 96, "Main", "A");
+        var half = Build.App("code.exe", "Half", new(0, 0, 1280, 1440));
+        var quarter = Build.App("chat.exe", "Quarter", new(1280, 0, 1280, 720));
+        foreach (var i in new[] { half, quarter }) i.Window!.MonitorDevice = monitor.Device;
+        var ws = new Workspace { Items = [half, quarter] };
+        WorkspacePlanEditor.FitCaptured(ws, [monitor]);
+        Assert.Equal(ZonePreset.Halves, ws.Desktops[0].Monitors[0].Preset);
+        Assert.Equal(0, half.Window!.Zone!.ZoneIndex);
+        Assert.Null(quarter.Window!.Zone);
+        Assert.Equal(new PixelRect(1280, 0, 1280, 720), quarter.Window.Rect);
+    }
+
+    [Theory]
+    [InlineData(1000, true)] // 83% of the left half
+    [InlineData(900, false)] // 75%
+    public void Fit_needs_a_window_that_nearly_fills_the_zone(int height, bool placed)
+    {
+        var fit = PresetFit.Best([new(0, 0, 1000, height)], new PixelRect(0, 0, 2000, 1200));
+        Assert.Equal(placed ? 0 : (int?)null, fit.Zones[0]);
     }
 
     [Fact]

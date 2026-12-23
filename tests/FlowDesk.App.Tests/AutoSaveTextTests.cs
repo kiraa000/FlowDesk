@@ -35,6 +35,7 @@ public sealed class AutoSaveTextTests
         var failed = new AutoSaveStatus("ws", AutoSaveState.Failed, Now.AddHours(-1));
 
         Assert.Equal("Keep up to date on · changes pending", AutoSaveText.For(true, pending, Now.AddHours(-1), Now));
+        Assert.Equal("Keep up to date on · saved 1 hour ago", AutoSaveText.For(true, pending, Now.AddHours(-1), Now, active: false));
         Assert.Equal("Keep up to date on · not saved", AutoSaveText.For(true, failed, Now.AddHours(-1), Now));
         Assert.Equal("Keep up to date on · saved 1 hour ago", AutoSaveText.For(true, oldSaved, null, Now));
     }

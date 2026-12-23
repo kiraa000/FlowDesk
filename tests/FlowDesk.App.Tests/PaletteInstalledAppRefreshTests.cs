@@ -46,7 +46,7 @@ public sealed class PaletteInstalledAppRefreshTests
     public void Watcher_refresh_invalidates_the_installed_app_cache()
     {
         string index = Source("Services", "PaletteShellIndex.cs");
-        string refresh = index.Split("private void Refresh()", StringSplitOptions.None)[1]
+        string refresh = index.Split("private Task RefreshAppsAsync()", StringSplitOptions.None)[1]
             .Split("private async Task RefreshSafeAsync", StringSplitOptions.None)[0];
         Assert.Contains("installedApps.Invalidate();", refresh);
         Assert.Contains("SingleFlightCache<IReadOnlyList<AppChoice>> installedApps", index);

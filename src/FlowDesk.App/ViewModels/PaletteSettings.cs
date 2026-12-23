@@ -94,6 +94,14 @@ public partial class SettingsViewModel
     private bool paletteLoading;
     partial void OnPaletteBusyChanged(bool value)
     { OnPropertyChanged(nameof(PaletteCanToggle)); OnPropertyChanged(nameof(PaletteWindowsKeyCanToggle)); }
+    private void RefreshClipboardStatus()
+    {
+        var registration = owner.Services.Hotkeys.ShortcutRuntime.Registration;
+        string shortcut = owner.Services.Settings.EffectiveShortcut(HotkeyCatalog.ClipboardId).Shortcut;
+        ClipboardStatus = !ClipboardHistory ? "Off · Nothing is captured" : registration.Conflicts.Contains(HotkeyCatalog.ClipboardId)
+            ? $"{shortcut} is in use by another app." : registration.Registered.Contains(HotkeyCatalog.ClipboardId)
+            ? $"{shortcut} · {Services.UxDecisions.ClipboardStorage(owner.Services.Settings.ClipboardPersistenceEnabled)}" : $"{shortcut} · Shortcut not available";
+    }
     internal void RefreshPaletteSettings()
     {
         paletteLoading = true;
@@ -115,11 +123,8 @@ public partial class SettingsViewModel
         PaletteWebTemplate = s.PaletteWebTemplate ?? "";
         RefreshCustomCommands();
         paletteLoading = false;
+        RefreshClipboardStatus();
         var runtime = owner.Services.Hotkeys.ShortcutRuntime;
-        string clipboardShortcut = owner.Services.Settings.EffectiveShortcut(HotkeyCatalog.ClipboardId).Shortcut;
-        ClipboardStatus = !ClipboardHistory ? "Off · Nothing is captured" : runtime.Registration.Conflicts.Contains(HotkeyCatalog.ClipboardId)
-            ? $"{clipboardShortcut} is in use by another app." : runtime.Registration.Registered.Contains(HotkeyCatalog.ClipboardId)
-            ? $"{clipboardShortcut} · Memory only" : $"{clipboardShortcut} · Shortcut not available";
         PaletteStatus = !CommandPalette ? "Off" : runtime.Registration.Conflicts.Contains(HotkeyCatalog.PaletteId)
             ? $"{PaletteShortcut} is in use by another app." : runtime.Registration.Registered.Contains(HotkeyCatalog.PaletteId)
             ? $"{PaletteShortcut} · Ready" : $"{PaletteShortcut} · Not available";

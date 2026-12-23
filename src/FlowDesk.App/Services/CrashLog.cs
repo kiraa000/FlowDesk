@@ -14,8 +14,7 @@ public sealed class CrashLog(string? directory = null, Func<DateTimeOffset>? clo
 {
     private readonly object gate = new();
     private readonly Func<DateTimeOffset> now = clock ?? (() => DateTimeOffset.Now);
-    public static string DefaultDirectory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk", "logs");
+    public static string DefaultDirectory => Path.Combine(FlowDesk.Core.Storage.JsonStore.DefaultFolder, "logs");
     public string DirectoryPath { get; } = directory ?? DefaultDirectory;
 
     public bool TryWrite(CrashSource source, Exception? exception, bool terminating = false)

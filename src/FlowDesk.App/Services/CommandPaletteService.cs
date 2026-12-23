@@ -159,7 +159,7 @@ internal sealed partial class CommandPaletteService : IDisposable
     private void RefreshWindowResults() => dispatcher.TryEnqueue(() => { if (!disposed) window.RefreshResults(); });
     private Task PreviewPathAsync(string path)
     {
-        if (services.QuickLook?.Enabled != true) notify("Turn on Quick Look in Settings to preview files.");
+        if (services.QuickLook?.Enabled != true) notify("Turn on Quick Look in Settings > More settings to preview files.");
         else if (!services.QuickLook.ShowPath(path, window.Handle)) notify("That file could not be previewed. Try again.");
         return Task.CompletedTask;
     }

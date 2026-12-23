@@ -47,7 +47,9 @@ public static class ShortcutPresentation
         binding.Id.StartsWith("snap-", StringComparison.Ordinal) ? ShortcutGroup.Snap : binding.Id.StartsWith("focus-", StringComparison.Ordinal) ? ShortcutGroup.Focus :
         binding.Id is "terminal-open" or "engine-reload" or "pause" or HotkeyCatalog.PauseToggleId ? ShortcutGroup.Tools : ShortcutGroup.WindowCommands;
     public static bool Matches(HotkeyBinding binding, string? filter) => string.IsNullOrWhiteSpace(filter) ||
-        binding.Label.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase) || binding.Shortcut.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase);
+        binding.Label.Contains(filter.Trim(), StringComparison.OrdinalIgnoreCase) ||
+        // The page draws keys as "Alt + F", so spaces around the plus must match too.
+        binding.Shortcut.Contains(string.Join('+', filter.Split('+', StringSplitOptions.TrimEntries)), StringComparison.OrdinalIgnoreCase);
     public static bool NeedsDesktops(HotkeyBinding binding) => binding.IsDesktop || binding.Id is "desktop-wheel" or "desktop-move-wheel";
     public static ShortcutStatus Status(HotkeyBinding binding, bool moduleEnabled, ShortcutPolicy policy, ShortcutRuntime runtime)
     {

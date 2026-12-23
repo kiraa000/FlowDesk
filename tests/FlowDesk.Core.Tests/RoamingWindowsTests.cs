@@ -713,6 +713,29 @@ public class RoamingWindowsTests
         Assert.Equal(0, backend.PinCalls);
     }
 
+    [Fact]
+    public void Unchanged_desktop_hint_skips_desktop_calls_but_a_switch_and_the_sweep_still_ask()
+    {
+        var sys = new FakeWindowSystem(); var w = sys.Add(Exe, "Music"); var backend = new Backend();
+        var clock = new ManualClock(); string hint = "one";
+        using var roam = new RoamingWindows(sys, backend, watchAutomatically: false, time: clock, desktopHint: () => hint);
+        Assert.Null(roam.Add(w, Placements()));
+        for (int i = 0; i < 6; i++) roam.Tick();
+        int quiet = backend.CurrentCalls;
+        for (int i = 0; i < 5; i++) roam.Tick();
+        Assert.Equal(quiet, backend.CurrentCalls);
+
+        // Windows announces the switch one tick before the backend reports it: still picked up.
+        hint = "two"; roam.Tick();
+        backend.Current = 1; int moves = sys.Placed.Count; roam.Tick();
+        Assert.True(sys.Placed.Count > moves);
+
+        for (int i = 0; i < 6; i++) roam.Tick();
+        int before = backend.CurrentCalls;
+        clock.Now += TimeSpan.FromSeconds(3); roam.Tick();
+        Assert.True(backend.CurrentCalls > before);
+    }
+
     private sealed class ManualClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UtcNow;
@@ -753,7 +776,8 @@ public class RoamingWindowsTests
         public List<(long, int)> Moves { get; } = [];
         private readonly Dictionary<long, int> numbers = [];
         public int? GetCount() => 5;
-        public int? GetCurrent() => Current;
+        public int CurrentCalls { get; private set; }
+        public int? GetCurrent() { CurrentCalls++; return Current; }
         public bool GoTo(int index) { Gotos.Add(index); return true; }
         public bool MoveWindow(long handle, int index) { Moves.Add((handle, index)); numbers[handle] = index; return true; }
         public int? GetWindowDesktopNumber(long handle) => numbers.GetValueOrDefault(handle);

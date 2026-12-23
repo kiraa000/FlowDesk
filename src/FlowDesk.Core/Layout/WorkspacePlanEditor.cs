@@ -6,6 +6,11 @@ namespace FlowDesk.Core.Layout;
 /// <summary>Explicit editing operations. Merely opening an editor never migrates pixel positions.</summary>
 public static class WorkspacePlanEditor
 {
+    /// <summary>The first desktop that has an app, or desktop 0 for a workspace without placed apps.</summary>
+    public static int FirstUsedDesktop(Workspace workspace) => workspace.Items
+        .Where(i => i.Window is not null).Select(i => i.Window!.Zone?.DesktopIndex ?? i.Window!.DesktopIndex ?? 0)
+        .DefaultIfEmpty(0).Min();
+
     public static void SetPreset(Workspace workspace, int desktopIndex, MonitorInfo monitor, ZonePreset preset)
     {
         var desktop = workspace.Desktops.FirstOrDefault(d => d.Index == desktopIndex);

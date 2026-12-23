@@ -12,7 +12,7 @@ namespace FlowDesk.App.ViewModels;
 public sealed record PlacementMonitorChoice(MonitorInfo Monitor, int Index, string Label);
 public sealed record PlacementZoneChoice(PlacementZone Zone, string Label);
 
-/// <summary>The collapsed "App placement rules" panel on Workspaces: rows, add form and Apply now.</summary>
+/// <summary>The collapsed "App placement rules" panel in Settings > More settings: rows, add form and Apply now.</summary>
 public partial class PlacementRulesViewModel : ObservableObject
 {
     private readonly AppViewModels owner;

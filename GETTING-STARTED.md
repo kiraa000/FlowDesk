@@ -27,7 +27,7 @@ for the full list.
 3. Windows may show **"Windows protected your PC"** (SmartScreen). This is normal: the app is not code-signed.
    Click **More info**, then **Run anyway**.
 4. Keep the default folder (`%LOCALAPPDATA%\Programs\FlowDesk`). Tick "desktop shortcut" if you want one.
-5. Click **Finish**. FlowDesk starts and shows a short tour (8 steps). You can replay it later from Settings.
+5. Click **Finish**. FlowDesk starts and shows a short tour (8 steps). You can replay it later from Settings → **More settings**.
 
 Updates: from 1.2.1 on, FlowDesk checks for a new version once a day and offers **Install now**. The update is
 checked against its SHA256 checksum, installs silently and restarts FlowDesk. Turn this off with
@@ -46,7 +46,7 @@ needs to be installed; the setup contains everything.
 
 Tips:
 - Make a second workspace (for example "Study"). Switching **Coding → Study → Coding** puts Coding back exactly as
-  you left it. By default the windows of the workspace you leave are minimized (Settings → "Minimize on switch").
+  you left it. By default the windows of the workspace you leave are minimized (Settings → **When switching workspaces**).
 - FlowDesk **keeps the active workspace up to date**: if you move a window, the new position is kept.
 - Click a workspace to edit it: rename it, remove items, or add apps, files, folders and website links.
 - Browsers: FlowDesk cannot read your tabs. A browser item reopens the browser; turn on the browser's own
@@ -112,7 +112,7 @@ All other shortcuts work on any version.
 
 ### 1.7 Quick Look (optional, off by default)
 
-Settings → **Quick Look**. Select a file in File Explorer or on the desktop and press **Space**:
+Settings → **More settings** → **Quick Look**. Select a file in File Explorer or on the desktop and press **Space**:
 - **Space** or **Esc** closes the preview.
 - **Enter** opens the file in its default app and closes the preview.
 - **Arrow keys** still move the Explorer selection; the preview follows.
@@ -131,7 +131,7 @@ active (v1 limit).
 
 ### 1.8 Where your data is
 
-- Workspaces and settings: `%LOCALAPPDATA%\FlowDesk\` (Settings → Data → **Open folder**).
+- Workspaces and settings: `%LOCALAPPDATA%\FlowDesk\` (Settings → **More settings** → **Open folder**).
 - Crash logs: `%LOCALAPPDATA%\FlowDesk\logs\` (Settings → About → **Open log folder**). Logs contain only error
   types and code locations, never window titles or your file paths. Nothing is sent anywhere.
 - To start fresh: quit FlowDesk (tray icon → Exit) and delete `%LOCALAPPDATA%\FlowDesk`.

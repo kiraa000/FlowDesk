@@ -39,6 +39,10 @@ public static class UxDecisions
     public static bool SelectWindow(bool selectAll, bool canSelect) => selectAll && canSelect;
     public static bool CanStartFocus(bool running, bool blockAll, int blockedCount) =>
         !running && (blockAll || blockedCount > 0);
+    /// <summary>Where clipboard history lives, for the status line in Settings.</summary>
+    public static string ClipboardStorage(bool keptAcrossRestarts) =>
+        keptAcrossRestarts ? "Kept across restarts, encrypted" : "Memory only, cleared when FlowDesk exits";
+
     public static string TrayWorkspaceName(string name)
     {
         // Count text elements, not UTF-16 halves: workspace names may contain emoji.

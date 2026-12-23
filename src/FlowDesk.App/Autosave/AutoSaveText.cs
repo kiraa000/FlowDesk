@@ -5,7 +5,7 @@ namespace FlowDesk.App.Autosave;
 /// <summary>Compact row wording shared by active and inactive workspaces.</summary>
 public static class AutoSaveText
 {
-    public static string For(bool enabled, AutoSaveStatus? status, DateTimeOffset? layoutSavedAt, DateTimeOffset now)
+    public static string For(bool enabled, AutoSaveStatus? status, DateTimeOffset? layoutSavedAt, DateTimeOffset now, bool active = true)
     {
         DateTimeOffset? savedAt = status?.SavedAt;
         if (layoutSavedAt is { } layout && (savedAt is null || layout > savedAt)) savedAt = layout;
@@ -14,7 +14,8 @@ public static class AutoSaveText
         if (!enabled)
             return savedAt is { } offSaved ? $"Keep up to date off · saved {Age(offSaved, now)}" : "Keep up to date off";
         if (status?.State == AutoSaveState.Failed) return "Keep up to date on · not saved";
-        if (status?.State == AutoSaveState.Pending) return "Keep up to date on · changes pending";
+        // Only the open workspace is watched, so a change left behind by a quick switch never "arrives".
+        if (active && status?.State == AutoSaveState.Pending) return "Keep up to date on · changes pending";
         return savedAt is { } saved
             ? $"Keep up to date on · saved {Age(saved, now)}"
             : "Keep up to date on · not saved yet";

@@ -267,6 +267,8 @@ internal sealed partial class CommandPaletteWindow : Window
         else if (Mode == PaletteMode.Commands && text.Equals("help", StringComparison.OrdinalIgnoreCase)) SetMode(PaletteMode.Help);
         else if (Mode == PaletteMode.Commands && text.Equals("keys", StringComparison.OrdinalIgnoreCase) && KeysQuery is not null) SetMode(PaletteMode.Keys);
         else if (Mode == PaletteMode.Commands && (text.Equals("chats", StringComparison.OrdinalIgnoreCase) || text.StartsWith("chats ", StringComparison.OrdinalIgnoreCase))) SetMode(PaletteMode.Ai, text);
+        // Help lists the modes; typing there is a new search, not a filter that silently does nothing.
+        else if (Mode == PaletteMode.Help && text.Length > 0) { SetMode(PaletteMode.Commands, text); SearchBox_TextChanged(sender, e); }
         else QueueQuery();
     }
     public void SetMode(PaletteMode requested)
@@ -304,12 +306,14 @@ internal sealed partial class CommandPaletteWindow : Window
         if (panel is not null) { refreshAfterPanel = true; return; }
         QueueQuery(true);
     }
+    /// <summary>The user moved the selection for the current text, so late results must not take it back.</summary>
+    private bool selectionMoved;
     private async void QueueQuery(bool preserveSelection = false)
     {
         if (aliasEditorOpen) return;
         query?.Cancel(); query?.Dispose(); query = new();
         var token = query.Token; long expected = ++generation; string text = SearchBox.Text;
-        if (!preserveSelection) { resultsCurrent = false; UpdateHint(); }
+        if (!preserveSelection) { resultsCurrent = false; selectionMoved = false; UpdateHint(); }
         try
         {
             BeforeQuery?.Invoke();
@@ -330,7 +334,7 @@ internal sealed partial class CommandPaletteWindow : Window
                 first = false;
                 resultsCurrent = true;
                 Results.ItemsSource = rows;
-                Results.SelectedIndex = PaletteResultMerge.Selection(decorated, selectedId);
+                Results.SelectedIndex = PaletteResultMerge.Selection(decorated, selectedId, keepFallback: preserveSelection || selectionMoved || queryMode != PaletteMode.Commands);
                 UpdateHint();
                 ResizeForResults(rows.Length);
                 SetStatus(queryMode == PaletteMode.Clipboard
@@ -379,6 +383,7 @@ internal sealed partial class CommandPaletteWindow : Window
             VirtualKey.PageUp => selected - 8, VirtualKey.PageDown => selected + 8, VirtualKey.Home => 0, VirtualKey.End => count - 1, _ => int.MinValue };
         if (next == int.MinValue) return false;
         ClosePreview?.Invoke();
+        selectionMoved = true;
         if (count > 0) { Results.SelectedIndex = Math.Clamp(next, 0, count - 1); Results.ScrollIntoView(Results.SelectedItem); }
         return true;
     }

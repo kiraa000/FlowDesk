@@ -114,7 +114,11 @@ public partial class WorkspaceDetailsViewModel(AppViewModels owner) : Observable
 
 public sealed record GlyphOption(string Label, string Glyph);
 
-public sealed record ColorOption(string Label, string Value);
+public sealed record ColorOption(string Label, string Value)
+{
+    /// <summary>The colour list uses an item template, so Narrator reads this text.</summary>
+    public override string ToString() => Label;
+}
 
 public partial class SaveOpenWindowsViewModel(AppViewModels owner) : ObservableObject
 {
@@ -315,7 +319,7 @@ public partial class SettingsViewModel(AppViewModels owner) : ObservableObject
             if (change != quickLookChange) return;
             loading = true; QuickLook = false; loading = false;
             owner.Services.Settings.QuickLookEnabled = false; owner.Services.Changed();
-            owner.ShowStatus("Quick Look could not start. Turn it on again in Settings to retry.", StatusKind.Warning);
+            owner.ShowStatus("Quick Look could not start. Turn it on again in Settings > More settings to retry.", StatusKind.Warning);
         }
         finally { owner.Hotkeys.RefreshOtherInput(); }
     }

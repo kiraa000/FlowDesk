@@ -33,7 +33,7 @@ public sealed class Win32WindowOps(Func<long>? mainWindow = null) : IWindowOps
         GetWindowThreadProcessId(h, out uint process);
         if (process == Environment.ProcessId) return null;
         if (!IsWindowVisible(h) || IsShellWindow(handle) || string.IsNullOrWhiteSpace(TitleOf(h)) ||
-            (GetWindowLongPtr(h, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0 ||
+            DirectionalFocus.IsHelperStyle(GetWindowLongPtr(h, GWL_EXSTYLE)) ||
             (DwmGetWindowAttribute(h, DWMWA_CLOAKED, out int cloak, sizeof(int)) == 0 && cloak != 0)) return null;
         var m = GetMetrics(handle);
         if (!m.Exists || m.IsMaximized || m.IsMinimized) return null;
@@ -175,7 +175,7 @@ public sealed class Win32WindowOps(Func<long>? mainWindow = null) : IWindowOps
                 IsIconic(h),
                 TitleOf(h),
                 ClassOf(h),
-                (exStyle & WS_EX_TOOLWINDOW) != 0));
+                DirectionalFocus.IsHelperStyle(exStyle)));
             return true;
         }, 0);
         return windows;

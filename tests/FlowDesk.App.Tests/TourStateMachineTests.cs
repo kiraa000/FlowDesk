@@ -26,6 +26,27 @@ public sealed class TourStateMachineTests
     }
 
     [Fact]
+    public void PageTargetsExistInThePageMarkup()
+    {
+        // A missing name is silent at run time: the tip waits three seconds and then points at nothing.
+        string root = Path.Combine(AppContext.BaseDirectory, "AppSources");
+        string settings = File.ReadAllText(Path.Combine(root, "Views", "SettingsPage.xaml"));
+        string workspaces = File.ReadAllText(Path.Combine(root, "Views", "WorkspacesPage.xaml"));
+        Assert.Contains("x:Name=\"PaletteOptions\"", settings);
+        Assert.Contains("x:Name=\"ArrangeWindows\"", workspaces);
+        Assert.Contains("x:Name=\"NewWorkspace\"", workspaces);
+        Assert.Contains("x:Name=\"EmptyStateButton\"", workspaces);
+    }
+
+    [Fact]
+    public void TourFocusRetriesUntilTheTipAcceptsIt()
+    {
+        string code = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AppSources", "MainWindow.Tour.cs"));
+        Assert.Contains("await FocusTourNextAsync(token);", code);
+        Assert.Contains("if (TourNext.IsLoaded && TourNext.Focus(FocusState.Keyboard)) return;", code);
+    }
+
+    [Fact]
     public void NewSteps_CoverPaletteAndQuickLookHotCornersCalm()
     {
         var steps = TourStateMachine.CreateSteps();

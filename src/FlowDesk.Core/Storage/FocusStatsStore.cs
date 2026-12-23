@@ -5,32 +5,25 @@ namespace FlowDesk.Core.Storage;
 
 /// <summary>
 /// Focus history in %LOCALAPPDATA%\FlowDesk\focus-stats.json. Writes are atomic (temp file + replace, one
-/// .bak); an unreadable file is copied aside as .bak and the user starts with an empty history.
+/// .bak); an unreadable file is set aside and the last good .bak is loaded.
 /// </summary>
 public sealed class FocusStatsStore(string? folder = null)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
+    private RecoverableJsonFile? recovery;
+    private bool currentFileIsDamaged;
 
     public string Folder { get; } = folder ?? Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk");
     public string FilePath => Path.Combine(Folder, "focus-stats.json");
 
+    /// <summary>A damaged file is set aside and the last good .bak is loaded; the .bak is never overwritten by it.</summary>
     public FocusStatsData Load(out string? recoveredFrom)
     {
-        recoveredFrom = null;
-        if (!File.Exists(FilePath)) return new FocusStatsData();
-        try
-        {
-            return Parse(File.ReadAllText(FilePath));
-        }
-        catch (Exception ex) when (IsLoadFailure(ex))
-        {
-            string backup = FilePath + ".bak";
-            try { File.Copy(FilePath, backup, overwrite: true); recoveredFrom = backup; }
-            catch (Exception copyError) when (copyError is IOException or UnauthorizedAccessException)
-            { recoveredFrom = FilePath; }
-            return new FocusStatsData();
-        }
+        recovery ??= new(FilePath);
+        var data = recovery.Load(path => Parse(File.ReadAllText(path)), () => new FocusStatsData(), out recoveredFrom);
+        currentFileIsDamaged = recoveredFrom is not null;
+        return data;
     }
 
     private static FocusStatsData Parse(string json)
@@ -46,16 +39,17 @@ public sealed class FocusStatsStore(string? folder = null)
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            recovery?.EnsureCanSave();
             Directory.CreateDirectory(Folder);
             string tmp = FilePath + ".tmp";
             await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
                 await JsonSerializer.SerializeAsync(fs, data, JsonStore.Options, ct).ConfigureAwait(false);
-            if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true);
+            // A damaged file is already set aside; replacing it must not push it into the good .bak.
+            if (currentFileIsDamaged) File.Move(tmp, FilePath, overwrite: true);
+            else if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true);
             else File.Move(tmp, FilePath);
+            currentFileIsDamaged = false;
         }
         finally { gate.Release(); }
     }
-
-    private static bool IsLoadFailure(Exception ex) =>
-        ex is JsonException or IOException or InvalidDataException or UnauthorizedAccessException;
 }

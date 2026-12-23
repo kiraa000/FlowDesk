@@ -120,7 +120,7 @@ internal sealed class DisplayChangeWatcher : IDisposable
 
     [DllImport("kernel32.dll")] private static extern nint GetModuleHandleW(string? name);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
-    [DllImport("kernel32.dll")] private static extern bool PostThreadMessageW(uint threadId, uint message, nint wParam, nint lParam);
+    [DllImport("user32.dll")] private static extern bool PostThreadMessageW(uint threadId, uint message, nint wParam, nint lParam);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern ushort RegisterClassExW(ref WNDCLASSEX info);
     [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

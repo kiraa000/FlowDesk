@@ -371,6 +371,7 @@ public sealed partial class MainWindow : Window
                 AppPage.Focus => typeof(FocusPage), AppPage.Calm => typeof(CalmPage), AppPage.Hotkeys => typeof(HotkeysPage), _ => typeof(WorkspacesPage)
             };
             if (PageFrame.CurrentSourcePageType != type) PageFrame.Navigate(type);
+            else if (PageFrame.Content is SettingsPage openSettings) openSettings.ShowMain();
             if (page == AppPage.Settings && App.ViewModels.FocusAdvancedSettingRequested && PageFrame.Content is SettingsPage settingsPage)
                 settingsPage.FocusAdvancedSetting();
             // Navigation is command-driven, not a browser history of stale editing pages.

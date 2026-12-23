@@ -128,6 +128,19 @@ public sealed class HotkeysTabTests
     }
     [Theory] [InlineData(" alt+enter ", true)] [InlineData("PROFILE FOLDER", true)] [InlineData("nothing matches", false)] [InlineData("", true)]
     public void FilterUsesBothLabelAndShortcut(string query, bool expected) => Assert.Equal(expected, ShortcutPresentation.Matches(HotkeyCatalog.Find("terminal-open")!, query));
+    [Theory]
+    [InlineData("Alt + Enter", true)]
+    [InlineData("alt +enter", true)]
+    [InlineData("alt+ ", true)]
+    [InlineData("Ctrl + Enter", false)]
+    public void FilterAcceptsSpacesAroundThePlus(string query, bool expected) => Assert.Equal(expected, ShortcutPresentation.Matches(HotkeyCatalog.Find("terminal-open")!, query));
+    [Theory]
+    [InlineData(0x80L, true)]          // tool window
+    [InlineData(0x08280028L, true)]    // click-through screen overlay
+    [InlineData(0x80000L, false)]      // layered only: a normal translucent app
+    [InlineData(0x20L, false)]         // paint order only
+    [InlineData(0x40100L, false)]
+    public void ClickThroughOverlaysAreHelpers(long style, bool expected) => Assert.Equal(expected, DirectionalFocus.IsHelperStyle(style));
     [Fact] public void OptionalNavigationIsReusableAndCannotVisitHiddenTab()
     {
         var rules = new Dictionary<string, bool> { ["Hotkeys"] = false, ["Advanced"] = false };

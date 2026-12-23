@@ -4,116 +4,155 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:settings="using:CommunityToolkit.WinUI.Controls"
     xmlns:local="using:FlowDesk.App.Views"
-    xmlns:views="using:FlowDesk.App.Views">
-    <ScrollViewer HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+    xmlns:views="using:FlowDesk.App.Views"
+    KeyboardAcceleratorPlacementMode="Hidden">
+    <Page.KeyboardAccelerators>
+        <KeyboardAccelerator Key="Left" Modifiers="Menu" Invoked="Back_Invoked" />
+    </Page.KeyboardAccelerators>
+    <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
         <views:PageScrollPanel>
         <StackPanel Margin="32,24" MaxWidth="1000" Spacing="4">
-            <TextBlock Text="Settings" Style="{StaticResource TitleTextBlockStyle}"
-                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-            <TextBlock Text="General" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
-            <settings:SettingsCard Header="Theme" Description="Choose how FlowDesk appears.">
-                <ComboBox ItemsSource="{Binding Themes}"
-                          AutomationProperties.Name="Theme"
-                          SelectedItem="{Binding Theme, Mode=TwoWay}" MinWidth="160" />
-            </settings:SettingsCard>
-            <settings:SettingsCard x:Name="AdvancedModeCard" Header="Advanced mode" IsTabStop="False"
-                Description="Find trusted third-party tools for changes to Windows itself. Review the precautions before turning this on.">
-                <ToggleSwitch x:Name="AdvancedModeSwitch" AutomationProperties.Name="Advanced mode"
-                              Toggled="AdvancedMode_Toggled" />
-            </settings:SettingsCard>
-            <settings:SettingsCard Header="Start with Windows"
-                Description="Open FlowDesk when you sign in.">
-                <ToggleSwitch IsOn="{Binding StartWithWindows, Mode=TwoWay}"
-                              AutomationProperties.Name="Start FlowDesk when I sign in" />
-            </settings:SettingsCard>
-            <TextBlock Text="Workspaces" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
-            <settings:SettingsCard Header="When switching workspaces"
-                Description="Minimize the previous workspace's windows.">
-                <ToggleSwitch IsOn="{Binding MinimizePrevious, Mode=TwoWay}"
-                              AutomationProperties.Name="Minimize previous workspace windows" />
-            </settings:SettingsCard>
-            <settings:SettingsCard Header="Launch timeout"
-                Description="Seconds to wait for each app to show its window when opening a workspace.">
-                <NumberBox Value="{Binding LaunchTimeout, Mode=TwoWay}" Minimum="10" Maximum="60"
-                           SmallChange="1" LargeChange="5" SpinButtonPlacementMode="Compact"
-                           Width="140" AutomationProperties.Name="Launch timeout in seconds" />
-            </settings:SettingsCard>
-            <TextBlock Text="Shortcuts" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
-            <settings:SettingsCard Header="Game mode"
-                Description="Turns off shortcuts and gestures except the command palette and game-mode toggle. Focus and keeping the active workspace up to date continue in the background.">
-                <ToggleSwitch IsOn="{x:Bind Hotkeys.GameMode, Mode=TwoWay}" AutomationProperties.Name="Game mode" />
-            </settings:SettingsCard>
-            <settings:SettingsCard Header="Turn on game mode automatically while a full-screen game runs"
-                Description="Turns off again when Windows leaves full-screen game mode. A game mode you turn on yourself stays on.">
-                <ToggleSwitch IsOn="{x:Bind Hotkeys.AutoGameMode, Mode=TwoWay}" AutomationProperties.Name="Automatic game mode" />
-            </settings:SettingsCard>
-            <settings:SettingsCard Header="Window shortcuts">
-                <settings:SettingsCard.Description>
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="Snap, focus, switch desktops and resize windows with Alt shortcuts."
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding WindowShortcutsStatus}"
-                                   Visibility="{Binding WindowShortcuts, Converter={StaticResource BoolVisibility}}"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding ShortcutConflicts}"
-                                   Visibility="{Binding HasShortcutConflicts, Converter={StaticResource BoolVisibility}}"
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource SystemFillColorCautionBrush}"
-                                   TextWrapping="Wrap" />
-                        <TextBlock Text="View and change keys on the Hotkeys page."
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap" />
-                        <HyperlinkButton Content="Open Hotkeys"
-                                         Command="{Binding ManageShortcutsCommand}"
-                                         Visibility="{Binding WindowShortcuts, Converter={StaticResource BoolVisibility}}"
-                                         AutomationProperties.Name="Open the Hotkeys page" />
-                    </StackPanel>
-                </settings:SettingsCard.Description>
-                <ToggleSwitch IsOn="{Binding WindowShortcuts, Mode=TwoWay}"
-                              IsEnabled="{Binding WindowShortcutsCanToggle}"
-                              AutomationProperties.Name="Window shortcuts" />
-            </settings:SettingsCard>
-            <StackPanel Spacing="8" Margin="0,4,0,8"
-                        Visibility="{Binding WindowShortcuts, Converter={StaticResource BoolVisibility}}">
-                <settings:SettingsCard Header="Resize touching windows together"
-                    Description="Resizing the active window also resizes the windows that touch it, so they keep a shared border. Off resizes only the active window.">
-                    <ToggleSwitch IsOn="{Binding ResizeTouchingWindowsTogether, Mode=TwoWay}"
-                                  AutomationProperties.Name="Resize touching windows together" />
+            <!-- One page with sections instead of separate pages: every setting keeps one view model and one search. -->
+            <BreadcrumbBar x:Name="Crumbs" ItemClicked="Crumbs_ItemClicked" AutomationProperties.Name="Settings location">
+                <BreadcrumbBar.ItemTemplate>
+                    <DataTemplate>
+                        <BreadcrumbBarItem Content="{Binding}">
+                            <BreadcrumbBarItem.ContentTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Style="{StaticResource TitleTextBlockStyle}" />
+                                </DataTemplate>
+                            </BreadcrumbBarItem.ContentTemplate>
+                        </BreadcrumbBarItem>
+                    </DataTemplate>
+                </BreadcrumbBar.ItemTemplate>
+            </BreadcrumbBar>
+            <AutoSuggestBox x:Name="SearchBox" PlaceholderText="Find a setting" QueryIcon="Find"
+                            Width="320" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            UpdateTextOnSelect="False" TextChanged="Search_TextChanged"
+                            QuerySubmitted="Search_QuerySubmitted" AutomationProperties.Name="Find a setting" />
+            <StackPanel x:Name="MainSection" Spacing="4">
+                <TextBlock Text="General" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
+                <settings:SettingsCard Header="Theme" Description="Choose how FlowDesk appears.">
+                    <ComboBox ItemsSource="{Binding Themes}"
+                              AutomationProperties.Name="Theme"
+                              SelectedItem="{Binding Theme, Mode=TwoWay}" MinWidth="160" />
                 </settings:SettingsCard>
-                <Button Content="Choose file…" Command="{Binding ChooseShortcutsDllCommand}" MinHeight="32"
-                        HorizontalAlignment="Left"
-                        AutomationProperties.Name="Choose VirtualDesktopAccessor.dll"
-                        Visibility="{Binding WindowShortcutsDesktopUnavailable, Converter={StaticResource BoolVisibility}}" />
-                <InfoBar Severity="Warning" IsOpen="{Binding AutoHotkeyRunning, Mode=OneWay}" IsClosable="False"
-                         Title="AutoHotkey is running"
-                         Message="If it uses the same shortcuts, it handles them before FlowDesk." />
-                <settings:SettingsCard Header="Terminal program"
-                    Description="Program that Alt+Enter starts in your profile folder. Leave blank to use Windows Terminal if available, otherwise Command Prompt; FlowDesk adds no arguments.">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBox Text="{Binding TerminalProgram, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 MinHeight="32"
-                                 Width="180" PlaceholderText="Default terminal"
-                                 AutomationProperties.Name="Terminal program" />
-                        <Button Content="Use default" Command="{Binding UseDefaultTerminalCommand}" MinHeight="32"
-                                HorizontalAlignment="Left"
-                                AutomationProperties.Name="Use the default terminal program" />
+                <settings:SettingsCard Header="Start with Windows"
+                    Description="Open FlowDesk when you sign in.">
+                    <ToggleSwitch IsOn="{Binding StartWithWindows, Mode=TwoWay}"
+                                  AutomationProperties.Name="Start FlowDesk when I sign in" />
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="When switching workspaces"
+                    Description="Minimize the previous workspace's windows.">
+                    <ToggleSwitch IsOn="{Binding MinimizePrevious, Mode=TwoWay}"
+                                  AutomationProperties.Name="Minimize previous workspace windows" />
+                </settings:SettingsCard>
+                <TextBlock Text="Features" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
+                <local:SettingsLinkCard Header="Window shortcuts" Tag="Shortcuts" Selected="Section_Click"
+                    Description="Snap, focus and switch desktops with the keyboard.">
+                    <local:SettingsLinkCard.HeaderIcon><FontIcon Glyph="&#xE765;" /></local:SettingsLinkCard.HeaderIcon>
+                    <TextBlock Text="{x:Bind OnOff(ViewModel.WindowShortcuts), Mode=OneWay}"
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </local:SettingsLinkCard>
+                <local:SettingsLinkCard x:Name="PaletteOptions" Header="Command palette" Tag="Palette" Selected="Section_Click"
+                    Description="How it opens and what it searches.">
+                    <local:SettingsLinkCard.HeaderIcon><FontIcon Glyph="&#xE721;" /></local:SettingsLinkCard.HeaderIcon>
+                    <TextBlock Text="{x:Bind OnOff(ViewModel.CommandPalette), Mode=OneWay}"
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </local:SettingsLinkCard>
+                <local:SettingsLinkCard Header="AI answers" Tag="Ai" Selected="Section_Click"
+                    Description="Provider, key and your own AI commands.">
+                    <local:SettingsLinkCard.HeaderIcon><FontIcon Glyph="&#xE8BD;" /></local:SettingsLinkCard.HeaderIcon>
+                </local:SettingsLinkCard>
+                <local:SettingsLinkCard Header="Clipboard history" Tag="Clipboard" Selected="Section_Click"
+                    Description="Find and paste text you copied earlier.">
+                    <local:SettingsLinkCard.HeaderIcon><FontIcon Glyph="&#xE8C8;" /></local:SettingsLinkCard.HeaderIcon>
+                    <TextBlock Text="{x:Bind OnOff(ViewModel.ClipboardHistory), Mode=OneWay}"
+                               Style="{StaticResource BodyTextBlockStyle}"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </local:SettingsLinkCard>
+                <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
+                <settings:SettingsCard Header="About" Description="{Binding VersionText}">
+                    <StackPanel Spacing="8">
+                        <Button Content="Open log folder" Command="{Binding OpenLogFolderCommand}" MinHeight="32" />
+                        <HyperlinkButton Content="Release notes and updates"
+                                         Command="{Binding OpenReleaseNotesCommand}" />
                     </StackPanel>
                 </settings:SettingsCard>
-                <settings:SettingsCard Header="Manage shortcuts" Description="Choose which shortcuts FlowDesk handles.">
-                    <HyperlinkButton Content="Manage shortcuts in the Hotkeys tab"
-                                     Command="{Binding ManageShortcutsCommand}"
-                                     AutomationProperties.Name="Manage shortcuts in the Hotkeys tab" />
+                <settings:SettingsCard Header="Check for updates"
+                    Description="Look for a new FlowDesk version once a day. Updates install only when you click Install now.">
+                    <ToggleSwitch IsOn="{Binding CheckForUpdates, Mode=TwoWay}"
+                                  AutomationProperties.Name="Check for updates" />
                 </settings:SettingsCard>
+                <local:SettingsLinkCard Header="More settings" Tag="More" Selected="Section_Click" Margin="0,24,0,0"
+                    Description="Quick Look, hot corners, game mode, snippets, app rules, backup and other extras.">
+                    <local:SettingsLinkCard.HeaderIcon><FontIcon Glyph="&#xE712;" /></local:SettingsLinkCard.HeaderIcon>
+                </local:SettingsLinkCard>
             </StackPanel>
-            <TextBlock Text="Command palette" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
-            <settings:SettingsExpander x:Name="PaletteOptions" Header="Command palette options"
-                Description="Activation, search sources, calculator and web search.">
-                <settings:SettingsExpander.Items>
+            <StackPanel x:Name="ShortcutsSection" Spacing="4" Visibility="Collapsed">
+                <settings:SettingsCard Header="Window shortcuts">
+                    <settings:SettingsCard.Description>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Snap, focus, switch desktops and resize windows with Alt shortcuts."
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding WindowShortcutsStatus}"
+                                       Visibility="{Binding WindowShortcuts, Converter={StaticResource BoolVisibility}}"
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ShortcutConflicts}"
+                                       Visibility="{Binding HasShortcutConflicts, Converter={StaticResource BoolVisibility}}"
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                                       TextWrapping="Wrap" />
+                            <TextBlock Text="View and change keys on the Hotkeys page."
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       TextWrapping="Wrap" />
+                            <HyperlinkButton Content="Open Hotkeys"
+                                             Command="{Binding ManageShortcutsCommand}"
+                                             Visibility="{Binding WindowShortcuts, Converter={StaticResource BoolVisibility}}"
+                                             AutomationProperties.Name="Open the Hotkeys page" />
+                        </StackPanel>
+                    </settings:SettingsCard.Description>
+                    <ToggleSwitch IsOn="{Binding WindowShortcuts, Mode=TwoWay}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding WindowShortcutsCanToggle}"
+                                  AutomationProperties.Name="Window shortcuts" />
+                </settings:SettingsCard>
+                <StackPanel Spacing="8" Margin="0,4,0,8"
+                            Visibility="{Binding WindowShortcuts, Converter={StaticResource BoolVisibility}}">
+                    <settings:SettingsCard Header="Resize touching windows together"
+                        Description="Resizing the active window also resizes the windows that touch it, so they keep a shared border. Off resizes only the active window.">
+                        <ToggleSwitch IsOn="{Binding ResizeTouchingWindowsTogether, Mode=TwoWay}"
+                                      AutomationProperties.Name="Resize touching windows together" />
+                    </settings:SettingsCard>
+                    <Button Content="Choose file…" Command="{Binding ChooseShortcutsDllCommand}" MinHeight="32"
+                            HorizontalAlignment="Left"
+                            AutomationProperties.Name="Choose VirtualDesktopAccessor.dll"
+                            Visibility="{Binding WindowShortcutsDesktopUnavailable, Converter={StaticResource BoolVisibility}}" />
+                    <InfoBar Severity="Warning" IsOpen="{Binding AutoHotkeyRunning, Mode=OneWay}" IsClosable="False"
+                             Title="AutoHotkey is running"
+                             Message="If it uses the same shortcuts, it handles them before FlowDesk." />
+                    <settings:SettingsCard Header="Terminal program"
+                        Description="Program that Alt+Enter starts in your profile folder. Leave blank to use Windows Terminal if available, otherwise Command Prompt; FlowDesk adds no arguments.">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox Text="{Binding TerminalProgram, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     MinHeight="32"
+                                     Width="180" PlaceholderText="Default terminal"
+                                     AutomationProperties.Name="Terminal program" />
+                            <Button Content="Use default" Command="{Binding UseDefaultTerminalCommand}" MinHeight="32"
+                                    HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Use the default terminal program" />
+                        </StackPanel>
+                    </settings:SettingsCard>
+                </StackPanel>
+            </StackPanel>
+            <StackPanel x:Name="PaletteSection" Spacing="4" Visibility="Collapsed">
+                <TextBlock Text="Opening" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,8" />
                 <settings:SettingsCard Header="Command palette">
                     <settings:SettingsCard.Description>
                         <StackPanel Spacing="2">
@@ -128,7 +167,7 @@
                         </StackPanel>
                     </settings:SettingsCard.Description>
                     <ToggleSwitch IsOn="{Binding CommandPalette, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
                                   AutomationProperties.Name="Command palette" />
                 </settings:SettingsCard>
                 <settings:SettingsCard Header="Show the palette on"
@@ -155,13 +194,14 @@
                         </StackPanel>
                     </settings:SettingsCard.Description>
                     <ToggleSwitch IsOn="{Binding PaletteWindowsKey, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteWindowsKeyCanToggle}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteWindowsKeyCanToggle}"
                                   AutomationProperties.Name="Open with the Windows key" />
                 </settings:SettingsCard>
+                <TextBlock Text="What it finds" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
                 <settings:SettingsCard Header="Open windows"
                     Description="Switch to another open window from the palette.">
                     <ToggleSwitch IsOn="{Binding PaletteWindowsEnabled, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
                                   AutomationProperties.Name="Open windows in the command palette" />
                 </settings:SettingsCard>
                 <settings:SettingsCard Header="File search">
@@ -178,52 +218,46 @@
                         </StackPanel>
                     </settings:SettingsCard.Description>
                     <ToggleSwitch IsOn="{Binding PaletteFilesEnabled, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
                                   AutomationProperties.Name="File search in the command palette" />
                 </settings:SettingsCard>
-                <settings:SettingsCard Header="Edge bookmarks"
-                    Description="Search bookmarks from all Edge profiles with b or in mixed results.">
-                    <ToggleSwitch IsOn="{Binding PaletteEdgeBookmarks, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
-                                  AutomationProperties.Name="Edge bookmarks in the command palette" />
-                </settings:SettingsCard>
-                <settings:SettingsCard Header="Chrome bookmarks"
-                    Description="Search bookmarks from all Chrome profiles with b or in mixed results.">
-                    <ToggleSwitch IsOn="{Binding PaletteChromeBookmarks, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
-                                  AutomationProperties.Name="Chrome bookmarks in the command palette" />
-                </settings:SettingsCard>
-                <settings:SettingsCard Header="Firefox bookmarks"
-                    Description="Search bookmarks from all Firefox profiles with b or in mixed results.">
-                    <ToggleSwitch IsOn="{Binding PaletteFirefoxBookmarks, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
-                                  AutomationProperties.Name="Firefox bookmarks in the command palette" />
-                </settings:SettingsCard>
-                <settings:SettingsCard Header="Run history" Description="Keep the last 20 command lines used with the &gt; prefix.">
-                    <Button Content="Clear history" Command="{Binding ClearPaletteRunHistoryCommand}"
-                            AutomationProperties.Name="Clear palette run history" />
-                </settings:SettingsCard>
-                <settings:SettingsCard Header="Search memory"
-                    Description="The result you pick for a search comes first the next time you type it. Clearing forgets these picks; results you use often still rank higher.">
-                    <Button Content="Clear memory" Command="{Binding ClearPaletteSearchMemoryCommand}"
-                            AutomationProperties.Name="Clear palette search memory" />
-                </settings:SettingsCard>
+                <settings:SettingsExpander Header="Browser bookmarks"
+                    Description="Search bookmarks from all profiles with b or in mixed results.">
+                    <settings:SettingsExpander.Items>
+                        <settings:SettingsCard Header="Edge bookmarks">
+                            <ToggleSwitch IsOn="{Binding PaletteEdgeBookmarks, Mode=TwoWay}"
+                                          AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
+                                          AutomationProperties.Name="Edge bookmarks in the command palette" />
+                        </settings:SettingsCard>
+                        <settings:SettingsCard Header="Chrome bookmarks">
+                            <ToggleSwitch IsOn="{Binding PaletteChromeBookmarks, Mode=TwoWay}"
+                                          AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
+                                          AutomationProperties.Name="Chrome bookmarks in the command palette" />
+                        </settings:SettingsCard>
+                        <settings:SettingsCard Header="Firefox bookmarks">
+                            <ToggleSwitch IsOn="{Binding PaletteFirefoxBookmarks, Mode=TwoWay}"
+                                          AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
+                                          AutomationProperties.Name="Firefox bookmarks in the command palette" />
+                        </settings:SettingsCard>
+                    </settings:SettingsExpander.Items>
+                </settings:SettingsExpander>
                 <settings:SettingsCard Header="Calculator"
                     Description="Math, unit conversion and time zones in the search box.">
                     <ToggleSwitch IsOn="{Binding PaletteCalculatorEnabled, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
                                   AutomationProperties.Name="Calculator in the command palette" />
                 </settings:SettingsCard>
                 <settings:SettingsCard Header="System commands"
                     Description="Lock, sleep and other Windows commands.">
                     <ToggleSwitch IsOn="{Binding PaletteSystemEnabled, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
                                   AutomationProperties.Name="System commands in the command palette" />
                 </settings:SettingsCard>
+                <TextBlock Text="Web search" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
                 <settings:SettingsCard Header="Web search"
                     Description="Search the web from the palette.">
                     <ToggleSwitch IsOn="{Binding PaletteWebEnabled, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
                                   AutomationProperties.Name="Web search in the command palette" />
                 </settings:SettingsCard>
                 <settings:SettingsCard Header="Search engine">
@@ -257,11 +291,142 @@
                 <settings:SettingsCard Header="Show a web search row"
                     Description="Adds &#x201C;Search the web for &#x2026;&#x201D; at the bottom of results. Nothing is sent until you press Enter.">
                     <ToggleSwitch IsOn="{Binding PaletteWebFallback, Mode=TwoWay}"
-                                  IsEnabled="{Binding PaletteCanToggle}"
+                                  AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
                                   AutomationProperties.Name="Show a web search row" />
                 </settings:SettingsCard>
-                </settings:SettingsExpander.Items>
-            </settings:SettingsExpander>
+                <TextBlock Text="History" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
+                <settings:SettingsCard Header="Run history" Description="Keep the last 20 command lines used with the &gt; prefix.">
+                    <Button Content="Clear history" Command="{Binding ClearPaletteRunHistoryCommand}"
+                            AutomationProperties.Name="Clear palette run history" />
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="Search memory"
+                    Description="The result you pick for a search comes first the next time you type it. Clearing forgets these picks; results you use often still rank higher.">
+                    <Button Content="Clear memory" Command="{Binding ClearPaletteSearchMemoryCommand}"
+                            AutomationProperties.Name="Clear palette search memory" />
+                </settings:SettingsCard>
+            </StackPanel>
+            <StackPanel x:Name="AiSection" Spacing="4" Visibility="Collapsed">
+                <local:AiSettingsPanel Margin="0,16,0,0" />
+            </StackPanel>
+            <StackPanel x:Name="ClipboardSection" Spacing="4" Visibility="Collapsed">
+                <settings:SettingsCard Header="Clipboard history">
+                    <settings:SettingsCard.Description>
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="Keep up to 50 copied texts, pictures and files. Cleared when turned off."
+                                       Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ClipboardStatus}" Style="{StaticResource CaptionTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </settings:SettingsCard.Description>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="Clear" Command="{Binding ClearClipboardCommand}" MinHeight="32"
+                                AutomationProperties.Name="Clear clipboard history" />
+                        <ToggleSwitch IsOn="{Binding ClipboardHistory, Mode=TwoWay}" AllowFocusWhenDisabled="True" IsEnabled="{Binding PaletteCanToggle}"
+                                      AutomationProperties.Name="Clipboard history" />
+                    </StackPanel>
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="Keep clipboard history across restarts"
+                    Description="Save clipboard history encrypted for this Windows account. Off keeps history in memory only (50 items).">
+                    <ToggleSwitch IsOn="{Binding ClipboardPersistenceEnabled, Mode=TwoWay}"
+                                  AutomationProperties.Name="Keep clipboard history across restarts" />
+                </settings:SettingsCard>
+            </StackPanel>
+            <StackPanel x:Name="MoreSection" Spacing="4" Visibility="Collapsed">
+                <TextBlock Text="Desktop" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,8,0,8" />
+                <StackPanel Spacing="4">
+                    <settings:SettingsCard Header="Quick Look"
+                        Description="Preview the file selected in File Explorer or on the desktop with Space.">
+                        <ToggleSwitch IsOn="{Binding QuickLook, Mode=TwoWay}"
+                                      AutomationProperties.Name="Quick Look file preview" />
+                    </settings:SettingsCard>
+                    <InfoBar Severity="Warning" IsOpen="{Binding HasQuickLookConflict, Mode=OneWay}" IsClosable="False"
+                             Title="Another preview tool is running"
+                             Message="{Binding QuickLookConflict}" />
+                </StackPanel>
+                <StackPanel Spacing="4">
+                    <settings:SettingsCard Header="Hot corners"
+                        Description="Rest in an outer screen corner briefly to run an action.">
+                        <ToggleSwitch IsOn="{Binding HotCorners, Mode=TwoWay}"
+                                      AllowFocusWhenDisabled="True" IsEnabled="{Binding HotCornersCanToggle}"
+                                      AutomationProperties.Name="Hot corners" />
+                    </settings:SettingsCard>
+                    <StackPanel Spacing="8" Margin="0,4,0,8"
+                                Visibility="{Binding HotCorners, Converter={StaticResource BoolVisibility}}">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Top-left" VerticalAlignment="Center"
+                                       Style="{StaticResource BodyTextBlockStyle}" />
+                            <ComboBox Grid.Column="1" MinWidth="180" IsEnabled="{Binding HotCornersCanToggle}"
+                                      ItemsSource="{Binding HotCornerActions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedIndex="{Binding HotCornerTopLeftIndex, Mode=TwoWay}"
+                                      AutomationProperties.Name="Top-left hot corner action" />
+                        </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Top-right" VerticalAlignment="Center"
+                                       Style="{StaticResource BodyTextBlockStyle}" />
+                            <ComboBox Grid.Column="1" MinWidth="180" IsEnabled="{Binding HotCornersCanToggle}"
+                                      ItemsSource="{Binding HotCornerActions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedIndex="{Binding HotCornerTopRightIndex, Mode=TwoWay}"
+                                      AutomationProperties.Name="Top-right hot corner action" />
+                        </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Bottom-left" VerticalAlignment="Center"
+                                       Style="{StaticResource BodyTextBlockStyle}" />
+                            <ComboBox Grid.Column="1" MinWidth="180" IsEnabled="{Binding HotCornersCanToggle}"
+                                      ItemsSource="{Binding HotCornerActions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedIndex="{Binding HotCornerBottomLeftIndex, Mode=TwoWay}"
+                                      AutomationProperties.Name="Bottom-left hot corner action" />
+                        </Grid>
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Bottom-right" VerticalAlignment="Center"
+                                       Style="{StaticResource BodyTextBlockStyle}" />
+                            <ComboBox Grid.Column="1" MinWidth="180" IsEnabled="{Binding HotCornersCanToggle}"
+                                      ItemsSource="{Binding HotCornerActions}"
+                                      DisplayMemberPath="Label"
+                                      SelectedIndex="{Binding HotCornerBottomRightIndex, Mode=TwoWay}"
+                                      AutomationProperties.Name="Bottom-right hot corner action" />
+                        </Grid>
+                        <TextBlock Text="Outer corners only. Dragging and full-screen apps suspend hot corners."
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+                <settings:SettingsCard Header="Game mode"
+                    Description="Turns off shortcuts and gestures except the command palette and game-mode toggle. Focus and keeping the active workspace up to date continue in the background.">
+                    <ToggleSwitch IsOn="{x:Bind Hotkeys.GameMode, Mode=TwoWay}" AutomationProperties.Name="Game mode" />
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="Turn on game mode automatically while a full-screen game runs"
+                    Description="Turns off again when Windows leaves full-screen game mode. A game mode you turn on yourself stays on.">
+                    <ToggleSwitch IsOn="{x:Bind Hotkeys.AutoGameMode, Mode=TwoWay}" AutomationProperties.Name="Automatic game mode" />
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="Launch timeout"
+                    Description="Seconds to wait for each app to show its window when opening a workspace.">
+                    <NumberBox Value="{Binding LaunchTimeout, Mode=TwoWay}" Minimum="10" Maximum="60"
+                               SmallChange="1" LargeChange="5" SpinButtonPlacementMode="Compact"
+                               Width="140" AutomationProperties.Name="Launch timeout in seconds" />
+                </settings:SettingsCard>
+                <local:PlacementRulesPanel x:Name="PlacementRules" />
+                <TextBlock Text="Palette extras" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
                 <settings:SettingsExpander Header="Custom commands"
                     Description="Run your own links, files, programs and PowerShell scripts from the palette.">
                     <settings:SettingsExpander.Items>
@@ -315,142 +480,32 @@
                         </settings:SettingsCard>
                     </settings:SettingsExpander.Items>
                 </settings:SettingsExpander>
-                <settings:SettingsExpander Header="AI answers"
-                    Description="Answers from a provider you choose. Off until configured.">
-                    <settings:SettingsExpander.Items>
-                        <settings:SettingsCard HorizontalContentAlignment="Stretch" ContentAlignment="Vertical">
-                            <local:AiSettingsPanel />
-                        </settings:SettingsCard>
-                    </settings:SettingsExpander.Items>
-                </settings:SettingsExpander>
-            <local:ContentSettingsPanel />
-            <TextBlock Text="Quick Look &amp; hot corners" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
-            <StackPanel Spacing="4">
-                <settings:SettingsCard Header="Quick Look"
-                    Description="Preview the file selected in File Explorer or on the desktop with Space.">
-                    <ToggleSwitch IsOn="{Binding QuickLook, Mode=TwoWay}"
-                                  AutomationProperties.Name="Quick Look file preview" />
-                </settings:SettingsCard>
-                <InfoBar Severity="Warning" IsOpen="{Binding HasQuickLookConflict, Mode=OneWay}" IsClosable="False"
-                         Title="Another preview tool is running"
-                         Message="{Binding QuickLookConflict}" />
-            </StackPanel>
-            <StackPanel Spacing="4">
-                <settings:SettingsCard Header="Hot corners"
-                    Description="Rest in an outer screen corner briefly to run an action.">
-                    <ToggleSwitch IsOn="{Binding HotCorners, Mode=TwoWay}"
-                                  IsEnabled="{Binding HotCornersCanToggle}"
-                                  AutomationProperties.Name="Hot corners" />
-                </settings:SettingsCard>
-                <StackPanel Spacing="8" Margin="0,4,0,8"
-                            Visibility="{Binding HotCorners, Converter={StaticResource BoolVisibility}}">
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Top-left" VerticalAlignment="Center"
-                                   Style="{StaticResource BodyTextBlockStyle}" />
-                        <ComboBox Grid.Column="1" MinWidth="180" IsEnabled="{Binding HotCornersCanToggle}"
-                                  ItemsSource="{Binding HotCornerActions}"
-                                  DisplayMemberPath="Label"
-                                  SelectedIndex="{Binding HotCornerTopLeftIndex, Mode=TwoWay}"
-                                  AutomationProperties.Name="Top-left hot corner action" />
-                    </Grid>
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Top-right" VerticalAlignment="Center"
-                                   Style="{StaticResource BodyTextBlockStyle}" />
-                        <ComboBox Grid.Column="1" MinWidth="180" IsEnabled="{Binding HotCornersCanToggle}"
-                                  ItemsSource="{Binding HotCornerActions}"
-                                  DisplayMemberPath="Label"
-                                  SelectedIndex="{Binding HotCornerTopRightIndex, Mode=TwoWay}"
-                                  AutomationProperties.Name="Top-right hot corner action" />
-                    </Grid>
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Bottom-left" VerticalAlignment="Center"
-                                   Style="{StaticResource BodyTextBlockStyle}" />
-                        <ComboBox Grid.Column="1" MinWidth="180" IsEnabled="{Binding HotCornersCanToggle}"
-                                  ItemsSource="{Binding HotCornerActions}"
-                                  DisplayMemberPath="Label"
-                                  SelectedIndex="{Binding HotCornerBottomLeftIndex, Mode=TwoWay}"
-                                  AutomationProperties.Name="Bottom-left hot corner action" />
-                    </Grid>
-                    <Grid ColumnSpacing="12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="Bottom-right" VerticalAlignment="Center"
-                                   Style="{StaticResource BodyTextBlockStyle}" />
-                        <ComboBox Grid.Column="1" MinWidth="180" IsEnabled="{Binding HotCornersCanToggle}"
-                                  ItemsSource="{Binding HotCornerActions}"
-                                  DisplayMemberPath="Label"
-                                  SelectedIndex="{Binding HotCornerBottomRightIndex, Mode=TwoWay}"
-                                  AutomationProperties.Name="Bottom-right hot corner action" />
-                    </Grid>
-                    <TextBlock Text="Outer corners only. Dragging and full-screen apps suspend hot corners."
-                               Style="{StaticResource CaptionTextBlockStyle}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                               TextWrapping="Wrap" />
-                </StackPanel>
-            </StackPanel>
-            <TextBlock Text="Clipboard history" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
-            <settings:SettingsCard Header="Clipboard history">
-                <settings:SettingsCard.Description>
-                    <StackPanel Spacing="2">
-                        <TextBlock Text="Keep up to 50 text items in memory. Cleared when turned off or FlowDesk exits."
-                                   Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding ClipboardStatus}" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                <local:ContentSettingsPanel />
+                <TextBlock Text="Data" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
+                <settings:SettingsCard Header="Back up or move FlowDesk"
+                    Description="Export a backup or import settings from another PC.">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button x:Name="ExportTransferButton" Content="Export…" Click="ExportTransfer_Click" MinHeight="32"
+                                AutomationProperties.Name="Export FlowDesk settings" />
+                        <Button x:Name="ImportTransferButton" Content="Import…" Click="ImportTransfer_Click" MinHeight="32"
+                                AutomationProperties.Name="Import FlowDesk settings" />
                     </StackPanel>
-                </settings:SettingsCard.Description>
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="Clear" Command="{Binding ClearClipboardCommand}" MinHeight="32"
-                            AutomationProperties.Name="Clear clipboard history" />
-                    <ToggleSwitch IsOn="{Binding ClipboardHistory, Mode=TwoWay}" IsEnabled="{Binding PaletteCanToggle}"
-                                  AutomationProperties.Name="Clipboard history" />
-                </StackPanel>
-            </settings:SettingsCard>
-            <TextBlock Text="Data" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
-            <settings:SettingsCard Header="Back up or move FlowDesk"
-                Description="Export a backup or import settings from another PC.">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button x:Name="ExportTransferButton" Content="Export…" Click="ExportTransfer_Click" MinHeight="32"
-                            AutomationProperties.Name="Export FlowDesk settings" />
-                    <Button x:Name="ImportTransferButton" Content="Import…" Click="ImportTransfer_Click" MinHeight="32"
-                            AutomationProperties.Name="Import FlowDesk settings" />
-                </StackPanel>
-            </settings:SettingsCard>
-            <settings:SettingsCard Header="Data folder"
-                Description="Workspaces, focus sessions and app settings.">
-                <Button Content="Open folder" Command="{Binding OpenDataFolderCommand}" MinHeight="32" />
-            </settings:SettingsCard>
-            <TextBlock Text="About" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
-            <settings:SettingsCard Header="Onboarding tour"
-                Description="Walk through the main screens again.">
-                <Button Content="Show the tour again" Command="{Binding ReplayTourCommand}" MinHeight="32" />
-            </settings:SettingsCard>
-            <settings:SettingsCard Header="About" Description="{Binding VersionText}">
-                <StackPanel Spacing="8">
-                    <Button Content="Open log folder" Command="{Binding OpenLogFolderCommand}" MinHeight="32" />
-                    <HyperlinkButton Content="Release notes and updates"
-                                     Command="{Binding OpenReleaseNotesCommand}" />
-                </StackPanel>
-            </settings:SettingsCard>
-            <settings:SettingsCard Header="Check for updates"
-                Description="Look for a new FlowDesk version once a day. Updates install only when you click Install now.">
-                <ToggleSwitch IsOn="{Binding CheckForUpdates, Mode=TwoWay}"
-                              AutomationProperties.Name="Check for updates" />
-            </settings:SettingsCard>
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="Data folder"
+                    Description="Workspaces, focus sessions and app settings. The backups folder keeps your workspaces from the last 7 days you changed them.">
+                    <Button Content="Open folder" Command="{Binding OpenDataFolderCommand}" MinHeight="32" />
+                </settings:SettingsCard>
+                <TextBlock Text="Other" Style="{StaticResource BodyStrongTextBlockStyle}" Margin="0,24,0,8" />
+                <settings:SettingsCard x:Name="AdvancedModeCard" Header="Advanced mode" IsTabStop="False"
+                    Description="Find trusted third-party tools for changes to Windows itself. Review the precautions before turning this on.">
+                    <ToggleSwitch x:Name="AdvancedModeSwitch" AutomationProperties.Name="Advanced mode"
+                                  Toggled="AdvancedMode_Toggled" />
+                </settings:SettingsCard>
+                <settings:SettingsCard Header="Onboarding tour"
+                    Description="Walk through the main screens again.">
+                    <Button Content="Show the tour again" Command="{Binding ReplayTourCommand}" MinHeight="32" />
+                </settings:SettingsCard>
+            </StackPanel>
         </StackPanel>
         </views:PageScrollPanel>
     </ScrollViewer>

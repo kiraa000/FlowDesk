@@ -72,6 +72,7 @@ public sealed class AppServices : ObservableObject, IDisposable
             siteDiagnostic: FocusSiteDiagnostics.Enabled ? FocusSiteDiagnostics.Write : null);
         Roaming = new(Windows, Desktops, new SingleWindowMemory(Path.Combine(Store.Folder, "single-window-apps.json")),
             () => Hotkeys.GameMode, Focus.BlocksRoaming,
+            desktopHint: DesktopChangeHint.Read,
             pinnedWindows: new PinnedWindowRegistry(Path.Combine(Store.Folder, "pinned-windows.json")),
             diagnostic: Hotkeys.RecordRoaming);
         Restorer = new(Windows, new ShellLauncher(), Tracker, desktops: Desktops, roaming: Roaming);
@@ -147,7 +148,7 @@ public sealed class AppServices : ObservableObject, IDisposable
             FocusStats.Trim(stats, FocusStats.DayOf(DateTimeOffset.Now));
             if (statsRecovered is not null)
                 warning = (warning is null ? "" : warning + "\n") +
-                    "Your focus history was damaged; a fresh history was started.";
+                    "Your focus history was damaged; the last good copy was loaded where available.";
             return (data, settings, stats, warning);
         });
         Data = loaded.data; Settings = loaded.settings; Stats = loaded.stats; RecoveryMessage = loaded.warning;

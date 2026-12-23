@@ -19,6 +19,13 @@ public sealed class ClipboardSettingsTests
         s.ClipboardHistoryEnabled = false;
         Assert.False(AppSettings.FromJson(s.ToJson()).ClipboardHistoryEnabled);
     }
+    [Fact] public void StatusSaysWhereTheHistoryIsKept()
+    {
+        Assert.Contains("Memory only", UxDecisions.ClipboardStorage(false));
+        Assert.DoesNotContain("Memory only", UxDecisions.ClipboardStorage(true));
+        string markup = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "AppSources", "Views", "SettingsPage.xaml"));
+        Assert.DoesNotContain("or FlowDesk exits", markup); // wrong while history is kept across restarts
+    }
     [Fact] public void PasteInputMatchesX64AbiAndIsTagged()
     {
         Assert.Equal(40, Marshal.SizeOf<ClipboardInput>());

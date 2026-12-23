@@ -50,7 +50,7 @@ public sealed class SingleWindowMemory(string? path = null)
 public sealed class RoamingWindows(IWindowSystem windows, IVirtualDesktops desktops,
     SingleWindowMemory? memory = null, Func<bool>? gameMode = null, Func<WindowInfo, bool>? blocked = null,
     bool watchAutomatically = true, TimeProvider? time = null, PinnedWindowRegistry? pinnedWindows = null,
-    Action<RoamingDiagnostic>? diagnostic = null) : IDisposable
+    Action<RoamingDiagnostic>? diagnostic = null, Func<string?>? desktopHint = null) : IDisposable
 {
     public SingleWindowMemory Memory { get; } = memory ?? new();
     private readonly object gate = new();
@@ -60,6 +60,10 @@ public sealed class RoamingWindows(IWindowSystem windows, IVirtualDesktops deskt
     private bool disposed;
     private int? lastDesktop;
     private DateTimeOffset? lastSweep;
+    private string? lastHint;
+    private int confirmTicks;
+    /// <summary>Real desktop reads after a hint change, in case Windows reports it before the switch is complete.</summary>
+    private const int ConfirmTicks = 4;
     /// <summary>Closed/unpinned windows are still noticed at least this often between desktop switches.</summary>
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(2);
     private sealed class Entry(WindowInfo window, IReadOnlyDictionary<int, SavedWindow> placements, bool ownsPin, string? identity)
@@ -140,8 +144,26 @@ public sealed class RoamingWindows(IWindowSystem windows, IVirtualDesktops deskt
         }
     }
     public void Tick() { lock (gate) { if (!disposed) TickLocked(); } }
+    /// <summary>
+    /// True when a cheap hint says the desktop did not change, so this tick needs no desktop call. An unknown
+    /// hint, a pending placement or a due sweep always takes the full path; the sweep also covers a missed hint.
+    /// </summary>
+    private bool QuietByHint()
+    {
+        if (desktopHint?.Invoke() is not { } hint) return false;
+        if (hint != lastHint) { lastHint = hint; confirmTicks = ConfirmTicks; }
+        if (confirmTicks > 0) { confirmTicks--; return false; }
+        return lastDesktop is not null && lastSweep is { } swept && clock.GetUtcNow() - swept < SweepInterval
+            && entries.All(e => e.LastDesktop == lastDesktop);
+    }
     private void TickLocked()
     {
+        if (QuietByHint())
+        {
+            foreach (var entry in entries)
+                if (IsBlocked(entry.Window)) Trace(RoamingDecision.Blocked, lastDesktop);
+            return;
+        }
         int? desktop = desktops.GetCurrent();
         bool desktopChanged = desktop != lastDesktop;
         lastDesktop = desktop;

@@ -76,6 +76,10 @@
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteFileBackends.cs" Link="PaletteFileBackends.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\AdvancedToolService.cs" Link="AdvancedToolService.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteShellIndex.cs" Link="PaletteShellIndex.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\CoalescedRefresh.cs" Link="CoalescedRefresh.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\ShellLinkTarget.cs" Link="ShellLinkTarget.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\StaWorkQueue.cs" Link="StaWorkQueue.cs" />
+    <Compile Include="..\..\src\FlowDesk.App\Services\SettingsSearch.cs" Link="SettingsSearch.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\ShellInstalledAppSource.cs" Link="ShellInstalledAppSource.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\PaletteV3Sources.cs" Link="PaletteV3Sources.cs" />
     <Compile Include="..\..\src\FlowDesk.App\Services\AiFileFindCommandSource.cs" Link="AiFileFindCommandSource.cs" />

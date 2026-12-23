@@ -99,10 +99,16 @@ public static class PaletteResultMerge
         else if (ranked[^1].Item.Kind == CommandKind.Ai) tail.Add(ranked[^1]);
         return [.. ranked.Take(80 - tail.Count), .. tail];
     }
-    public static int Selection(IReadOnlyList<CommandMatch> results, string? selectedId)
+    /// <summary>
+    /// Keeps the selected row while slower sources arrive. A web or AI fallback that is only selected because
+    /// nothing better was there yet gives way to the first real result, unless <paramref name="keepFallback"/>.
+    /// </summary>
+    public static int Selection(IReadOnlyList<CommandMatch> results, string? selectedId, bool keepFallback = true)
     {
         if (results.Count == 0) return -1;
-        for (int i = 0; i < results.Count; i++) if (results[i].Item.Id == selectedId) return i;
+        for (int i = 0; i < results.Count; i++)
+            if (results[i].Item.Id == selectedId)
+                return keepFallback || Group(results[i], PaletteMode.Commands) < 4 ? i : 0;
         return 0;
     }
 }

@@ -10,7 +10,7 @@ public sealed class PaletteQuickLookSourceTests
         Assert.Contains("\"Ctrl+Y\", KeepsPaletteOpen: true", files);
         string service = Source("Services", "CommandPaletteService.cs");
         Assert.Contains("services.QuickLook.ShowPath(path, window.Handle)", service);
-        Assert.Contains("Turn on Quick Look in Settings", service);
+        Assert.Contains("Turn on Quick Look in Settings > More settings", service);
         Assert.Contains("if (pathSession.Active) return", Source("Services", "QuickLookService.cs"));
         string window = Source("Views", "CommandPaletteWindow.xaml.cs");
         Assert.Contains("VirtualKey.Escape && ClosePreview?.Invoke() == true", window);

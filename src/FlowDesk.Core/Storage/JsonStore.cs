@@ -20,7 +20,7 @@ public sealed class FlowDeskData
 /// JSON persistence in %LOCALAPPDATA%\FlowDesk\flowdesk.json. Writes are atomic (temp file + replace) and
 /// keep one backup; a corrupt file is set aside instead of being overwritten, so data is never silently lost.
 /// </summary>
-public sealed class JsonStore(string? folder = null)
+public sealed class JsonStore(string? folder = null, TimeProvider? time = null)
 {
     public static readonly JsonSerializerOptions Options = new()
     {
@@ -30,9 +30,26 @@ public sealed class JsonStore(string? folder = null)
     };
 
     private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly DailyBackups backups = new(time ?? TimeProvider.System);
     private RecoverableJsonFile? recovery;
+    // Only a file this process read or wrote successfully may become a dated backup.
+    private bool currentFileIsGood;
 
-    public string Folder { get; } = folder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk");
+    /// <summary>
+    /// The user's data folder. Debug builds can use another one (FLOWDESK_DATA_FOLDER, full path), so a
+    /// development build runs beside the installed app without touching its data.
+    /// </summary>
+    public static string DefaultFolder
+    {
+        get
+        {
+#if DEBUG
+            if (Environment.GetEnvironmentVariable("FLOWDESK_DATA_FOLDER") is { } other && Path.IsPathFullyQualified(other)) return other;
+#endif
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FlowDesk");
+        }
+    }
+    public string Folder { get; } = folder ?? DefaultFolder;
     public string FilePath => Path.Combine(Folder, "flowdesk.json");
     public bool CanSave => recovery?.CanSave ?? true;
     public const string NewerVersionMessage = "This data was saved by a newer FlowDesk version. Changes are not saved until you update.";
@@ -43,7 +60,9 @@ public sealed class JsonStore(string? folder = null)
     public FlowDeskData Load(out string? recoveredFrom)
     {
         recovery ??= new(FilePath);
-        return recovery.Load(Read, () => new FlowDeskData(), out recoveredFrom);
+        var data = recovery.Load(Read, () => new FlowDeskData(), out recoveredFrom);
+        currentFileIsGood = recoveredFrom is null && !recovery.LoadedNewerVersion;
+        return data;
     }
 
     private static FlowDeskData Read(string path)
@@ -84,8 +103,10 @@ public sealed class JsonStore(string? folder = null)
             string tmp = FilePath + ".tmp";
             await using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
                 await JsonSerializer.SerializeAsync(fs, data, Options, ct).ConfigureAwait(false);
+            if (currentFileIsGood) backups.KeepBeforeFirstChangeToday(FilePath);
             if (File.Exists(FilePath)) File.Replace(tmp, FilePath, FilePath + ".bak", ignoreMetadataErrors: true);
             else File.Move(tmp, FilePath);
+            currentFileIsGood = true;
         }
         finally { _lock.Release(); }
     }

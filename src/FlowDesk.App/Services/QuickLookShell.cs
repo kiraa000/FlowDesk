@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using FlowDesk.Core.QuickLook;
 
@@ -14,7 +13,7 @@ internal sealed record QuickLookItem(string Identity, string Name, string? Path,
 /// busy lease until its callback returns; repeated Space never accumulates hung threads/RCWs.</summary>
 internal sealed class QuickLookShell : IDisposable
 {
-    private readonly BlockingCollection<Action> work = new(ShellPreviewQueries.QueueCapacity);
+    private readonly StaWorkQueue<Action> work = new(ShellPreviewQueries.QueueCapacity);
     private int disposed;
     private readonly ShellPreviewQueries queries;
     // Acquired/released exclusively on our STA. ShellWindows remains a live collection; cache only
@@ -86,12 +85,7 @@ internal sealed class QuickLookShell : IDisposable
         OleInitialize(0);
         try
         {
-            while (!work.IsCompleted)
-            {
-                if (work.TryTake(out var action, 20)) action();
-                while (PeekMessageW(out var message, 0, 0, 0, 1))
-                { TranslateMessage(ref message); DispatchMessageW(ref message); }
-            }
+            while (work.WaitTake(out var action)) action();
         }
         finally { ReleaseShell(); OleUninitialize(); }
     }
@@ -218,13 +212,8 @@ internal sealed class QuickLookShell : IDisposable
         if (Interlocked.Exchange(ref disposed, 1) == 0) { queries.Dispose(); work.CompleteAdding(); }
         // Never join: Explorer may be unresponsive inside a COM call. Background thread exits when it returns.
     }
-    [StructLayout(LayoutKind.Sequential)] private struct Message
-    { public nint Hwnd; public uint Id; public nuint WParam; public nint LParam; public uint Time; public int X, Y; public uint Private; }
     [DllImport("ole32.dll")] private static extern int OleInitialize(nint reserved);
     [DllImport("ole32.dll")] private static extern void OleUninitialize();
-    [DllImport("user32.dll")] private static extern bool PeekMessageW(out Message message, nint hwnd, uint min, uint max, uint remove);
-    [DllImport("user32.dll")] private static extern bool TranslateMessage(ref Message message);
-    [DllImport("user32.dll")] private static extern nint DispatchMessageW(ref Message message);
     [StructLayout(LayoutKind.Sequential)] private struct Size { public int Width, Height; }
     [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IShellItemImageFactory { void GetImage(Size size, uint flags, out nint bitmap); }

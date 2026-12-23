@@ -29,7 +29,7 @@ The custom-command editor closes its dialog before the shared picker opens, then
 - Workspace editor: previously bespoke name-only Installed/Open windows dialog with ComboBox. Shared picker now.
 - Workspace details: previously .exe file picker and separate running-window picker. Shared picker now.
 - Focus blocked/allowed lists: previously running-window picker or .exe browse. Shared multi-select picker now.
-- Settings > Custom commands > Program: previously .exe browse. Shared picker now; arguments retained,
+- Settings > More settings > Custom commands > Program: previously .exe browse. Shared picker now; arguments retained,
   packaged targets use shell:AppsFolder and cannot request administrator/arguments.
 - Palette personalization: pins/aliases are actions on existing indexed results, not a separate app browser.
   It already uses Shell installed apps with icons; no .exe prompt. Preserved to retain stable result IDs.

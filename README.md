@@ -1,16 +1,41 @@
 # FlowDesk
 
-FlowDesk is a native Windows 11 app that saves the windows you have open as a **workspace** and puts them back
-with one click: it relaunches the apps, files, folders and websites, and moves every window to where it was
-(including other monitors and maximized windows). It also arranges real windows into **layouts** and runs
-**focus sessions** that close distracting apps.
+**Get back to work in one click.** FlowDesk remembers the apps, files, folders and websites you use for a task, and
+where every window belongs. Click a workspace and it all comes back: on the right monitor, on the right desktop, at
+the right size.
 
-Built with C#, .NET 10 and WinUI 3 (Windows App SDK), unpackaged and self-contained.
+[Download for Windows 11](https://github.com/kiraa000/FlowDesk/releases/latest) ·
+[Getting started](GETTING-STARTED.md) · [What is new](CHANGELOG.md)
 
-Development version: **FlowDesk 1.4.4**. New here? Read [GETTING-STARTED.md](GETTING-STARTED.md) (install, use, develop, release).
-See [the changelog](CHANGELOG.md) for changes not yet released.
+## Why
 
-## Features
+Changing from studying to coding on Windows means opening the same apps and dragging the same windows, several
+times a day. FlowDesk turns that into one action:
+
+1. **Arrange** your windows the way you like them for one task.
+2. **Save** them as a workspace, for example "Coding".
+3. **Switch.** Open "Study" and your coding windows step aside. Go back, and they return exactly as you left them.
+
+## The three things it does
+
+- **Workspaces** bring back a whole task: apps, files, links, monitors and virtual desktops.
+- **Window shortcuts** snap, move and focus windows from the keyboard, and jump between virtual desktops.
+- **The command palette** (Win+Alt+Space) finds apps, windows, files, answers and actions from one box.
+
+**Focus sessions** help you stay there: they close distracting apps and websites for 25, 50 or 90 minutes.
+
+FlowDesk runs on your PC without an account or telemetry. AI answers are optional, use your own key, and send
+nothing until you press Enter.
+
+Built with C#, .NET 10 and WinUI 3. The installer needs no administrator rights. It is not code-signed yet, so
+Windows may show a warning; [Getting started](GETTING-STARTED.md) explains what to do.
+
+## Everything else
+
+Most extras are off, or out of the way under Settings > **More settings**, until you want them.
+
+<details>
+<summary>Full feature list</summary>
 
 - **Reviewed AI actions:** plan window snapping, monitor moves, focusing, minimizing other apps, saving open windows as a new workspace, timers and reminders. Review the plan, then press Enter to apply it once.
 - **AI file finder:** use `find:` to turn a file request into a local Everything/Windows Search filter; file paths and results are never sent to AI.
@@ -71,6 +96,8 @@ See [the changelog](CHANGELOG.md) for changes not yet released.
 - **Desktop conveniences:** friendly monitor names, workspace delete undo and item editing, Focus extensions, and tray workspace/Focus actions.
 - Mica, light/dark theme, keyboard support, Windows notifications.
 
+</details>
+
 ## Window shortcuts (optional)
 
 Turn them on in Settings > **Window shortcuts**. The same section sets the terminal program used by Alt+Enter:
@@ -107,7 +134,7 @@ supported Windows versions.
 
 ## Quick Look (optional)
 
-Turn it on in Settings > **Quick Look**. Select a file in File Explorer or on the desktop and press **Space**. **Space**
+Turn it on in Settings > **More settings** > **Quick Look**. Select a file in File Explorer or on the desktop and press **Space**. **Space**
 or **Esc** closes the preview, **Enter** opens the file in its default app, and arrow keys still move the Explorer
 selection while the preview follows.
 
@@ -150,7 +177,9 @@ Run the app:
 Or open `FlowDesk.slnx` in Visual Studio, set `FlowDesk.App` as the startup project (platform x64) and press F5.
 
 Data is stored in `%LOCALAPPDATA%\FlowDesk\` (`flowdesk.json` for workspaces and focus settings,
-`app-settings.json` for app settings). Settings has an "Open folder" button for it. Delete the folder to start
+`app-settings.json` for app settings). Settings > **More settings** has an "Open folder" button for it. The `backups`
+folder keeps `flowdesk.json` as it was before the first change of each of the last 7 days you changed it: to go back,
+exit FlowDesk from the tray and copy one of those files over `flowdesk.json`. Delete the folder to start
 fresh. Unhandled errors are logged to `%LOCALAPPDATA%\FlowDesk\logs\flowdesk-YYYYMMDD.log`, keeping the last 7
 daily files.
 

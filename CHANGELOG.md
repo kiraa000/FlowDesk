@@ -2,7 +2,34 @@
 
 Notable changes to FlowDesk, written for users. This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [2.2.0] - 2026-12-22
+
+### Added
+- **Find a setting:** a search box on the Settings page jumps straight to any setting.
+- **Workspace backups:** FlowDesk keeps your workspaces as they were before the first change of each day, for the last 7 days you changed them, in the `backups` folder of the data folder.
+
+### Changed
+- **Simpler Settings:** the first screen shows only everyday settings. Window shortcuts, the command palette, AI answers and clipboard history each have their own screen. Quick Look, hot corners, game mode, snippets, custom commands, backup and other extras are under **More settings**.
+- **App placement rules** moved from the Workspaces page to Settings > **More settings**.
+- FlowDesk does much less work in the background while you are not using it.
+
+### Fixed
+- **Exit** in the tray menu closes FlowDesk cleanly. It saved your data, but then crashed at the very last step.
+- Saving your open windows keeps their size. A window joins a layout zone only when it already fills most of it (80%); before, a quarter-size window could come back as half the screen.
+- A damaged focus history file no longer replaces its own backup. FlowDesk loads the last good copy.
+- Recent files no longer go missing from the palette at random.
+- Pressing Enter in the palette no longer searches the web when a matching file arrives a moment later.
+- Typing after `help` in the palette starts a new search, and "sound settings" finds the Windows Settings page.
+- The tour points at the right row in Settings and works with the keyboard from start to finish.
+- The workspace editor opens on the first desktop that has an app.
+- Narrator reads workspace colours by name.
+- Clipboard history keeps copied pictures from Print Screen and most apps; it ignored them before.
+- **Alt+Shift+arrow** focus picks the window in line with the active one first. Up and Down could jump to a tall window on the other monitor.
+- Screen overlays of other apps no longer stop **Alt+Ctrl+arrow** resizing or get picked by **Alt+Q** and the focus shortcuts.
+- Turning a main switch in Settings on or off keeps the keyboard focus on it.
+- The Hotkeys filter also finds keys typed with spaces, such as "Alt + F".
+- The clipboard history card in Settings says correctly whether the history is kept after FlowDesk exits.
+- **New workspace** keeps its colour in every state, and a workspace you left no longer says "changes pending".
 
 ## [2.1.0] - 2026-12-21
 

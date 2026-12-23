@@ -102,6 +102,7 @@ internal sealed class ClipboardHistoryService : IDisposable
                         try
                         {
                             byte[] bytes = new byte[(int)size]; Marshal.Copy(pointer, bytes, 0, bytes.Length);
+                            bytes = ClipboardImageRules.Normalize(bytes);
                         privacy = ClipboardPrivacyReader.Read(exclude, history, cloud);
                             if (ClipboardImageRules.IsSupportedDib(bytes)) added = History.CaptureImage(bytes, privacy, writing, DateTimeOffset.UtcNow);
                         }

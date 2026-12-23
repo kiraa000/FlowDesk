@@ -168,7 +168,7 @@ public partial class WorkspaceViewModel : ObservableObject
         AlwaysAddNewWindows = value;
         syncingSettings = false;
     }
-    internal void RefreshSummary() { OnPropertyChanged(nameof(Summary)); OnPropertyChanged(nameof(IsActive)); OnPropertyChanged(nameof(OpenLabel)); OnPropertyChanged(nameof(OpenShortLabel)); }
+    internal void RefreshSummary() { OnPropertyChanged(nameof(Summary)); OnPropertyChanged(nameof(IsActive)); OnPropertyChanged(nameof(OpenLabel)); OnPropertyChanged(nameof(OpenShortLabel)); RefreshAutosaveText(); }
     internal void ReloadItems()
     {
         Items.Clear();
@@ -188,7 +188,7 @@ public partial class WorkspaceViewModel : ObservableObject
     }
     internal void RefreshAutosaveText()
     {
-        string text = AutoSaveText.For(AutosaveEnabled, autosave, Model.LayoutSavedAt, DateTimeOffset.Now);
+        string text = AutoSaveText.For(AutosaveEnabled, autosave, Model.LayoutSavedAt, DateTimeOffset.Now, IsActive);
         if (text == AutosaveText) return;
         AutosaveText = text;
         OnPropertyChanged(nameof(AutosaveText));

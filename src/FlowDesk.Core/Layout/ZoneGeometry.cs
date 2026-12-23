@@ -39,6 +39,12 @@ public sealed record PresetFitResult(ZonePreset Preset, IReadOnlyList<int?> Zone
 
 public static class PresetFit
 {
+    /// <summary>
+    /// A window joins a zone only when it already nearly fills it. A quarter covers 50% of a half and must not
+    /// become one; a snapped window with its invisible borders still scores above 95%.
+    /// </summary>
+    public const double MinimumFit = 0.8;
+
     /// <summary>Fit by intersection over union. Unrecognizable freeform windows remain unplaced.</summary>
     public static PresetFitResult Best(IReadOnlyList<PixelRect> windows, PixelRect workArea)
     {
@@ -59,8 +65,8 @@ public static class PresetFit
                     double fit = (double)overlap / Math.Max(1, rect.Area + window.Area - overlap);
                     if (fit > score) { score = fit; selected = z; }
                 }
-                zones.Add(score >= 0.5 ? selected : null);
-                total += score >= 0.5 ? score : 0;
+                zones.Add(score >= MinimumFit ? selected : null);
+                total += score >= MinimumFit ? score : 0;
             }
             if (total > bestScore) { bestScore = total; best = new(preset, zones); }
         }
